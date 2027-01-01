@@ -602,9 +602,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   until the keyboard has been free. An open menu keeps the keyboard too, and its
   paste was lost where a clipboard manager had read the copy. So with a menu on
   the screen (`menu_shows`) only the first paste goes out, for a start menu's
-  search field. Unread 300 ms after its keys it is `no-mutation`, with
-  `heldBack` `menu` once the menu has had the keyboard for about 3 s, and so is
-  each later one until the keyboard has been free. Never count
+  search field. Once the menu has closed, or after about 3 s, a paste nobody can
+  have taken is `no-mutation`, in the second case with `heldBack` `menu`, and so
+  is each later one until the menu has closed. It goes out again, so doubt counts
+  as taken (`Held::maybe_taken`): a question for the formats does, as Fedora's
+  xclip can't tell it from a read, and so does a selection that another program
+  took before an app that isn't busy had read it. Never count
   `_NET_WM_WINDOW_TYPE_MENU` as a menu: GTK 4 gives it to every popover, and a
   paste into a slow one's text field would go out twice.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a

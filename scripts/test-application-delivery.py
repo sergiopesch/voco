@@ -75,28 +75,28 @@ gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk
 Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), 0, 0, 1280, 900).savev(sys.argv[1], 'png', [], [])
 """
-# Reads each new copy once by itself, as Xfce's clipboard manager does.
-CLIPBOARD_MANAGER = """import gi
-gi.require_version('Gtk', '3.0')
-from gi.repository import Gdk, Gtk
-clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-clipboard.connect('owner-change', lambda *_: clipboard.request_text(lambda *_: None))
-Gtk.main()
-"""
 # A start menu with a search field, as Brisk Menu is: it keeps the keyboard and
-# calls itself a menu, but it takes words. Prints them when it goes.
-SEARCH_MENU = """import signal
+# calls itself a menu, but it takes words. Prints them when it goes. It is busy
+# for the time given when Insert reaches it.
+SEARCH_MENU = """import signal, sys, time
 import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 menu = Gtk.Window(type=Gtk.WindowType.POPUP, type_hint=Gdk.WindowTypeHint.POPUP_MENU)
 search = Gtk.Entry(); menu.add(search); menu.show_all(); search.grab_focus()
+search.connect('key-press-event', lambda _, event: event.keyval == Gdk.KEY_Insert and time.sleep(float(sys.argv[1])))
 def grab(*_):
     taken = menu.get_display().get_default_seat().grab(menu.get_window(), Gdk.SeatCapabilities.ALL, True, None, None, None)
     return taken != Gdk.GrabStatus.SUCCESS
 GLib.timeout_add(50, grab)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
 Gtk.main(); print(search.get_text())
+"""
+# Reports as Fedora's xclip does, which never says that it waits for request 1:
+# VOCO can't tell a read from a question for the formats there.
+LATER_XCLIP = """#!/bin/sh
+exec 3>&2
+/usr/bin/xclip "$@" 2>&1 >/dev/null 3>&- | sed -u '/selection request number 1$/d' >&3 3>&-
 """
 
 
@@ -300,12 +300,24 @@ def menu_open(shortcut, held_back, look):
 
 def app_menu_open():
     """An app's own menu, with a clipboard manager that reads each copy and so looks like an app that took it."""
-    launch('clipboard-manager', ['/usr/bin/python3', '-c', CLIPBOARD_MANAGER])
+    launch('clipboard-manager', ['/usr/bin/python3', str(fixtures/'clipboard-manager.py')])
     menu_open('shift+F10', 'Menu', 1)
-    menu = launch('search-menu', ['/usr/bin/python3', '-c', SEARCH_MENU], stdout=subprocess.PIPE); time.sleep(1)
-    paste('Typed in the menu.')
-    menu.terminate()
-    assert menu.communicate(timeout=5)[0].decode() == 'Typed in the menu.\n'
+    for busy in ('0', '.7'):
+        menu = launch('search-menu', ['/usr/bin/python3', '-c', SEARCH_MENU, busy], stdout=subprocess.PIPE); time.sleep(1)
+        paste('Typed in the menu.')
+        menu.terminate()
+        typed = menu.communicate(timeout=5)[0].decode()
+        assert typed == 'Typed in the menu.\n', f'A search field that is busy for {busy} s holds {typed!r}'
+
+
+def with_later_xclip(run):
+    helpers = home/'later-xclip'; helpers.mkdir()
+    (helpers/'xclip').write_text(LATER_XCLIP); (helpers/'xclip').chmod(0o755)
+    path = os.environ['PATH']; os.environ['PATH'] = f'{helpers}:{path}'
+    try:
+        run()
+    finally:
+        os.environ['PATH'] = path
 
 
 def text_editor():
@@ -440,6 +452,7 @@ try:
         for name, (test, words) in LANDS_ONCE.items():
             trial(name, lambda test=test, words=words: lands_once(test, words), 'VOCO_FIXTURE_PASTE_BINARY')
         trial("An app's menu is open", app_menu_open, 'VOCO_FIXTURE_PASTE_BINARY')
+        trial("An app's menu is open, with Fedora's xclip", lambda: with_later_xclip(app_menu_open), 'VOCO_FIXTURE_PASTE_BINARY')
         trial("GNOME opens a menu after the copy", lambda: real_server(SHELL_MENU_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
     if companion:
         # The calendar and notifications, as the clock opens them.

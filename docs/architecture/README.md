@@ -412,13 +412,19 @@ wherever a clipboard manager had read them, as Xfce's reads each copy. VOCO
 takes the keyboard to be a menu's when another program keeps it through step 5
 and a window is on the screen that no window manager manages and that calls
 itself a pop-up menu, a drop-down menu or a combo box's list
-(`x11_keyboard::menu_shows`). The first paste still goes out, since a start
-menu can have a search field. When nobody reads it within 300 ms after its keys,
-its words stay pending, and no later paste goes out until the keyboard has been
-free. About 3 seconds after the menu took the keyboard, the notice says to
-close it. VOCO can't tell the menus of GTK 4 from its popovers, which can hold
-a text field, and sees none of Cinnamon's or GNOME's, which draw theirs without a
-window. A paste into one of those goes as before.
+(`x11_keyboard::menu_shows`). The first paste still goes out, since a
+start menu can have a search field. VOCO then waits until somebody asks for it,
+the menu closes or about 3 seconds have passed. If nobody has asked, its words
+stay pending, no later paste goes out until the menu has closed, and after the
+3 seconds the notice says to close it. Any request counts there, one for the
+formats too, since those words go out again, so this works with Fedora's xclip as
+well.
+
+VOCO can't tell the menus of GTK 4 from its popovers, which can hold a text
+field, and sees none of Cinnamon's or GNOME's, which draw theirs without a
+window. A paste into one of those goes as before, and so does one
+beside a clipboard manager that takes over each copy or reads it only after the
+keys.
 
 VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
 Sway and Hyprland), with Fedora's xclip, or when a clipboard manager reads the

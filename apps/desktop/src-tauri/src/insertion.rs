@@ -355,7 +355,7 @@ struct Delivery {
     shell_kept: bool,
     /// On X11, a program kept the keyboard for as long as VOCO waits for it.
     keyboard_kept: bool,
-    /// And it is an open menu that did nothing with a paste.
+    /// On X11, a menu that did nothing with a paste stayed open for as long.
     menu_kept: bool,
 }
 
@@ -428,6 +428,15 @@ impl Held {
         let read = self.owners.read_after(self.keys, timeout)?;
         std::thread::sleep(late_read_settle(read.after).saturating_sub(self.keys.elapsed()));
         Some(read)
+    }
+
+    /// Whether somebody may have the text since its keys: a program asked for it,
+    /// or for its formats, which an xclip of later source can't tell apart, or
+    /// another one took a selection before an app that isn't busy had read it.
+    /// For text that goes out again if not, so unlike above, doubt counts.
+    fn maybe_taken(&self) -> bool {
+        let replaced = self.owners.lost().is_some_and(|lost| lost < self.due);
+        replaced || self.owners.asked_since(self.keys)
     }
 
     /// Who has read the text by `timeout` after its keys. A read since the keys
@@ -628,7 +637,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
     let mut menu = false;
     let (keyboard_kept, menu_kept) = (&mut delivery.keyboard_kept, &mut delivery.menu_kept);
     let shell_kept = &mut delivery.shell_kept;
-    let keys_free = || {
+    let keys_free = |copied| {
         let left = |waited| MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
         let mut went_down = false;
         modifier_wait_ms += wait_for_modifier_release(left(modifier_wait_ms), || {
@@ -642,15 +651,14 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
                 wait_for_shell(Duration::ZERO, shell_has_keyboard, shell_kept)?;
             }
             menu = *keyboard_kept && x11_menu_shows() == Some(true);
-            if menu {
-                if *menu_kept {
-                    return Err(menu_has_keyboard(true));
-                }
+            if !menu {
+                *menu_kept = false;
+            } else if *menu_kept {
+                return Err(menu_has_keyboard(true));
+            } else if copied {
                 // A clipboard manager reads each copy by itself: by now it has,
                 // and a read after the keys is a text field's.
                 std::thread::sleep(PASTE_SETTLE);
-            } else {
-                *menu_kept = false;
             }
         }
         // Behind a locked screen keys would reach the lock screen, not the app,
@@ -688,19 +696,15 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
             return Err(error);
         }
     };
-    let read_it = |held: &Held| held.read_since_keys(READ_TIMEOUT).is_some();
-    if menu && !held.as_ref().is_some_and(read_it) {
-        delivery.last = None;
-        // A look into a menu needs no notice.
-        let (more, kept) = (
-            SHELL_WAIT - MODIFIER_RELEASE_TIMEOUT,
-            &mut delivery.menu_kept,
-        );
-        wait_for_keyboard(more, x11_keyboard_taken, kept);
-        return Err(InsertionError {
-            clipboard_changed: true,
-            ..menu_has_keyboard(*kept)
-        });
+    if let (true, Some(held)) = (menu, &held) {
+        let wait = SHELL_WAIT.saturating_sub(Duration::from_millis(modifier_wait_ms));
+        if !taken_from_menu(held, wait, x11_menu_shows, &mut delivery.menu_kept) {
+            delivery.last = None;
+            return Err(InsertionError {
+                clipboard_changed: true,
+                ..menu_has_keyboard(delivery.menu_kept)
+            });
+        }
     }
     if matches!(read, PasteRead::Read(read) if read.earlier > COMPOSITOR_READS)
         && delivery.app_reads == AppReads::Unseen
@@ -999,14 +1003,39 @@ fn wait_for_keyboard(
 
 /// On X11 an open menu keeps the keyboard too, and most do nothing with a paste:
 /// its words were lost, without a word where a clipboard manager had read them.
-/// Some have a text field, as a start menu's search, so the first paste goes
-/// out. Where nobody reads it, its words stay pending, and so do the next ones
-/// until the keyboard has been free: `told` is whether VOCO says that it waits.
+/// Some have a text field, as a start menu's search, so the first paste goes out.
+/// Where nobody takes it, its words stay pending, and so do the next ones until
+/// the menu has closed: `told` is whether VOCO says that it waits.
 fn menu_has_keyboard(told: bool) -> InsertionError {
     InsertionError {
         held_back: told.then_some(HeldBack::Menu),
         ..InsertionError::no_mutation("An open menu has the keyboard, and it takes no words.")
     }
+}
+
+/// Whether somebody may have taken a paste that went out with a menu on the
+/// screen. An app that isn't busy has by `due`, a field's whose menu has closed
+/// meanwhile too. After that VOCO waits for as long as the menu shows, at most
+/// `timeout` from the keys, and says so only then (`kept`): a look into a menu
+/// needs no notice.
+fn taken_from_menu(
+    held: &Held,
+    timeout: Duration,
+    mut menu_shows: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+) -> bool {
+    while !held.maybe_taken() && Instant::now() < held.due {
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    let untaken = || {
+        // A look at the screen asks about each of its windows.
+        std::thread::sleep(Duration::from_millis(32));
+        Some(!held.maybe_taken() && menu_shows() == Some(true))
+    };
+    wait_for_keyboard(timeout.saturating_sub(held.keys.elapsed()), untaken, kept);
+    let taken = held.maybe_taken();
+    *kept &= !taken;
+    taken
 }
 
 /// While a menu, a dialog or the overview of GNOME is open, the Shell takes
@@ -1288,11 +1317,12 @@ fn hyprland_failure(failure: crate::hyprland_keys::PasteError) -> InsertionError
 
 /// Runs a paste's copy and keys, and again for as long as another program took a
 /// selection in between, at most COPIES times. `keys_free` waits until keys may
-/// go out and says whether a modifier was down meanwhile. `paste` gets what to do
-/// between the copy and the keys, and whether another run may follow.
+/// go out and says whether a modifier was down meanwhile; it gets whether the copy
+/// is made. `paste` gets what to do between the copy and the keys, and whether
+/// another run may follow.
 fn copied_again<T>(
     reads: Reads,
-    mut keys_free: impl FnMut() -> Result<bool, InsertionError>,
+    mut keys_free: impl FnMut(bool) -> Result<bool, InsertionError>,
     mut paste: impl FnMut(BeforeKeys, bool) -> Result<T, InsertionError>,
 ) -> Result<T, InsertionError> {
     let mut copies = 1;
@@ -1300,11 +1330,11 @@ fn copied_again<T>(
         let again = copies < COPIES;
         // Before the copy too: while Control is down, the copy the person is
         // making would replace VOCO's, and the keys would paste theirs.
-        keys_free()?;
+        keys_free(false)?;
         let mut before_keys = || {
             // wl-copy doesn't tell VOCO of a newer copy, but one made with the
             // keyboard takes a modifier.
-            let maybe_replaced = keys_free()? && reads == Reads::Unseen;
+            let maybe_replaced = keys_free(true)? && reads == Reads::Unseen;
             if maybe_replaced && again {
                 return Err(replaced());
             }
@@ -3283,13 +3313,57 @@ mod tests {
         assert_eq!(delivery.unread(Some("this")), Some("Synthetic phrase."));
     }
 
+    #[test]
+    fn a_paste_into_an_open_menu_goes_again_only_where_nobody_can_have_it() {
+        // Whether `after` the keys somebody may have it, and whether VOCO then
+        // says that it waits.
+        let paste = |later: bool, menu: bool, after: u64, what: Option<&str>| {
+            let name = format!("menu-{later}-{menu}-{after}");
+            let program = if later {
+                later_xclip(&name)
+            } else {
+                fake_xclip(&name)
+            };
+            let _folder = Folder::of(&program);
+            let held = x11_paste(&program, || {}).unwrap().held.unwrap();
+            let mut kept = false;
+            let taken = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(after));
+                    for selection in [Selection::Clipboard, Selection::Primary] {
+                        what.inspect(|what| signal(&program, selection, what));
+                    }
+                });
+                taken_from_menu(&held, TEST_WAIT, || Some(menu), &mut kept)
+            });
+            assert!(taken || held.keys.elapsed() >= READ_TIMEOUT);
+            release(&program);
+            (taken, kept)
+        };
+        for later in [false, true] {
+            // A plain menu takes nothing, and has closed or stays open.
+            assert_eq!(paste(later, false, 0, None), (false, false));
+            assert_eq!(paste(later, true, 0, None), (false, true));
+            // A start menu's search field does, a busy one late.
+            assert_eq!(paste(later, true, 20, Some("serve")), (true, false));
+            assert_eq!(paste(later, true, 400, Some("serve")), (true, false));
+            // Somebody copies something else: at once, and the field may have got
+            // that, or the words from there; or later, from the menu.
+            assert_eq!(paste(later, true, 20, Some("clear")), (true, false));
+            assert_eq!(paste(later, true, 400, Some("clear")), (false, true));
+        }
+        // Xclip of later source doesn't tell a question for the formats apart.
+        assert_eq!(paste(true, true, 30, Some("query")), (true, false));
+        assert_eq!(paste(false, true, 30, Some("query")), (false, true));
+    }
+
     /// The runs of a paste whose selections another program takes before the
     /// keys: once, as a person's copy does, or each time.
     fn runs_while_taken(name: &str, each_time: bool) -> (u32, Option<HeldBack>, String) {
         let program = fake_xclip(name);
         let _folder = Folder::of(&program);
         let runs = Cell::new(0);
-        let keys_free = || Ok(false);
+        let keys_free = |_| Ok(false);
         let error = copied_again(Reads::Seen, keys_free, |before_keys, again| {
             runs.set(runs.get() + 1);
             seen_transaction(
@@ -3349,7 +3423,7 @@ mod tests {
     fn steps(reads: Reads, down: &[usize]) -> Vec<&'static str> {
         let steps = RefCell::new(Vec::new());
         let (mut waits, step) = (0, |step| steps.borrow_mut().push(step));
-        let keys_free = || {
+        let keys_free = |_| {
             step("wait");
             waits += 1;
             Ok(down.contains(&waits))
