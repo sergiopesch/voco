@@ -191,12 +191,12 @@ fn check_on(desktop: &str, helper: impl FnOnce() -> CheckResult) -> CheckResult 
     helper()
 }
 
-/// Some desktops show no tray, and Sway's own bar shows the icon without its
-/// menu, so this never sends anybody to the tray menu alone.
+/// Names no key and no menu: on some of these desktops only a key the person
+/// binds reaches VOCO, and some show no tray menu.
 fn other_desktop() -> PanelSetupStatus {
     PanelSetupStatus {
         status: "other-desktop".into(),
-        detail: "Press your shortcut to start and stop. VOCO's tray menu has its status and Stop too, if your desktop shows one.".into(),
+        detail: "VOCO's live panel is only for GNOME. You don't need it on this desktop.".into(),
         can_enable: false,
         url: None,
     }
@@ -551,7 +551,7 @@ mod tests {
             );
             assert_eq!(
                 status.detail,
-                "Press your shortcut to start and stop. VOCO's tray menu has its status and Stop too, if your desktop shows one."
+                "VOCO's live panel is only for GNOME. You don't need it on this desktop."
             );
         }
         assert_eq!(runs.get(), 0);
