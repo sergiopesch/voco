@@ -58,7 +58,7 @@ import {
   deriveStatusLabel,
 } from "@/lib/dictationPresentation";
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
-import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, LOCK_AFTER_CLOSE_MS, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { ALREADY_STOPPED, canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, LOCK_AFTER_CLOSE_MS, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
 import { hasCrashRecovery } from "@/lib/crashRecovery";
 import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
@@ -243,6 +243,7 @@ export function App() {
     cursorDeliveryState,
     dictationInProgress,
     takeQueuedStart,
+    takeLateStop,
     discardRecovery,
     finishOnboardingTest,
     toggle,
@@ -461,7 +462,13 @@ export function App() {
       await hideStatusOverlay().catch(() => {});
     } else if (currentSurface !== "hidden" && action !== "stop") {
       rejectBrowserStart();
-      if (!dismissInteractiveSurface()) return true;
+      if (!dismissInteractiveSurface()) {
+        // The window asks what to do with it, perhaps behind the app in front.
+        if (draftsDirtyRef.current) {
+          await showNotification("Unsaved shortcut", "Save or discard it in VOCO's window, then start dictation again.").catch(() => {});
+        }
+        return true;
+      }
       await hideStatusOverlay().catch(() => {});
       await showNotification(
         "VOCO hidden",
@@ -480,6 +487,13 @@ export function App() {
     if (triggerId === "session:locked") typingClosedAtRef.current = Number.NEGATIVE_INFINITY;
     if (!dictationActive && action === "stop") {
       if (endedAtLock) await sayStopped();
+      return true;
+    }
+    // Before VOCO looks for a microphone: finding none would answer a start.
+    // The tray's menu says Start dictation, and offers it once VOCO has stopped.
+    if (action !== "stop" && takeLateStop() && triggerId !== "tray:start") {
+      rejectBrowserStart();
+      await showNotification(ALREADY_STOPPED.title, ALREADY_STOPPED.body).catch(() => {});
       return true;
     }
     const captureState = useStore.getState();
@@ -517,7 +531,7 @@ export function App() {
     if (triggerId === "typing:closed" && stopped) typingClosedAtRef.current = performance.now();
     if (triggerId === "session:locked" && (stopped || endedAtLock)) await sayStopped();
     return true;
-  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle]);
+  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, takeLateStop, toggle]);
   const handleStartTest = useCallback(async () => {
     const state = useStore.getState();
     if (startRequestRef.current || isDictationActive(state.status) || state.surface !== "onboarding") return;

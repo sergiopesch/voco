@@ -169,6 +169,16 @@ fn listening(app: &tauri::AppHandle) -> bool {
         .is_some_and(|state| state.lock().is_ok_and(|state| state.runtime.listening()))
 }
 
+/// Whether the renderer last reported that VOCO listens, so that a press would
+/// stop it.
+pub fn recording(app: &tauri::AppHandle) -> bool {
+    app.try_state::<TrayMutex>().is_some_and(|state| {
+        state
+            .lock()
+            .is_ok_and(|state| state.runtime.dictation_status == DictationStatus::Recording)
+    })
+}
+
 /// Whether the renderer last reported that it can't load VOCO's settings, which
 /// pauses dictation until the person fixes them in its window.
 pub fn settings_unreadable(app: &tauri::AppHandle) -> bool {
@@ -492,9 +502,9 @@ pub fn update_hotkey_display(app: &tauri::AppHandle, new_hotkey: &str) {
         return;
     };
 
-    tray_state.current_hotkey = new_hotkey.to_string();
     #[cfg(target_os = "linux")]
-    crate::panel::clear_shortcut();
+    crate::panel::shortcut_applied(&tray_state.current_hotkey, new_hotkey);
+    tray_state.current_hotkey = new_hotkey.to_string();
     drop(tray_state);
     refresh_tray(app);
 }
@@ -803,9 +813,9 @@ fn replace_runtime_session(
         .lock()
         .map_err(|_| "Failed to lock tray state".to_string())?;
     let epoch = replace(&mut tray_state.runtime);
-    // A shortcut lease proven for the previous renderer never carries over.
-    #[cfg(target_os = "linux")]
-    crate::panel::clear_shortcut();
+    // The companion's shortcut lease stays: GNOME Shell holds the keys whichever
+    // page is loaded. A press waits for the new renderer, or is told that VOCO
+    // gave up on its window.
     drop(tray_state);
     crate::follow_shifted_shortcut(app);
     refresh_tray(app);

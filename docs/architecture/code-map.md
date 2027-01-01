@@ -28,7 +28,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.
 - `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the XTEST keyboard's keymap, for a Shift key that only holds Shift, and the held modifiers, once more just before Insert, and whether another program has the keyboard. The server keeps XTEST keys down after their program ends, so VOCO's exits let a paste finish, and its start releases what a killed VOCO left down.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
-- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. Hidden and still mapped there, the window gives the keyboard back each time it gets it, after a dictation if one runs: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone.
+- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. The window asks for no keyboard as it is first mapped there, at startup. Hidden and still mapped there, the window gives the keyboard back each time it gets it, after a dictation if one runs: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone.
 - `window_data.rs` — The folder for the window's data and cache: Tauri's usual one, or one in VOCO's private runtime folder when that can't be made.
 - `graphics.rs` — Turns off WebKit's OpenGL before GTK starts on a computer without a graphics card, where the first picture of each window came seconds late.
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
@@ -173,7 +173,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `plainFailure.test.ts` — Every failure the C shim names has plain words.
 - `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit and error text helpers.
 - `dictationRecovery.test.ts` — Recovery helpers.
-- `dictationSession.ts` — Session state machine, with a queued Stop and a queued next start.
+- `dictationSession.ts` — Session state machine, with a queued Stop, a queued next start and the late Stop of a recording VOCO has just ended by itself.
 - `dictationSession.test.ts` — Session state machine.
 - `dictationTrigger.ts` — Rules for which triggers may start or stop a recording.
 - `dictationTrigger.test.ts` — Browser trigger rules.

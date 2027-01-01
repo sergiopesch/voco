@@ -620,7 +620,11 @@ only silence again. A Stop that took more than 10 seconds and ends in none of
 these refuses it too, with a notification of its own: behind speech that waited
 for the speech model it can take about a minute, and the microphone would open
 long after the press. When VOCO ends a recording by itself, at its limit or for a
-failure, a press that comes meanwhile was meant to stop it, so it starts nothing.
+failure, the first press that comes meanwhile, or within 1.5 seconds after that,
+was meant to stop it: the person may not have seen yet that it stopped. It starts
+nothing, and VOCO answers it with "Dictation had already stopped". The same goes
+for a dictation that ended because VOCO's window crashed while it listened
+(`takes_late_stop` in `lib.rs`).
 
 ## Shortcuts
 

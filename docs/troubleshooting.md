@@ -111,7 +111,9 @@ it, before DNF started. After a manual install, the checks in
 | --- | --- |
 | **Desktop setup needed**, or a **Dictation setup incomplete** notification | VOCO doesn't record when it can't paste. Run `voco --check-desktop-input` and fix what it names. |
 | **VOCO can't find a desktop session.** | VOCO was started somewhere it can't see your desktop, such as a text console, an SSH session or a script with no desktop variables set, and it closed again. Open VOCO from your desktop. If you start a Wayland desktop such as Sway from a text console, check that `WAYLAND_DISPLAY` is set in the environment VOCO starts from. |
+| **Dictation had already stopped** | VOCO ended your dictation by itself just before you pressed the shortcut, so it took the press as your stop. Press the shortcut again to start. |
 | **VOCO hidden** | A VOCO window was open. Click where you want the text, then press the shortcut again. |
+| **Unsaved shortcut** | VOCO's Settings are open with a shortcut you changed and didn't save, perhaps behind another window. Save or discard it there, then press the shortcut again. |
 | **Processor not supported**, with `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; this one lacks …` | VOCO can't recognize speech on this processor, so it doesn't record. The message names the missing features. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then open VOCO again. On a computer without them, VOCO can't run. |
 | **Dictation could not start** or **Microphone could not start** | Read the reason in the notification. For microphone reasons, see [Microphone problems](#microphone-problems). |
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
@@ -396,8 +398,13 @@ when the panel needs a step.
   **Enable live panel**, `voco --setup-panel`, which the guided installer
   runs, or VOCO's switch in the Extensions app. If VOCO says a desktop policy
   keeps the panel turned off, ask your administrator.
-- If GNOME extensions are turned off, turn them on in the Extensions app. If a
-  policy blocks them, ask your administrator.
+- If the GNOME extensions you added are turned off, turn them on in the
+  Extensions app, which Ubuntu doesn't install, or with
+  `gsettings set org.gnome.shell disable-user-extensions false`. The panel then
+  loads at once. GNOME turns them off by itself when it crashes within a minute
+  after you sign in, so your shortcut and the panel are gone at the next
+  sign-in. Ubuntu's own extensions, such as its dock, stay on. If a policy
+  blocks extensions, ask your administrator.
 - With the `.deb` or RPM, if it names another copy of the panel in your home
   folder, usually
   `~/.local/share/gnome-shell/extensions/voco-panel@sergiopesch.com` from

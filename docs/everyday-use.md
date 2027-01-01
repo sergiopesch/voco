@@ -16,7 +16,9 @@ your computer. To set VOCO up, see [Install VOCO](install.md).
 You can also start and stop from the tray menu. The GNOME panel replaces the
 tray icon and can stop a dictation, but you start with the shortcut. If a VOCO
 window is open when you press the shortcut, VOCO hides it instead of starting.
-Click in your app and press the shortcut again.
+Click in your app and press the shortcut again. In an X11 session the small
+window that VOCO's launcher opens closes as you press the shortcut, so there
+VOCO starts at once and types in the app you used before.
 
 You can press the shortcut again while VOCO still types your last words. The
 next dictation starts as soon as they are in, so wait for **Listening** before
@@ -25,6 +27,11 @@ words went to the clipboard or to [Review](#review), that the dictation was
 interrupted or that it heard nothing, it doesn't start the next one: see to your
 words or your microphone, then press the shortcut again. Nor does it when the last words took more than 10 seconds, as
 they can while the speech model [still loads](#limits). A notification says so.
+
+When VOCO ends a dictation by itself, at its time limit or because something
+went wrong, a press while it still types your last words, or within a second and
+a half after them, counts as your stop. VOCO then starts nothing and shows
+**Dictation had already stopped**. Press the shortcut again to start.
 
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen
