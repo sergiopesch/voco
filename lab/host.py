@@ -1195,7 +1195,8 @@ def day_vscode():
 def day_vscode_terminal():
     run = day_vscode(); me("rm -f /tmp/lab-term.jsonl")
     def into():
-        q.chord("ctrl+grave_accent"); time.sleep(6); q.type("python3"); q.chord("spc"); q.type("t"); q.chord("ret"); time.sleep(3); me(": > /tmp/lab-term.jsonl")
+        # The palette: Ctrl+` is another character's key on some of these machines.
+        q.chord("f1"); time.sleep(2); [(q.type(w), q.chord("spc")) for w in ("create", "new", "terminal")]; time.sleep(1.5); q.chord("ret"); time.sleep(6); q.type("python3"); q.chord("spc"); q.type("t"); q.chord("ret"); time.sleep(3); me(": > /tmp/lab-term.jsonl")
     me("ln -sfn ~/guest/term.py ~/t"); return run[0], terminal_text, run[2], 14, into
 def chrome(page):
     if not me("command -v google-chrome")[0] == 0: get("https://dl.google.com/linux/direct/google-chrome-stable_current_" + ("x86_64.rpm" if RPM_() else "amd64.deb"), "chrome." + ("rpm" if RPM_() else "deb"))
@@ -1214,8 +1215,9 @@ def day_emacs():
     add("emacs" if RPM_() else "emacs-gtk"); put(f"{DAY}/emacs.el", f'(setq inhibit-startup-screen t auto-save-visited-interval 1)\n(find-file "{DAY}/emacs.txt")\n(auto-save-visited-mode 1)\n'); me(f": > {DAY}/emacs.txt")
     return f"emacs -Q -l {DAY}/emacs.el", lambda: me(f"cat {DAY}/emacs.txt")[1], "emacs[.]el", 8
 def day_gvim():
-    add("vim-X11" if RPM_() else "vim-gtk3"); me(f"mkdir -p {DAY}; : > {DAY}/gvim.txt")
-    return f"gvim -f -u NONE -c 'set noswapfile' -c 'autocmd TextChangedI * silent write' -c startinsert {DAY}/gvim.txt", lambda: me(f"cat {DAY}/gvim.txt")[1].rstrip("\n"), "gvim[.]txt", 6
+    add("vim-X11" if RPM_() else "vim-gtk3"); log("Shift+Insert in the distribution's own GVim files:", sh("grep -rn 'S-Insert' /etc/vimrc /etc/gvimrc /etc/vim /etc/vimrc.local /usr/share/vim/vimfiles 2>/dev/null | head -4")[1]); me(f"mkdir -p {DAY}; : > {DAY}/gvim.txt")
+    # As docs/troubleshooting.md has it, where the distribution's own file maps no Shift+Insert.
+    return "gvim -f " + ("-c 'map! <S-Insert> <C-R>+' " if RPM_() else "") + f"-c 'set noswapfile' -c 'autocmd TextChangedI * silent write' -c startinsert {DAY}/gvim.txt", lambda: me(f"cat {DAY}/gvim.txt")[1].rstrip("\n"), "gvim[.]txt", 6
 def day_kitty(): add("kitty"); me("rm -f /tmp/lab-term.jsonl"); return "kitty -o remember_window_size=no -o confirm_os_window_close=0 python3 /home/tester/guest/term.py", terminal_text, "guest/term[.]py", 8
 def day_alacritty(): add("alacritty"); me("rm -f /tmp/lab-term.jsonl"); return "alacritty -e python3 /home/tester/guest/term.py", terminal_text, "guest/term[.]py", 8
 def day_thunderbird():
@@ -1226,7 +1228,14 @@ def day_thunderbird():
         "mail.provider.suppress_dialog_on_startup": True, "mail.spotlight.firstRunDone": True, "mailnews.start_page.enabled": False, "datareporting.policy.dataSubmissionEnabled": False, "app.donation.eoy.version.viewed": 999, "mail.shell.checkDefaultClient": False, "mail.compose.autosave": False}
     put(f"{P}/user.js", "".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items())); sh(f"chown -R tester: {P}")
     def read(): q.chord("ctrl+s"); time.sleep(4); return re.sub(r"\s+", " ", me(f"python3 - <<'E'\nimport mailbox,glob\nm=[x for f in glob.glob('{P}/Mail/Local Folders/Drafts') for x in mailbox.mbox(f)]\nprint(m[-1].get_payload() if m else '',end='')\nE")[1])
-    return f"thunderbird --no-remote --profile {P} -compose \"to='a@example.com',subject='lab',body=''\"", read, "tbpro[f]", 25
+    def into(): q.chord("ctrl+n"); time.sleep(8); q.click(640, 480); time.sleep(1)
+    return f"thunderbird --no-remote --profile {P}", read, "tbpro[f]", 25, into
+def nowhere():
+    """A dictation into a window with no text field: VOCO must say so, and no word is lost."""
+    if me("command -v zenity")[0]: add("zenity")
+    m = mark(); app("zenity --info --text lab --width 500", "lab-day"); time.sleep(5); live = speak(LONGER); said = notices(m); q.shot("day-nowhere")
+    me("systemctl --user stop lab-day; true"); m2 = mark(); opener, read, close = TARGETS["terminal"]; opener(); before = read(); q.chord("shift+insert"); time.sleep(2); got = read()[len(before):]; close()
+    check("everyday nowhere: VOCO says that no app took the words", live and bool(said), f"live={live} notices={said[:4]} a paste in a terminal then gives {got!r}, which should be {' '.join(CLIPS[i]['reference'] for i in LONGER)!r}")
 EVERYDAY = dict(vscode=day_vscode, vscode_terminal=day_vscode_terminal, chrome=day_chrome, chrome_rich=day_chrome_rich, writer=day_writer, calc=day_calc, emacs=day_emacs, gvim=day_gvim, kitty=day_kitty, alacritty=day_alacritty, thunderbird=day_thunderbird)
 
 
@@ -1238,6 +1247,7 @@ def speak(ids):
 
 def everyday():
     """Three dictations into each program a person has: every word, once, one space between two dictations."""
+    nowhere()
     clips = [SHORT, LONGER, ["1919-142785-0000"]]; ref = " ".join(CLIPS[i]["reference"] for c in clips for i in c)
     for name, prepare_ in EVERYDAY.items():
         try: cmd, read, pattern, seconds, *into = prepare_()
@@ -1249,8 +1259,8 @@ def everyday():
         if not got.strip(): time.sleep(3); got = read(); e = wer(ref, got)
         twice = re.findall(r"  +", got.strip()); stuck = re.findall(r"[.?!][A-Za-z]", got)
         check(f"everyday {name}: every word once", e <= .2 and "[2~" not in got and not stuck, f"live={lives} wer={e:.2f} double spaces={len(twice)} stuck={stuck} notices={notices(m)[:4]} got={got!r}")
+        if name.startswith("vscode"): q.chord("ctrl+q"); time.sleep(5)  # Killed, it leaves a crash record.
         me(f"systemctl --user stop lab-day lab-web; pkill -f '{pattern}'; true"); time.sleep(2)
-        if name.startswith("vscode"): me("pkill -x code; true"); time.sleep(1)
 
 
 def orca_state(): return me("busctl --user list --no-legend 2>/dev/null | awk '{print $1}' | grep -iE 'orca|a11y' | tr '\n' ' '; pgrep -af '[/]orca' | head -2; orca --version 2>/dev/null")[1]

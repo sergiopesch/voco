@@ -1,11 +1,13 @@
 // Test-only, installed exclusively in a disposable desktop namespace.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="MenuAfter"><arg type="u" direction="in"/></method><method name="Places"><arg type="s" direction="out"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method></interface></node>';
+const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="MenuAfter"><arg type="u" direction="in"/></method><method name="Places"><arg type="s" direction="out"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method><method name="BusyDrawing"><arg type="u" direction="in"/></method><method name="SlowInputMethod"><arg type="u" direction="in"/><arg type="u" direction="out"/></method></interface></node>';
 function bounds(actor) {
     const [x, y] = actor.get_transformed_position();
     const [width, height] = actor.get_transformed_size();
@@ -131,5 +133,43 @@ export default class Probe extends Extension {
             search: bounds(Main.overview.searchEntry), window: frame ? {x: frame.x, y: frame.y, width: frame.width, height: frame.height} : null,
             text: global.stage.key_focus?.text ?? null});
     }
-    disable() { this.SlowDown(1); this.spacer?.destroy(); this.object?.unexport(); this.object = null; }
+    // Has each frame take this much of the Shell's time, with one always due, as a
+    // fade does on a slow computer. 0 ends it.
+    BusyDrawing(ms) {
+        if (this.fading) {
+            global.stage.disconnect(this.painting);
+            this.fading.destroy(); this.fading = null;
+        }
+        if (!ms) return;
+        this.fading = new St.Widget({width: 40, height: 40, style: 'background-color: red;'});
+        Main.layoutManager.uiGroup.add_child(this.fading);
+        this.fading.add_transition('fade', new Clutter.PropertyTransition({property_name: 'opacity', duration: 500, repeat_count: -1,
+            auto_reverse: true, interval: new Clutter.Interval({value_type: GObject.TYPE_UINT, initial: 50, final: 255})}));
+        this.painting = global.stage.connect('before-paint', () => {
+            const end = GLib.get_monotonic_time() + ms * 1000;
+            while (GLib.get_monotonic_time() < end);
+        });
+    }
+    // Puts a stand-in for IBus into the Shell, which answers each key this late,
+    // that it has no use for it. 0 ends it. Returns how many keys it got.
+    SlowInputMethod(ms) {
+        const method = Main.inputMethod, keys = this.methodKeys ?? 0;
+        this.methodKeys = 0;
+        if (!ms) {
+            [method._context, method._currentSource] = this.method ?? [method._context, method._currentSource];
+            this.method = null;
+            return keys;
+        }
+        this.method ??= [method._context, method._currentSource];
+        method._currentSource ??= {};
+        method._context = new Proxy({
+            process_key_event_async: (...args) => {
+                this.methodKeys++;
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => { args.at(-1)(method._context, null); return GLib.SOURCE_REMOVE; });
+            },
+            process_key_event_async_finish: () => false,
+        }, {get: (calls, name) => calls[name] ?? (() => {})});
+        return keys;
+    }
+    disable() { this.BusyDrawing(0); this.SlowInputMethod(0); this.SlowDown(1); this.spacer?.destroy(); this.object?.unexport(); this.object = null; }
 }

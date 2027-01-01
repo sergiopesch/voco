@@ -50,7 +50,8 @@ static ASKING: Mutex<Option<String>> = Mutex::new(None);
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
 static NEXT_REQUEST_ID: AtomicU32 = AtomicU32::new(1);
 static SERVE_CONTEXT: Mutex<Option<glib::MainContext>> = Mutex::new(None);
-// The companion reports a paste once its 36 ms gesture is out; longer means the
+// The companion reports a paste once its 36 ms gesture is out, which beside a
+// screen reader takes up to 300 ms, and longer with Bounce Keys. After that the
 // Shell is stuck, and its keys may or may not have gone.
 const PASTE_TIMEOUT: Duration = Duration::from_millis(1000);
 // A modifier check waits at most this long; the companion reads its state at once.
@@ -393,7 +394,8 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
         ));
     }
     let id = next_request_id();
-    let reply = ask(Request::Paste(id), id, PASTE_TIMEOUT);
+    let bounce = crate::key_filters::gnome().bounce.unwrap_or_default();
+    let reply = ask(Request::Paste(id), id, PASTE_TIMEOUT + bounce);
     let now = Instant::now();
     let now_us = glib::monotonic_time();
     match reply {

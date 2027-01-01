@@ -540,6 +540,10 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
     #[cfg(target_os = "linux")]
     crate::portal_keys::note_dictating(dictating);
     #[cfg(target_os = "linux")]
+    if dictating && !was_dictating {
+        crate::screen_reader::dictation_started();
+    }
+    #[cfg(target_os = "linux")]
     if was_dictating && !dictating {
         crate::window_focus::dictation_ended(app);
     }

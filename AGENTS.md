@@ -582,9 +582,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   it, and the keys wait until both owners have changed: usually under a
   millisecond, at most 500 ms, after which they go anyway. A helper that has
   answered a request or lost its selection counts as changed, since a clipboard
-  manager can take each copy back. Nothing
-  there reads each new CLIPBOARD once, so a clipboard manager's read can't be
-  told from the app's and a read only ever lengthens the wait: the next copy
+  manager can take each copy back. Mutter and Muffin read each new CLIPBOARD once
+  there too, within about 35 ms, whatever the session: GNOME's and Cinnamon's
+  window managers on X11 are known by the name EWMH has them give
+  (`window_manager_reads_copies`), and that one read is no app's. Without that
+  VOCO took every paste on Ubuntu's and Mint's X11 sessions for read: a busy app
+  lost words, and a dictation with no text field was lost without a notice.
+  Programs that read each copy by themselves get time before the keys there as
+  on KDE Plasma (`Readers`, next bullet). One that reads later can't be told from
+  the app, so a read only ever lengthens the wait: the next copy
   waits 150 ms after the keys and then for the first request a helper answers
   since the keys were started, at most 300 ms after that. An app that reads
   later than 150 ms would otherwise paste the next copy's text. An app that
@@ -623,7 +629,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   (Klipper and other clipboard managers) get up to 100 ms before the
   keys, so their read isn't taken for the app's (`Readers`). Klipper is part of
   Plasma's panel, so it is looked for by its name on the session bus and its one
-  read isn't a manager's, as Mutter's isn't. The others show in the first 50 ms
+  read isn't a manager's, as Mutter's isn't. On X11 the same rules hold, with
+  xclip's reports in place of VOCO's own copy. The others show in the first 50 ms
   of a dictation's first copy, all of which VOCO waits, as CopyQ reads each copy
   three times. The text must outlive VOCO, so every clean exit gives what VOCO
   still holds to `wl-copy` (`insertion::hand_over_copy`), and so does a paste
@@ -717,6 +724,47 @@ and the update check. [The snap](#the-snap) lists its rules.
   keeps the keyboard for longer, as a remote desktop viewer does while it has the
   focus, is where the keys belong, so they then go out, and no later paste waits
   until the keyboard has been free.
+- Beside the Orca screen reader, on Wayland in GNOME 48, Plasma 6.4 and later,
+  a single Insert types nothing: Orca has the compositor keep its own modifier
+  keys for it through `org.freedesktop.a11y.KeyboardMonitor`, Insert and the
+  keypad's Insert with its desktop keys, whatever Shift does. An app gets only
+  one pressed again within the keyboard's repeat delay. So while
+  `org.gnome.Orca.KeyboardMonitor` has an owner a paste presses Insert twice.
+  Where nobody keeps Insert, as with Orca's laptop keys, an app would take both
+  and the words twice. The companion therefore has the Shell hold Shift+Insert as
+  a shortcut for the first press. Only a window that the Shell lets have every
+  shortcut, such as a virtual machine's, still gets both, with the laptop keys,
+  and from GNOME 51 with either. VOCO's
+  own keyboard can't do that, so it asks Orca which keys it has
+  (`screen_reader.rs`), which Orca 50 and later answer. One that is too busy to
+  answer has the keys it last said, and an older one counts as having its
+  default, the desktop keys: in its laptop layout the words then come twice on
+  GNOME, and KDE Plasma's apps get a plain Insert before each paste. An Orca that
+  sleeps for an app, or whose keys are off, keeps none and doesn't say so; on
+  GNOME without the companion the words then come twice as well.
+  Two Inserts in a row under one Shift would have Orca type a
+  third through the X server, which asks the user's permission in a dialog. So
+  on GNOME Shift comes up before the second Insert does. KWin would keep that
+  Insert's release, and the app would repeat the key: there the first Insert goes
+  before Shift, which GNOME wouldn't count as the same key pressed again, nor
+  Plasma before 6.4.3, where VOCO can't type beside Orca.
+  The time between presses counts too. KWin gives the app every Insert within the
+  repeat delay after one it kept, so a paste less than 0.6 s behind another typed
+  a plain Insert first, or only that: each waits until that delay is over
+  (`wait_after_kept`), which the compositor says itself, and where it says none,
+  as with key repeat off from Plasma 6.6.7, VOCO sends no key and says why.
+  Bounce Keys on GNOME ignores a second press that comes too
+  soon, so the second one waits for that, under VOCO's Shift, and a delay that
+  doesn't fit into the repeat delay is refused (`KeyFilters::again`). In the
+  companion the shortcut must not end before the Shell has had the first press.
+  The step that ends it runs after the Shell's keys and before its drawing
+  (`PRIORITY_DEFAULT + 1`): at idle priority a Shell that always had a frame due
+  never got to it, and VOCO's Shift stayed down. An input method gets each key
+  before the Shell does, so where the Shell took the last paste's first press,
+  this one waits for it, up to 200 ms.
+  The snap's portal route presses Insert once: a screen reader can't read the
+  snap anyway, and with the companion the snap types beside Orca too. Check each
+  of these with a real Orca before changing it.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a
   version that asks VOCO for work, the companion types the paste keys. VOCO never
   calls the Shell, because a confined VOCO can't: snapd's `dbus` slot lets a snap

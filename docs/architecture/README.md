@@ -21,7 +21,7 @@ and [Security](../security/README.md) covers trust boundaries and data handling.
 | Native runtime | `runtime/native/` | Pinned, patched build of NeMo-Speech.cpp and ggml for x86-64 with AVX2, FMA and F16C. |
 | Virtual keyboard | `apps/desktop/src-tauri/src/virtual_keyboard.rs`, `packaging/udev/` | VOCO's own uinput keyboard sends the Wayland paste keys when neither the GNOME companion nor the compositor does. The package's udev rule gives the user of the active local session access to `/dev/uinput`. |
 | Wayland copies | `apps/desktop/src-tauri/src/wayland_selection.rs`, `wayland_wire.rs` | On KDE Plasma, Sway and Hyprland VOCO holds each copy it pastes itself, so it sees when an app has read it. |
-| Compositor keys | `apps/desktop/src-tauri/src/hyprland_keys.rs`, `wayland_keyboard.rs`, `kwin_keystate.rs`, `wayland_wire.rs` | Hyprland sends the paste keys when asked over its command socket; in Sway VOCO types with a keyboard of the compositor's own protocol; KWin says which modifiers are held. |
+| Compositor keys | `apps/desktop/src-tauri/src/hyprland_keys.rs`, `wayland_keyboard.rs`, `kwin_keystate.rs`, `screen_reader.rs`, `wayland_wire.rs` | Hyprland sends the paste keys when asked over its command socket; in Sway VOCO types with a keyboard of the compositor's own protocol; KWin says which modifiers are held, and Orca whether Insert is one of its keys. |
 | GNOME companion | `integrations/gnome/` | Optional extension for GNOME 46, 48, 50 and 51: panel pill, live meter, Stop, a shortcut grab and the paste keys on Wayland. |
 | IBus engine | `apps/desktop/src-tauri/resources/`, `packaging/ibus/` | Optional input source that consumes the shortcut in IBus-aware fields. It never edits text. |
 | Chromium extension | `integrations/chromium/` | Optional delivery into one plain text field of an enabled tab, through `voco-browser-host`. |
@@ -329,9 +329,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    X11 it then waits for the first request the previous paste's helpers answer
    since those keys were started, at most 300 ms after that: an app that reads
    later than 150 ms would otherwise paste this copy's text. It does the same on
-   Wayland where VOCO holds the copy itself (step 4). No compositor
-   reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
-   told from the app's, and a read only lengthens the wait. Where nothing
+   Wayland where VOCO holds the copy itself (step 4). A clipboard manager's read
+   can't always be told from the app's there, so a read only lengthens the wait. Where nothing
    tells of a read at all (step 4), the 150 ms are the whole wait.
    An app may ask for one paste twice, first for its own format, as GTK 3 does.
    So when the first request came later than 150 ms after the keys, the wait
@@ -362,7 +361,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    the new helper, shows CLIPBOARD has switched; PRIMARY, which nothing reads
    that way, has only its head start. On X11 VOCO asks the server itself who
    owns both selections, before the copy and after it, and waits at most 500 ms
-   until both owners have changed. Ubuntu and Debian ship xclip 0.13, which
+   until both owners have changed. Then it gives the programs that read each
+   copy by themselves [the time they need](#copies-voco-holds-itself): on GNOME
+   and Cinnamon the window manager is one of them on X11 too.
+   Ubuntu and Debian ship xclip 0.13, which
    names the request it waits for from the start and doesn't count a query for
    the formats on offer, so each request it counts is a read. Fedora's xclip,
    built from later source, names no request until it has answered one and
@@ -436,8 +438,11 @@ without waiting for the reader, so one that stops halfway holds up nothing, and
 a request counts as a read once the reader has all of the text.
 
 Clipboard histories read each new copy within a few milliseconds. Before the keys
-VOCO waits for them, up to 100 ms, so the next read is the app's (`Readers`). Klipper, which is part of Plasma's panel,
-reads once and is recognised by its name on the session bus. Any other reader
+VOCO waits for them, up to 100 ms, so the next read is the app's (`Readers`), and
+it does the same on X11. Klipper, which is part of Plasma's panel,
+reads once and is recognised by its name on the session bus. So does the window
+manager of GNOME and Cinnamon on X11, which is recognised by the name it gives
+itself (`_NET_SUPPORTING_WM_CHECK`, `_NET_WM_NAME`). Any other reader
 shows in the first 50 ms of a dictation's first copy, and later copies wait for
 as many reads as there were.
 
@@ -451,7 +456,7 @@ history still has it.
 An app that is busy still has a paste's keys to come, and pastes whatever the
 clipboard holds when it gets to them. So VOCO keeps at most one paste of a
 dictation unread. Where its copies say that nobody has read the last one
-(on GNOME and Cinnamon Wayland and KDE Plasma, nobody but the desktop), the next paste
+(on GNOME, Cinnamon and KDE Plasma, nobody but the desktop), the next paste
 waits until 3 seconds after those keys (`UNREAD_WAIT`). Then `Delivery::hold`
 refuses it, the words stay pending, and VOCO notifies "VOCO is waiting to type"
 once for each wait. Each new result and each quiet stretch tries again without a
@@ -627,6 +632,16 @@ desktop entry asks for it and names its path, which the packages'
 `VOCO.desktop` does. These two and `wayland_selection.rs` speak the
 Wayland wire protocol through `wayland_wire.rs`, VOCO's own client, with no
 library.
+
+The Orca screen reader has GNOME 48, Plasma 6.4 and later keep its modifier keys
+for it on Wayland, Insert among them with its desktop keys, and an app gets an
+Insert only when it is pressed a second time at once. `paster.js` in the
+companion and `virtual_keyboard.rs` then press it twice. The first press must
+reach no app where Orca doesn't keep Insert, or the words come twice: the
+companion has GNOME Shell take it as a shortcut, and VOCO's own keyboard asks
+Orca first (`screen_reader.rs`). On Plasma VOCO's keyboard also waits until the
+repeat delay after the last paste's first Insert is over, or KWin would give the
+app this one's. `AGENTS.md` has the key order of each and why.
 
 On GNOME with the companion attached, the companion types the keys instead.
 VOCO never calls the Shell, because a confined VOCO can't: snapd's `dbus` slot

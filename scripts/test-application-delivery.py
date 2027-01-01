@@ -6,7 +6,8 @@ VOCO_FIXTURE_PASTE_BINARY the keys are VOCO's own, through XTEST on the private
 Xvfb, and more cases press keys as VOCO pastes, take the keyboard for a
 moment, as a window manager does, copy as VOCO types, make xclip late to take a
 selection, stop the application, end VOCO during a paste, change the Xvfb's
-keyboard layout and turn on its Slow Keys and Bounce Keys. On gnome-wayland the
+keyboard layout, turn on its Slow Keys and Bounce Keys and read each copy as
+GNOME's and Cinnamon's window managers do. On gnome-wayland the
 applications are clients of a nested GNOME Shell, whose private probe reports
 their windows. Never run this on the owner desktop.
 """
@@ -221,8 +222,12 @@ def keyboard_layouts():
         subprocess.run(['setxkbmap', '-option', '', '-layout', 'us'], env=keyboard, check=True, timeout=5)
 
 
-def lands_once(test, words):
+def lands_once(test, words, manager=None):
     """The library's test pastes into a GTK field, which must end up with exactly `words`."""
+    if manager:
+        reader = launch('window-manager', ['/usr/bin/python3', str(fixtures/'x11-window-manager.py'), manager],
+                        stdout=subprocess.PIPE)
+        assert reader.stdout.readline() == b'ready\n', 'The window manager did not start'
     fixture = launch('gtk3', ['/usr/bin/python3', str(fixtures/'delivery-native.py'), 'gtk3'], stdout=subprocess.PIPE)
     def ask():
         fixture.stdin.write(b'read\n')
@@ -421,6 +426,12 @@ try:
         trial('Slow Keys and Bounce Keys', lambda: x11_test(KEY_FILTERS_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         for name, (test, words) in LANDS_ONCE.items():
             trial(name, lambda test=test, words=words: lands_once(test, words), 'VOCO_FIXTURE_PASTE_BINARY')
+        # These window managers read each copy, and that is no app's read.
+        for manager in ('GNOME Shell', 'Mutter (Muffin)'):
+            test, words = LANDS_ONCE['An app that hangs']
+            trial(f'An app that hangs under {manager}',
+                  lambda test=test, words=words, manager=manager: lands_once(test, words, manager),
+                  'VOCO_FIXTURE_PASTE_BINARY')
         trial("A program on VOCO's display", lambda: x11_test(DISPLAY_TEST, 'locker_processes'), 'VOCO_FIXTURE_PASTE_BINARY')
         trial("An X11 panel's notification area", lambda: x11_test(TRAY_TEST, 'tray_host'), 'VOCO_FIXTURE_PASTE_BINARY')
     if companion:

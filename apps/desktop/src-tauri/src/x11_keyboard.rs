@@ -250,6 +250,22 @@ impl Server {
         Some([clipboard.reply().ok()?.owner, primary.reply().ok()?.owner])
     }
 
+    /// What the window manager calls itself, by the window that EWMH has it name
+    /// for that.
+    fn window_manager(&self) -> Option<String> {
+        let x = &self.connection;
+        let read = |window, name: &[u8]| {
+            let property = x.intern_atom(true, name).ok()?.reply().ok()?.atom;
+            let property = x.get_property(false, window, property, AtomEnum::ANY, 0, 64);
+            property.ok()?.reply().ok()
+        };
+        let window = read(self.root, b"_NET_SUPPORTING_WM_CHECK")?
+            .value32()?
+            .next()?;
+        let name = read(window, b"_NET_WM_NAME")?.value;
+        Some(String::from_utf8_lossy(&name).into_owned())
+    }
+
     /// Whether another program has grabbed the keyboard. X has no request that
     /// only asks, so VOCO asks to grab it for a window that isn't on the
     /// screen: the server answers first that another program has it, and else
@@ -419,6 +435,7 @@ impl Server {
         Some(KeyFilters {
             slow: on(BoolCtrl::SLOW_KEYS, controls.slow_keys_delay),
             bounce: on(BoolCtrl::BOUNCE_KEYS, controls.debounce_delay),
+            again: None,
         })
     }
 
@@ -507,6 +524,14 @@ pub fn modifiers_held() -> Option<bool> {
 /// a server to ask.
 pub fn selection_owners() -> Option<[Window; 2]> {
     ask(Server::selection_owners)
+}
+
+/// Whether the window manager reads each new CLIPBOARD once, to keep it for when
+/// its owner goes: GNOME Shell's and Cinnamon's do, like the others made from
+/// Mutter.
+pub fn window_manager_reads_copies() -> bool {
+    let name = ask(Server::window_manager).unwrap_or_default();
+    name == "GNOME Shell" || name.starts_with("Mutter")
 }
 
 /// Whether another program has the keyboard to itself, so that VOCO's keys

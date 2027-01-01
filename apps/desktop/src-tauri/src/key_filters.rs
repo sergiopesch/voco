@@ -12,6 +12,9 @@
 //! plain Insert, and so did one close behind the person's own Shift. VOCO can't
 //! tell when that one came up, so each paste waits that long before its keys
 //! (insertion.rs). A delay too long to wait for is refused like Slow Keys.
+//! Beside a screen reader that keeps Insert (screen_reader.rs) VOCO presses it
+//! twice and waits between the two as well. The second must come within the
+//! keyboard's repeat delay, 500 ms on GNOME, so a longer one is refused too.
 //!
 //! On X11 the server ignores the keys, and says itself what is set
 //! (x11_keyboard.rs). On GNOME Wayland Mutter does, by GNOME's settings, which
@@ -31,6 +34,11 @@ pub const KEY_HELD: Duration = Duration::from_millis(12);
 /// space after them.
 const BOUNCE_WAIT_MAX: Duration = Duration::from_secs(1);
 
+/// Added to Bounce Keys' delay before a key that must come after it.
+pub const BOUNCE_MARGIN: Duration = Duration::from_millis(20);
+
+const BOUNCE_KEYS_BESIDE_READER: &str = "Your desktop's Bounce Keys ignores Insert for so long after it comes up that VOCO can't paste beside your screen reader. Shorten its delay in your desktop's accessibility settings and try again.";
+
 const SLOW_KEYS: &str = "With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. Turn it off in your desktop's accessibility settings and try again.";
 
 const LONG_BOUNCE_KEYS: &str = "Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. Shorten its delay in your desktop's accessibility settings and try again.";
@@ -42,6 +50,9 @@ pub struct KeyFilters {
     pub slow: Option<Duration>,
     /// With Bounce Keys on, how long after it came up a key is ignored.
     pub bounce: Option<Duration>,
+    /// Beside a screen reader that keeps Insert, how soon after it came up it must
+    /// be pressed again for the app to get it.
+    pub again: Option<Duration>,
 }
 
 impl KeyFilters {
@@ -54,6 +65,11 @@ impl KeyFilters {
         if self.bounce.is_some_and(|bounce| bounce > BOUNCE_WAIT_MAX) {
             return Err(LONG_BOUNCE_KEYS.into());
         }
+        if let (Some(bounce), Some(again)) = (self.bounce, self.again) {
+            if bounce + BOUNCE_MARGIN + KEY_HELD >= again {
+                return Err(BOUNCE_KEYS_BESIDE_READER.into());
+            }
+        }
         Ok(())
     }
 }
@@ -64,21 +80,57 @@ pub fn gnome() -> KeyFilters {
     settings(None).map_or_else(KeyFilters::default, |settings| read(&settings))
 }
 
+/// The same for a paste that `keeps_insert` says goes beside a screen reader that
+/// keeps Insert, asked only where that matters.
+#[cfg(target_os = "linux")]
+pub fn gnome_beside(keeps_insert: impl FnOnce() -> bool) -> KeyFilters {
+    let filters = gnome();
+    KeyFilters {
+        again: filters
+            .bounce
+            .filter(|_| keeps_insert())
+            .and_then(|_| repeat_delay(None)),
+        ..filters
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn settings(backend: Option<&gio::SettingsBackend>) -> Option<gio::Settings> {
+    settings_with(
+        "org.gnome.desktop.a11y.keyboard",
+        &[
+            "slowkeys-enable",
+            "slowkeys-delay",
+            "bouncekeys-enable",
+            "bouncekeys-delay",
+        ],
+        backend,
+    )
+}
+
+/// GNOME's settings `schema`, where it has all of `keys`: asking for one that
+/// isn't there would end VOCO.
+#[cfg(target_os = "linux")]
+fn settings_with(
+    schema: &str,
+    keys: &[&str],
+    backend: Option<&gio::SettingsBackend>,
+) -> Option<gio::Settings> {
     let schema = gio::SettingsSchemaSource::default()
-        .and_then(|source| source.lookup("org.gnome.desktop.a11y.keyboard", true))
-        .filter(|schema| {
-            [
-                "slowkeys-enable",
-                "slowkeys-delay",
-                "bouncekeys-enable",
-                "bouncekeys-delay",
-            ]
-            .iter()
-            .all(|key| schema.has_key(key))
-        })?;
+        .and_then(|source| source.lookup(schema, true))
+        .filter(|schema| keys.iter().all(|key| schema.has_key(key)))?;
     Some(gio::Settings::new_full(&schema, backend, None))
+}
+
+/// How long a key is held on GNOME before it repeats.
+#[cfg(target_os = "linux")]
+fn repeat_delay(backend: Option<&gio::SettingsBackend>) -> Option<Duration> {
+    let settings = settings_with(
+        "org.gnome.desktop.peripherals.keyboard",
+        &["delay"],
+        backend,
+    )?;
+    Some(Duration::from_millis(settings.uint("delay").into()))
 }
 
 #[cfg(target_os = "linux")]
@@ -91,6 +143,7 @@ fn read(settings: &gio::Settings) -> KeyFilters {
     KeyFilters {
         slow: delay("slowkeys-enable", "slowkeys-delay"),
         bounce: delay("bouncekeys-enable", "bouncekeys-delay"),
+        again: None,
     }
 }
 
@@ -130,5 +183,26 @@ mod tests {
             read(&settings).check(KEY_HELD),
             Err(LONG_BOUNCE_KEYS.into())
         );
+    }
+
+    #[test]
+    fn bounce_keys_beside_a_screen_reader_must_end_before_the_key_repeats() {
+        let again = repeat_delay(Some(&gio::memory_settings_backend_new()));
+        assert_eq!(again, Some(Duration::from_millis(500)));
+        let filters = |bounce, again| KeyFilters {
+            bounce: Some(Duration::from_millis(bounce)),
+            again,
+            ..KeyFilters::default()
+        };
+        assert_eq!(filters(300, again).check(KEY_HELD), Ok(()));
+        assert_eq!(filters(460, again).check(KEY_HELD), Ok(()));
+        for bounce in [470, 500, 900] {
+            assert_eq!(
+                filters(bounce, again).check(KEY_HELD),
+                Err(BOUNCE_KEYS_BESIDE_READER.into())
+            );
+            // No screen reader, or one that leaves Insert to the apps.
+            assert_eq!(filters(bounce, None).check(KEY_HELD), Ok(()));
+        }
     }
 }

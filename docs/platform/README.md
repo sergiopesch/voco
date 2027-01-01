@@ -155,6 +155,7 @@ message under **My words are not appearing**.
 | With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | The same, but only while that lock is on. |
 | With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. … | On GNOME, or in an X11 session, Slow Keys is on in the accessibility settings. |
 | Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. … | On GNOME, or in an X11 session, Bounce Keys is on with a delay above 1 second. |
+| Your desktop's Bounce Keys ignores Insert for so long after it comes up that VOCO can't paste beside your screen reader. … | On GNOME 48 or later with Orca, Bounce Keys' delay is as long as the keyboard's repeat delay, or nearly. |
 | Desktop paste is not enabled. | `VOCO_DESKTOP_PASTE=0` is set in VOCO's environment. |
 
 <!-- VOCO 2026.0.59 and earlier link here by this anchor. -->
@@ -410,6 +411,27 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   ```
 
   Locking then stops a dictation there as it does on GNOME.
+- Beside the Orca screen reader on Wayland, in GNOME 48, KDE Plasma 6.4 and later,
+  the desktop gives Orca its own keys, Insert among them, and an app gets Insert
+  only when it is pressed twice in a row. VOCO does that for each paste. These
+  cases remain:
+  - On KDE Plasma it works from 6.4.3, and phrases go out at least 0.6 seconds
+    apart, the keyboard's repeat delay. From Plasma 6.6.7 it needs key repeat,
+    which **System Settings** has under **Keyboard**: with it off VOCO can't type
+    and says so.
+  - The snap can't type beside Orca without the [VOCO
+    panel](../install.md#gnome-panel).
+  - On GNOME without the VOCO panel your words come twice while Orca sleeps for
+    an app or its keys are turned off, and with an Orca before 50 in its laptop
+    layout, which VOCO can't learn of. With that Orca on KDE Plasma each phrase
+    comes once, after an Insert that a terminal shows as `^[[2~` and an editor may
+    take for its overwrite switch.
+  - In an app that inhibits system shortcuts, as below, your words come twice
+    with Orca's laptop layout, and from GNOME 51 with either layout.
+  - With Bounce Keys on, its delay must be shorter than the keyboard's repeat
+    delay, as both are unless you change them. VOCO says so when it isn't.
+
+  Your microphone also hears what Orca says through speakers, so use headphones.
 - A screen reader finds the snap's window but nothing in it. WebKit's web
   process joins the accessibility tree through a name it owns on the
   accessibility bus, and strict confinement refuses it that name: snapd has no

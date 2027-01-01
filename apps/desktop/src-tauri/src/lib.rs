@@ -45,6 +45,8 @@ mod pointer_region;
 mod problem_report;
 mod process_runner;
 mod processor;
+#[cfg(target_os = "linux")]
+mod screen_reader;
 mod selection_owner;
 #[cfg(target_os = "linux")]
 mod setup_window;
@@ -634,6 +636,14 @@ fn is_cinnamon_desktop(desktop: &str) -> bool {
     desktop.split(':').any(|name| {
         name.eq_ignore_ascii_case("x-cinnamon") || name.eq_ignore_ascii_case("cinnamon")
     })
+}
+
+/// Whether an XDG_CURRENT_DESKTOP value names KDE Plasma.
+#[cfg(target_os = "linux")]
+fn is_plasma_desktop(desktop: &str) -> bool {
+    desktop
+        .split(':')
+        .any(|name| name.eq_ignore_ascii_case("kde"))
 }
 
 /// On Wayland, the preset passive evdev observes and the companion grabs. X11's
