@@ -249,7 +249,9 @@ keyboard, as a window manager has for a moment after Alt+Tab, and VOCO must copy
 nothing while Control is down, so that a copy made then never lands in the
 words' place. With a field's own menu open and a clipboard manager running, a
 paste must wait and land once the menu closes, or type nothing and say so, and
-one into a start menu's search field must land there. An application stopped in the middle of a dictation must end up
+one into a start menu's search field must land there. Nor may a paste go into a
+menu that GNOME opens after the copy, or the shortcut miss a press while another
+program has the keyboard. An application stopped in the middle of a dictation must end up
 with every word once: the words after the paste it hasn't read wait for it, or
 go to the clipboard with that paste at Stop, whatever was copied meanwhile.
 On `gnome-wayland` that code types through VOCO's real virtual keyboard, which

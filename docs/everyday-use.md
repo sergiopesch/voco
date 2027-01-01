@@ -116,14 +116,15 @@ on, your words wait and go into your text field once you close it. After about 3
 seconds VOCO shows **VOCO is waiting to type** and says what to close. Your
 shortcut still stops VOCO while one of them is open, and so does a click on the
 panel, except in a dialog; VOCO then copies the words to the clipboard instead.
-You can start with a menu open too, but not in a dialog, which may ask for a
-password. Without the panel, words said then can be lost, so close the menu
+On Wayland you can start with a menu open too, but not in a dialog, which may ask
+for a password. Without the panel, words said then can be lost, so close the menu
 before you go on.
 
 In an X11 session of another desktop, such as Xfce or MATE, an open menu of an
 app, a panel or a window takes the keyboard too. Your words wait for it in the
-same way. VOCO can't see Cinnamon's own menus, nor those of apps built with
-GTK 4: close them before you go on, or the words you say can be lost.
+same way, and your shortcut still stops VOCO, but it starts nothing until the menu
+is closed. VOCO can't see Cinnamon's own menus, nor those of apps built with GTK
+4: close them before you go on, or the words you say can be lost.
 
 On KDE Plasma, Sway, Hyprland and Fedora, and beside some clipboard managers,
 VOCO can't tell whether an app took a phrase, so it goes on typing and shows

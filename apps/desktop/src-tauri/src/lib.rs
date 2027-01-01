@@ -2484,10 +2484,29 @@ pub(crate) fn follow_shifted_shortcut(app: &tauri::AppHandle) {
     let follow = move || {
         sync_shifted_shortcut(&handle);
         #[cfg(target_os = "linux")]
+        hear_stop_through_menus(&handle);
+        #[cfg(target_os = "linux")]
         gnome_shortcut::hold_shifted(tray::dictation_active(&handle));
     };
     if let Err(error) = app.run_on_main_thread(follow) {
         warn!("Could not follow the dictation with the shortcut: {error}");
+    }
+}
+
+/// On X11 an open menu keeps every key for itself, VOCO's grab gets no press,
+/// and the microphone stayed on. So while a press would stop a dictation, VOCO
+/// hears it in spite of such a menu. Only then: the X server tells VOCO of every
+/// key meanwhile.
+#[cfg(target_os = "linux")]
+fn hear_stop_through_menus(app: &tauri::AppHandle) {
+    static HEARS: AtomicBool = AtomicBool::new(false);
+
+    let held = REGISTERED_PLUGIN_SHORTCUT
+        .try_lock()
+        .is_ok_and(|plugin| plugin.is_some());
+    let hear = held && tray::dictation_stoppable(app);
+    if HEARS.swap(hear, Ordering::SeqCst) != hear {
+        global_hotkey::hear_through_grabs(hear);
     }
 }
 

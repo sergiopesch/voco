@@ -4,8 +4,10 @@
 
 use std::collections::BTreeMap;
 use std::os::fd::AsFd;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod grabbed;
 mod layout;
 mod wake;
 
@@ -28,7 +30,19 @@ enum ThreadMessage {
     RegisterHotKeys(Vec<HotKey>, Sender<crate::Result<()>>),
     UnRegisterHotKey(HotKey, Sender<crate::Result<()>>),
     UnRegisterHotKeys(Vec<HotKey>, Sender<crate::Result<()>>),
+    HearThroughGrabs(bool),
     DropThread,
+}
+
+/// The actor of the last manager made, for hear_through_grabs.
+static ACTOR: Mutex<Option<wake::WakeSender<ThreadMessage>>> = Mutex::new(None);
+
+/// VOCO: see lib.rs, and grabbed.rs for how.
+pub fn hear_through_grabs(hear: bool) {
+    let actor = ACTOR.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(actor) = &*actor {
+        let _ = actor.send(ThreadMessage::HearThroughGrabs(hear));
+    }
 }
 
 pub struct GlobalHotKeyManager {
@@ -44,6 +58,7 @@ impl GlobalHotKeyManager {
                 tracing::error!("{}", _err);
             }
         });
+        *ACTOR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(thread_tx.clone());
         Ok(Self { thread_tx })
     }
 
@@ -279,6 +294,27 @@ fn forget(
     Some(state)
 }
 
+/// The hotkeys on a key an XInput event names.
+fn hotkeys_on(
+    hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
+    key: u32,
+) -> impl Iterator<Item = &mut HotKeyState> {
+    let key = Keycode::try_from(key).ok();
+    key.and_then(|key| hotkeys.get_mut(&key)).into_iter().flatten()
+}
+
+/// Releases those of `states` whose press was heard (grabbed.rs).
+fn release_heard<'a>(states: impl Iterator<Item = &'a mut HotKeyState>) {
+    for state in states.filter(|state| state.pressed && state.heard) {
+        GlobalHotKeyEvent::send(GlobalHotKeyEvent {
+            id: state.id,
+            state: crate::HotKeyState::Released,
+        });
+        state.pressed = false;
+        state.heard = false;
+    }
+}
+
 #[inline]
 fn register_hotkey(
     conn: &RustConnection,
@@ -332,6 +368,7 @@ fn register_hotkey(
                 keysym: key,
                 mods,
                 pressed: false,
+                heard: false,
                 refused: None,
             };
             entry.push(state);
@@ -386,6 +423,8 @@ struct HotKeyState {
     id: u32,
     keysym: RawKeysym,
     pressed: bool,
+    /// Whether its last press was heard from a raw event (grabbed.rs).
+    heard: bool,
     mods: ModMask,
     /// The key that types it now, where another client holds that one.
     refused: Option<Keycode>,
@@ -416,7 +455,8 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
     .map_err(|err| format!("xkb_per_client_flags request to x11 server has failed: {err}"))?;
 
     // VOCO: layout.rs asks through XInput 2 which keyboard the person types on.
-    if let Ok(cookie) = xinput::ConnectionExt::xinput_xi_query_version(&conn, 2, 0) {
+    // From 2.1 raw events come through another client's grab too (grabbed.rs).
+    if let Ok(cookie) = xinput::ConnectionExt::xinput_xi_query_version(&conn, 2, 1) {
         let _ = cookie.reply();
     }
 
@@ -460,6 +500,8 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
     // Set only while a hotkey waits for a key another client holds.
     let mut ask_again = None;
     let mut wait = ASK_AGAIN;
+    // The modifiers held, while every key is heard (grabbed.rs).
+    let mut held = None;
 
     // X11 sends masks for Lock keys as well, and we only care about the 4 below
     let full_mask = KeyButMask::CONTROL | KeyButMask::SHIFT | KeyButMask::MOD4 | KeyButMask::MOD1;
@@ -496,6 +538,25 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                         }
                     }
                 }
+                // VOCO: every key, whoever has the keyboard (grabbed.rs). What a
+                // grab of the hotkey's own then says of the same press and its
+                // release comes after each, and changes nothing.
+                Event::XinputRawKeyPress(event) => {
+                    let mods = held.map(|mods| ModMask::from(full_mask.bits()) & mods);
+                    for state in hotkeys_on(&mut hotkeys, event.detail) {
+                        if mods == Some(state.mods) && !state.pressed {
+                            GlobalHotKeyEvent::send(GlobalHotKeyEvent {
+                                id: state.id,
+                                state: crate::HotKeyState::Pressed,
+                            });
+                            state.pressed = true;
+                            state.heard = true;
+                        }
+                    }
+                }
+                Event::XinputRawKeyRelease(event) => {
+                    release_heard(hotkeys_on(&mut hotkeys, event.detail));
+                }
                 Event::KeyRelease(event) => {
                     let keycode = event.detail;
 
@@ -519,9 +580,14 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                     follow_top_level_window(&conn, &hotkeys, event.window, event.parent == root);
                     grabs_moved = true;
                 }
-                Event::XkbStateNotify(_)
-                | Event::XkbNewKeyboardNotify(_)
-                | Event::XkbMapNotify(_) => {
+                Event::XkbStateNotify(event) => {
+                    held = held.map(|_| event.mods);
+                    if u16::from(event.changed & xkb::StatePart::GROUP_STATE) != 0 {
+                        layout_changed = true;
+                        wait = ASK_AGAIN;
+                    }
+                }
+                Event::XkbNewKeyboardNotify(_) | Event::XkbMapNotify(_) => {
                     layout_changed = true;
                     wait = ASK_AGAIN;
                 }
@@ -561,6 +627,12 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                         unregister_hotkey(&conn, root, &mut hotkeys, hotkey)
                     });
                     let _ = tx.send(result);
+                }
+                ThreadMessage::HearThroughGrabs(hear) => {
+                    held = grabbed::hear(&conn, root, hear);
+                    if !hear {
+                        release_heard(hotkeys.values_mut().flatten());
+                    }
                 }
                 ThreadMessage::DropThread => {
                     return Ok(());
@@ -733,6 +805,7 @@ mod actor_shutdown_tests {
             id,
             keysym: xkeysym::key::D,
             pressed: false,
+            heard: false,
             mods: ModMask::M1,
             refused: None,
         };

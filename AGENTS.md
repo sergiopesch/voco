@@ -1305,6 +1305,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   the root grab decides whether a registration succeeded; the others' errors
   are ignored, and unregistering removes them all. The full-app `super-key`
   case covers it with a stand-in that keeps Super the same way.
+- An open menu, a remote desktop viewer and, in GNOME's X11 session, the calendar
+  and the overview take the whole keyboard, and no grab of VOCO's gets a press
+  then. While a press would stop a dictation, the actor also listens to XInput's
+  raw key events (`hear_through_grabs`), which reach it all the same, so the
+  press stops VOCO there too. Never ask for them at other times: the X server
+  tells VOCO of every key anybody presses meanwhile. A start with a menu open
+  still does nothing on X11, as with any program's shortcut.
 - That grab names a key by its number, so on X11 the shortcut follows the
   keyboard: it is the key that types its letter or symbol in the layout in use
   (`layout.rs` in the vendored global-hotkey), and of two such keys the one that

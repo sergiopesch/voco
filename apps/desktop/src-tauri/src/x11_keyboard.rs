@@ -1162,6 +1162,74 @@ mod tests {
         choose_layout(&person, "us", 0);
     }
 
+    /// An open menu, a window manager's overview or a remote desktop viewer keeps
+    /// every key from VOCO's grab. While a press could stop a dictation it counts
+    /// all the same, and once, also when the window manager keeps Super and hands
+    /// the press on late.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn the_shortcut_is_heard_while_another_program_has_the_keyboard_of_a_real_server() {
+        use x11rb::protocol::xproto::Allow;
+        let person = private_server();
+        choose_layout(&person, "us", 0);
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        manager.register(SUPER_X.0.parse().unwrap()).unwrap();
+        let pressed = || takes(&person, SUPER_X.1, US_X);
+        let another = private_server();
+        let (root, now, mode) = (another.root, x11rb::CURRENT_TIME, GrabMode::ASYNC);
+        let menu = |open: bool| {
+            let server = &another.connection;
+            if open {
+                let taken = server.grab_keyboard(true, root, now, mode, mode).unwrap();
+                assert_eq!(taken.reply().unwrap().status, GrabStatus::SUCCESS);
+            } else {
+                server.ungrab_keyboard(now).unwrap().check().unwrap();
+            }
+        };
+        let hear = |hear| {
+            global_hotkey::hear_through_grabs(hear);
+            std::thread::sleep(FOLLOWED);
+        };
+        for heard in [false, true, false] {
+            hear(heard);
+            assert!(pressed(), "with no menu, heard {heard}");
+            menu(true);
+            assert_eq!(pressed(), heard, "with a menu, heard {heard}");
+            assert!(!takes(&person, SUPER_X.1, DVORAK_X), "another key");
+            menu(false);
+            assert!(pressed(), "after a menu, heard {heard}");
+        }
+        hear(true);
+        // Mutter's way with Super, slower than the whole press.
+        let keeper = connect().unwrap();
+        let wait = GrabMode::SYNC;
+        let kept = keeper
+            .connection
+            .grab_key(true, root, ModMask::ANY, SUPER_X.1, mode, wait);
+        kept.unwrap().check().unwrap();
+        let hands_on = std::thread::spawn(move || {
+            for allow in [Allow::SYNC_KEYBOARD, Allow::REPLAY_KEYBOARD] {
+                while !matches!(
+                    keeper.connection.wait_for_event().unwrap(),
+                    x11rb::protocol::Event::KeyPress(_)
+                ) {}
+                std::thread::sleep(KEY_GAP * 8);
+                keeper
+                    .connection
+                    .allow_events(allow, now)
+                    .unwrap()
+                    .check()
+                    .unwrap();
+            }
+        });
+        assert!(pressed(), "once, however late it is handed on");
+        hands_on.join().unwrap();
+        std::thread::sleep(FOLLOWED);
+        let events = global_hotkey::GlobalHotKeyEvent::receiver();
+        assert!(events.is_empty(), "the same press came again");
+        hear(false);
+    }
+
     /// The XTEST keyboard, VOCO's paste keys among its keys, can have a keymap of
     /// its own: the shortcut is a key of the person's.
     #[test]
