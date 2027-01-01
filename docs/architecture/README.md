@@ -675,8 +675,9 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   Review. Then VOCO notifies "Dictation interrupted". Words recognition revised
   stay untyped.
 - A capture interruption types nothing more and copies nothing, unless words
-  wait for an app to take the last paste: VOCO copies those as above, or keeps
-  them in Review. Then it notifies "Dictation interrupted", asks you to check
+  wait for an app to take the last paste, for GNOME Shell to give the keyboard
+  back or, on X11, for an app's window to have it: VOCO copies those as above, or
+  keeps them in Review. Then it notifies "Dictation interrupted", asks you to check
   the text field and says why.
 
 A press of the shortcut while the person's own Stop still finishes asks for the

@@ -312,21 +312,22 @@ describe('append-only dictation stream',()=>{
   expect(quality().filter(e=>e.event==='delivery_failed')).toEqual([expect.objectContaining({delivery_seq:1,outcome:'no-mutation'})]);
   expect(quality().filter(e=>e.event==='terminal').pop()).toMatchObject({outcome:'finished',accepted_equals_dispatched:true,failed_delivery_seq:null});
  });
- it.each([['no app has read the paste before','unread'],['GNOME Shell has the keyboard','shell']])('says when %s, apart from other deferrals',async(_why,heldBack)=>{
+ it.each([['says when no app has read the paste before','unread','unread'],['says when GNOME Shell has the keyboard','shell','shell'],['waits without a word while no window has the keyboard','no-window','deferred']])('%s',async(_what,heldBack,said)=>{
   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'Hello':null}));
   const paste=vi.fn(async()=>{throw {outcome:'no-mutation',message:'Nobody read it.',clipboardChanged:false,heldBack};});
   const preview=vi.fn(),failure=vi.fn();
   const queue=new DictationStream(paste,vi.fn(),failure,preview);
   queue.pushAudio(new Float32Array(1600),16000);
-  await vi.waitFor(()=>expect(preview.mock.calls).toEqual([[heldBack]]));
+  await vi.waitFor(()=>expect(preview.mock.calls).toEqual([[said]]));
   expect(failure).not.toHaveBeenCalled();
  });
  it('gives a cancel the words that wait for an app, and no others',async()=>{
-  const unread={...noMutation,heldBack:'unread'},shell={...noMutation,heldBack:'shell'},uncertain={outcome:'uncertain',message:'Interrupted.',clipboardChanged:true};
+  const unread={...noMutation,heldBack:'unread'},shell={...noMutation,heldBack:'shell'},noWindow={...noMutation,heldBack:'no-window'},uncertain={outcome:'uncertain',message:'Interrupted.',clipboardChanged:true};
   // Each try's failure, the cancel's own included, and what then waits.
   for(const [tries,waits] of [
    [[unread],'Hello'],
    [[unread,unread],'Hello Linux'],[[shell],'Hello'],[[shell,null],''],
+   [[noWindow],'Hello'],[[unread,noWindow],'Hello Linux'],[[noWindow,null],''],
    // Held back for a moment only, typed after all, or perhaps typed.
    [[noMutation],''],[[unread,null],''],[[unread,uncertain],''],
   ] as const){

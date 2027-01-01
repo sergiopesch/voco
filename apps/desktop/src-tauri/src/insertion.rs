@@ -173,6 +173,8 @@ pub enum HeldBack {
     Unread,
     /// GNOME Shell has the keyboard itself, for a menu, a dialog or the overview.
     Shell,
+    /// On X11, no app's window has the keyboard, or VOCO's own hidden one does.
+    NoWindow,
 }
 
 impl InsertionError {
@@ -1290,9 +1292,12 @@ fn check_session(wayland: bool) -> Result<(), InsertionError> {
 fn check_own_window(wayland: bool) -> Result<(), InsertionError> {
     #[cfg(target_os = "linux")]
     if !wayland && crate::window_focus::nobody_would_see_a_paste() {
-        return Err(InsertionError::no_mutation(
-            "No app you can see has the keyboard, so no paste keys were sent.",
-        ));
+        return Err(InsertionError {
+            held_back: Some(HeldBack::NoWindow),
+            ..InsertionError::no_mutation(
+                "No app you can see has the keyboard, so no paste keys were sent.",
+            )
+        });
     }
     #[cfg(not(target_os = "linux"))]
     let _ = wayland;
@@ -2449,6 +2454,10 @@ mod tests {
             .unwrap(),
             serde_json::json!({"outcome":"no-mutation", "message":"held",
                 "clipboardChanged":false, "heldBack":"unread"})
+        );
+        assert_eq!(
+            serde_json::to_value(HeldBack::NoWindow).unwrap(),
+            "no-window"
         );
         let error = InsertionError::uncertain("partial delivery");
         let json = serde_json::to_value(error).unwrap();

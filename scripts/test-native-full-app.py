@@ -90,7 +90,8 @@ no window, so it must give the keyboard back while the dictation goes on. The ha
 window manager with no other window does, then gives the keyboard to a window of its own off
 the screen: the fixture's words must wait and reach A, each once, when A has the keyboard. So
 must those of a dictation that starts while that window has it, and of one during which it goes
-to a window of the desktop's type, as the one that shows its icons.
+to a window of the desktop's type, as the one that shows its icons. Last, the microphone goes
+away while the words wait, which ends the dictation without a Stop: VOCO must copy them.
 layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
 to and back, then Dvorak and Russian after it. The shortcut must be the key that types d
@@ -202,6 +203,14 @@ def wait_for(predicate, description, timeout=20):
             raise AssertionError('Automatic paste stopped before %s: %s' % (description, ', '.join(stopped)))
         pump(.05)
     raise AssertionError('Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]]))
+
+def until(predicate, description, timeout=20):
+    """wait_for, through a failure that the case itself causes."""
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert app.poll() is None, 'VOCO exited before ' + description
+        assert time.monotonic() < deadline, 'Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]])
+        pump(.05)
 
 def app_ready():
     # The renderer takes shortcuts and the worker is warm; a failed warm-up fails at once.
@@ -858,13 +867,6 @@ try:
     pump(1)
     assert not mutations and field.get_text() == other.get_text() == '', 'A GTK field changed before dictation'
     if case == 'recognition-failure':
-        def until(predicate, description, timeout=20):
-            # wait_for stops at the failure this case causes.
-            deadline = time.monotonic() + timeout
-            while not predicate():
-                assert app.poll() is None, 'VOCO exited before ' + description
-                assert time.monotonic() < deadline, 'Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]])
-                pump(.05)
         def recording_streams():
             # VOCO's own: the fixture's remapped source holds one of its own throughout.
             outputs = subprocess.check_output([os.environ['VOCO_NATIVE_PACTL'], 'list', 'source-outputs'], text=True)
@@ -1058,6 +1060,20 @@ try:
         wait_for(lambda: since(before)['started'] == 1, 'the last dictation to start')
         give_keyboard(GdkX11.X11Window.get_xid(icons.get_window()))
         words_wait_then_arrive(4, "the desktop's icons")
+        # Stop copies the words that wait. A microphone that goes away ends the dictation without one.
+        give_keyboard(no_window_id)
+        before, deferred = toggles(), counts()['dictation_desktop_paste_deferred']
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['started'] == 1, 'the dictation that loses its microphone to start')
+        play('fixture playback before the microphone goes away')
+        wait_for(lambda: quiet(.5) and counts()['dictation_desktop_paste_deferred'] > deferred, 'the words to wait', timeout=15)
+        subprocess.run([os.environ['VOCO_NATIVE_PACTL'], 'unload-module', 'module-remap-source'], check=True)
+        until(lambda: counts()['dictation_interrupted'] > 0, 'VOCO to end the dictation without a microphone', timeout=10)
+        until(lambda: counts()['dictation_desktop_remainder_copied'] > 0, 'VOCO to copy the words that waited', timeout=5)
+        copied = ''.join(words(subprocess.run(['xclip', '-o', '-selection', 'clipboard'], capture_output=True, text=True, timeout=3).stdout))
+        # The last word can still miss its end, which only a Stop brings.
+        assert ''.join(expected).startswith(copied) and len(copied) >= len(''.join(expected[:-1])), 'VOCO did not copy the words that waited: %r' % copied
+        assert words(field.get_text()) == expected * 4, 'The words that waited went out as the microphone failed: %r' % field.get_text()
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True
