@@ -261,6 +261,10 @@ of that kind stop too. In the snap, choose a shortcut with Ctrl, such as
   the app hangs, wait: they appear once it responds. If you weren't in a text
   field, click in one and press Shift+Insert or Ctrl+V; VOCO then types the rest.
   See [If a paste fails](everyday-use.md#if-a-paste-fails).
+- On Wayland, if VOCO types into some apps, such as Firefox or LibreOffice, but
+  never into others, such as KWrite, Konsole, or some chat apps and browsers, see
+  whether Insert is the Compose key in your keyboard settings. Those apps then
+  ignore the paste. Choose another Compose key.
 - Apps that remap Shift+Insert, remote desktops and virtual machines may ignore
   the paste. VOCO can't always tell when they do.
 

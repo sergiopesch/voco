@@ -9,6 +9,12 @@
 //! a keymap doesn't say which of them is in use. Caps Lock and Num Lock count
 //! too: an option can make a Shift key release Caps Lock instead while it is on.
 //!
+//! An Insert key that is the Compose key without Shift, as another option makes
+//! it, still counts. Apps that take its Shift for used up paste nothing, as KDE's
+//! own do, and Chromium under XWayland. But most Wayland apps paste, Chromium,
+//! Firefox and LibreOffice among them, so refusing would take more away than it
+//! saves.
+//!
 //! GTK loads the library in every Wayland session, so VOCO opens the same one
 //! rather than linking it. Without it, or with a keymap it can't read, there
 //! is no answer.
@@ -433,6 +439,14 @@ xkb_symbols "voco" {{
         for insert in ["[ Delete ]", "[ Insert, Delete ]", "[ NoSymbol ]"] {
             assert_eq!(unlocked(&keymap(L, R, insert, BOTH)), NEITHER, "{insert}");
         }
+    }
+
+    #[test]
+    fn an_insert_key_that_is_compose_without_shift_pastes() {
+        // The option compose:ins. Most Wayland apps paste with it.
+        let compose = "type = \"TWO_LEVEL\", [ Multi_key, Insert ]";
+        assert_eq!(unlocked(&keymap(L, R, compose, BOTH)), LEFT);
+        assert_eq!(unlocked(&keymap("[ t, T ]", R, compose, BOTH)), RIGHT);
     }
 
     #[test]
