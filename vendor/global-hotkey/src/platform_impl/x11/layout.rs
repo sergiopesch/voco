@@ -497,6 +497,7 @@ mod tests {
             hotkeys.get_mut(&61).unwrap().push(HotKeyState {
                 id: hotkey.id(),
                 held: Held::No,
+                heard: None,
                 mods: modifiers_to_x11_mods(hotkey.mods),
                 keysym,
                 alone,
