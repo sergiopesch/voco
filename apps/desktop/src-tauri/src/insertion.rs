@@ -11,6 +11,7 @@ static DELIVERY: Mutex<Delivery> = Mutex::new(Delivery {
     last: None,
     dictation: None,
     app_reads: AppReads::Unseen,
+    shell_kept: false,
     keyboard_kept: false,
 });
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
@@ -27,6 +28,9 @@ const COMPOSITOR_READS: usize = 1;
 // dictation before it copies the next one (hold). A busy app reads a paste only
 // once it gets to the keys, and by then the clipboard must still hold that text.
 const UNREAD_WAIT: Duration = Duration::from_secs(3);
+// How long a paste waits while GNOME Shell itself has the keyboard before VOCO
+// says that it waits (wait_for_shell). A look into a menu needs no notice.
+const SHELL_WAIT: Duration = Duration::from_secs(3);
 // How often one paste copies its text: again after another program took a
 // selection between the copy and the keys. A program that takes over every
 // copy, as some clipboard managers do, holds the same text, so after the second
@@ -54,7 +58,8 @@ pub struct InsertionResult {
 pub struct PasteMetrics {
     pub preflight_ms: u64,
     pub settle_ms: u64,
-    /// For held modifiers and, on X11, for a program that had the keyboard.
+    /// For held modifiers, for GNOME Shell while it had the keyboard itself and,
+    /// on X11, for a program that had it.
     pub modifier_wait_ms: u64,
     pub clipboard_ms: u64,
     pub keyboard_ms: u64,
@@ -156,6 +161,8 @@ pub enum HeldBack {
     Replaced,
     /// No app has read the paste before, and a busy one still may.
     Unread,
+    /// GNOME Shell has the keyboard itself, for a menu, a dialog or the overview.
+    Shell,
 }
 
 impl InsertionError {
@@ -328,6 +335,8 @@ struct Delivery {
     /// The dictation `app_reads` is about, by its stream's session.
     dictation: Option<String>,
     app_reads: AppReads,
+    /// GNOME Shell kept the keyboard for as long as VOCO waits for it.
+    shell_kept: bool,
     /// On X11, a program kept the keyboard for as long as VOCO waits for it.
     keyboard_kept: bool,
 }
@@ -582,6 +591,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
     settle(delivery.last.as_ref());
     delivery.hold(dictation, UNREAD_WAIT)?;
     let settle_ms = elapsed_ms(settled);
+    let shell_wait_ms = wait_for_shell(SHELL_WAIT, shell_has_keyboard, &mut delivery.shell_kept)?;
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
     // until the shortcut is released, and VOCO's Shift would turn a shortcut
@@ -656,7 +666,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         paste_metrics: PasteMetrics {
             preflight_ms,
             settle_ms,
-            modifier_wait_ms,
+            modifier_wait_ms: shell_wait_ms + modifier_wait_ms,
             clipboard_ms,
             keyboard_ms,
             routed_utf8_bytes: routed.len(),
@@ -938,6 +948,40 @@ fn wait_for_keyboard(
     elapsed_ms(started)
 }
 
+/// While a menu, a dialog or the overview of GNOME is open, the Shell takes
+/// every key itself: a paste's keys reach no app, and its words were lost. So a
+/// paste waits, before its copy, until the Shell gives the keyboard back. After
+/// `timeout` the words are held back instead, and stay pending; `kept` is then
+/// set, and each later try looks once, without a wait, until the keyboard has been
+/// with an app again. Only the GNOME companion can tell, in X11 sessions too, and
+/// an unknown state doesn't block.
+fn wait_for_shell(
+    timeout: Duration,
+    has_keyboard: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+) -> Result<u64, InsertionError> {
+    let waited = wait_for_keyboard(timeout, has_keyboard, kept);
+    if *kept {
+        return Err(InsertionError {
+            held_back: Some(HeldBack::Shell),
+            ..InsertionError::no_mutation(
+                "A menu, dialog or overview of GNOME's has the keyboard, so VOCO sent no words.",
+            )
+        });
+    }
+    Ok(waited)
+}
+
+#[cfg(target_os = "linux")]
+fn shell_has_keyboard() -> Option<bool> {
+    crate::panel::shell_has_keyboard()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shell_has_keyboard() -> Option<bool> {
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn x11_keyboard_taken() -> Option<bool> {
     crate::x11_keyboard::keyboard_taken()
@@ -1144,7 +1188,8 @@ fn companion_asks_for_voco() -> Option<bool> {
 }
 
 /// A companion that sent no Insert held the paste back: it refused, before its
-/// gesture or with a modifier down under its Shift, or never took the request.
+/// gesture or under its Shift, for a modifier or because the Shell had taken the
+/// keyboard, or it never took the request.
 /// The text goes again, as after the portal's keyboard holds one back.
 #[cfg(target_os = "linux")]
 fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionError {
@@ -2964,6 +3009,7 @@ mod tests {
             last: Some(paste),
             dictation: Some("this".into()),
             app_reads,
+            shell_kept: false,
             keyboard_kept: false,
         }
     }
@@ -3279,6 +3325,40 @@ mod tests {
         assert!(kept);
         // Once the keyboard has been free, the next switch is waited for again.
         wait_for_keyboard(MODIFIER_RELEASE_TIMEOUT, || Some(false), &mut kept);
+        assert!(!kept);
+    }
+
+    #[test]
+    fn a_paste_waits_while_gnome_shell_has_the_keyboard_and_is_then_held_back() {
+        let states = |states: Vec<Option<bool>>| {
+            let mut states = states.into_iter();
+            move || states.next().unwrap()
+        };
+        let mut kept = false;
+        // A menu that closes again costs the paste a wait and no words.
+        let menu = states(vec![Some(true), Some(true), Some(false)]);
+        let waited = wait_for_shell(SHELL_WAIT, menu, &mut kept).unwrap();
+        assert!((16..1000).contains(&waited), "{waited}");
+        // Without a companion that can tell, a paste goes out as ever.
+        assert_eq!(wait_for_shell(SHELL_WAIT, || None, &mut kept).unwrap(), 0);
+        // The Shell keeps the keyboard: nothing goes to it, neither then nor in
+        // the next tries, which each look once.
+        let started = Instant::now();
+        let error = wait_for_shell(Duration::from_millis(40), || Some(true), &mut kept);
+        assert!(started.elapsed() >= Duration::from_millis(40));
+        for error in [
+            error,
+            wait_for_shell(SHELL_WAIT, states(vec![Some(true)]), &mut kept),
+        ] {
+            let error = error.unwrap_err();
+            assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+            assert_eq!(
+                serde_json::to_value(&error).unwrap()["heldBack"],
+                serde_json::json!("shell")
+            );
+        }
+        // Once the menu has closed, the words go out, and another one is waited for.
+        wait_for_shell(SHELL_WAIT, states(vec![Some(false)]), &mut kept).unwrap();
         assert!(!kept);
     }
 

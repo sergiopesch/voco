@@ -25,6 +25,7 @@ const XML: &str = r#"<node><interface name="com.sergiopesch.voco.Panel1">
 <method name="PasteDone"><arg type="u" direction="in"/><arg type="t" direction="in"/></method>
 <method name="PasteRefused"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
 <method name="ModifiersState"><arg type="u" direction="in"/><arg type="b" direction="in"/></method>
+<method name="ShellHasKeyboard"><arg type="u" direction="in"/></method>
 <method name="CompanionAsking"><arg type="b" direction="out"/></method>
 <method name="Toggle"/>
 </interface></node>"#;
@@ -140,6 +141,21 @@ pub(crate) fn paste_modifiers_clear() -> Result<bool, String> {
     }
 }
 
+/// Whether GNOME Shell itself has the keyboard, as it has with a menu, a dialog
+/// or the overview open, so that no app would get a paste's keys. A companion
+/// from before version 26 can't tell, and answers only about the modifiers.
+pub(crate) fn shell_has_keyboard() -> Option<bool> {
+    if !companion_asks_for_work() {
+        return None;
+    }
+    let id = next_request_id();
+    match ask(Request::Modifiers(id), id, MODIFIERS_TIMEOUT) {
+        Ok(Report::ShellHasKeyboard) => Some(true),
+        Ok(Report::Modifiers(_)) => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether the attached Shell's companion asks VOCO for work, so it takes the
 /// paste keys: from its first NextRequest in this attachment.
 pub(crate) fn companion_asks_for_work() -> bool {
@@ -205,6 +221,8 @@ enum Report {
     Pasted(u64),
     Refused(String),
     Modifiers(bool),
+    /// In place of the modifiers: the Shell would take the keys itself.
+    ShellHasKeyboard,
 }
 
 /// The one request VOCO waits on, and where its report goes: pastes are
@@ -379,7 +397,7 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
     match reply {
         Ok(Report::Pasted(insert_us)) => Ok(instant_at(insert_us, now, now_us)),
         Ok(Report::Refused(reason)) => Err(refusal(&reason)),
-        Ok(Report::Modifiers(_)) | Err(Unanswered::NoReport) => Err(
+        Ok(Report::Modifiers(_) | Report::ShellHasKeyboard) | Err(Unanswered::NoReport) => Err(
             CompanionPasteError::Uncertain("The GNOME panel's paste may not have finished.".into()),
         ),
         Err(Unanswered::NeverTaken) => Err(CompanionPasteError::NoMutation(
@@ -389,8 +407,8 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
 }
 
 /// A refusal sent no Insert: it comes before any key, or with a modifier down
-/// under the gesture's Shift, which then came back up alone. A gesture cut
-/// short by disabling may have typed.
+/// or a menu opened under the gesture's Shift, which then came back up alone. A
+/// gesture cut short by disabling may have typed.
 fn refusal(reason: &str) -> CompanionPasteError {
     match reason {
         "Disabled" => CompanionPasteError::Uncertain(
@@ -398,6 +416,10 @@ fn refusal(reason: &str) -> CompanionPasteError {
         ),
         "ModifiersHeld" => CompanionPasteError::NoMutation(
             "A keyboard modifier is held; the GNOME panel sent no Insert.".into(),
+        ),
+        "ShellHasKeyboard" => CompanionPasteError::NoMutation(
+            "GNOME's own menu, dialog or overview has the keyboard; the GNOME panel sent no Insert."
+                .into(),
         ),
         "Busy" => CompanionPasteError::NoMutation(
             "Another paste is in flight; no paste keys were sent.".into(),
@@ -637,6 +659,10 @@ fn handle(
         "ModifiersState" => {
             let (id, clear) = parameters.get::<(u32, bool)>().unwrap_or_default();
             return report_for(id, Report::Modifiers(clear));
+        }
+        "ShellHasKeyboard" => {
+            let (id,) = parameters.get::<(u32,)>().unwrap_or_default();
+            return report_for(id, Report::ShellHasKeyboard);
         }
         _ => return Err((UNKNOWN_METHOD, "Unknown panel method")),
     };
@@ -1269,7 +1295,7 @@ mod tests {
 
     #[test]
     fn refusals_typed_nothing_and_a_cut_gesture_may_have() {
-        for reason in ["ModifiersHeld", "Busy", "Unfamiliar"] {
+        for reason in ["ModifiersHeld", "ShellHasKeyboard", "Busy", "Unfamiliar"] {
             assert!(
                 matches!(refusal(reason), CompanionPasteError::NoMutation(_)),
                 "{reason}"
@@ -1279,6 +1305,41 @@ mod tests {
             refusal("Disabled"),
             CompanionPasteError::Uncertain(_)
         ));
+    }
+
+    #[test]
+    fn the_companion_says_when_the_shell_has_the_keyboard() {
+        let _serial = serial();
+        let mut lease = attach(":1.5");
+        // No companion that asks for work, so nobody can tell.
+        assert_eq!(shell_has_keyboard(), None);
+        *ASKING.lock().unwrap() = Some(":1.5".into());
+        let mut answered = |method: &str, clear: Option<bool>| {
+            std::thread::scope(|threads| {
+                let asked = threads.spawn(shell_has_keyboard);
+                let id = loop {
+                    if let Some(open) = OPEN.lock().unwrap().as_ref() {
+                        break open.id;
+                    }
+                    std::thread::yield_now();
+                };
+                let parameters = match clear {
+                    Some(clear) => (id, clear).to_variant(),
+                    None => (id,).to_variant(),
+                };
+                let host = FakeHost::default();
+                assert!(call(&host, &mut lease, ":1.5", method, parameters).is_ok());
+                asked.join().unwrap()
+            })
+        };
+        assert_eq!(answered("ShellHasKeyboard", None), Some(true));
+        // An app has it, and a modifier is another matter.
+        assert_eq!(answered("ModifiersState", Some(true)), Some(false));
+        assert_eq!(answered("ModifiersState", Some(false)), Some(false));
+        set_owner(None);
+        let info = gio::DBusNodeInfo::for_xml(XML).unwrap();
+        let interface = info.lookup_interface(INTERFACE).unwrap();
+        assert!(interface.lookup_method("ShellHasKeyboard").is_some());
     }
 
     #[test]
