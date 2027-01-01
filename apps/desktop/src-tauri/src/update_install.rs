@@ -12,9 +12,7 @@ use crate::update_verify::{self, PackageKind, VerifyError, Version};
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
-#[cfg(test)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -485,15 +483,10 @@ fn run(app: &tauri::AppHandle, kind: PackageKind, version: Version, cancel: &Can
         version: name.clone(),
         message: format!("{message} Nothing was installed. {MANUAL}"),
     };
-    let folder = match update_download::folder(&crate::xdg_state_home())
-        .and_then(|folder| update_download::clear(&folder).map(|()| folder))
-    {
+    let folder = match empty_folder(&crate::xdg_state_home()) {
         Ok(folder) => folder,
-        Err(error) => {
-            emit(
-                app,
-                failed(format!("VOCO couldn't prepare its update folder: {error}.")),
-            );
+        Err(message) => {
+            emit(app, failed(message));
             with_gate(Gate::abandon);
             return false;
         }
@@ -610,6 +603,16 @@ fn program_replaced(running: &Path, installed: &Path) -> bool {
     })
 }
 
+/// The download's private folder with nothing in it, or why there is none.
+fn empty_folder(state_home: &Path) -> Result<PathBuf, String> {
+    update_download::folder(state_home)
+        .and_then(|folder| update_download::clear(&folder).map(|()| folder))
+        .map_err(|error| {
+            let why = crate::config::why_unusable(&state_home.join("voco/update"), &error);
+            format!("VOCO couldn't prepare its update folder: {why}")
+        })
+}
+
 enum Stop {
     Cancelled,
     Failed(String),
@@ -649,7 +652,10 @@ fn download_and_verify(
         )
         .map_err(|error| match error {
             DownloadError::Cancelled => Stop::Cancelled,
-            error => Stop::Failed(error.to_string()),
+            error => {
+                log::warn!("Install update's download failed: {error:?}");
+                Stop::Failed(error.to_string())
+            }
         })?;
     }
     if cancel.is_cancelled() {
@@ -899,6 +905,31 @@ mod tests {
             assert!(unavailable_reason(false, build, Some(PackageKind::Deb)).is_some());
         }
         assert!(unavailable_reason(false, installed, None).is_some());
+    }
+
+    #[test]
+    fn an_update_folder_voco_cannot_use_says_which_and_what_to_do() {
+        let state = std::env::temp_dir().join(format!("voco-no-update-{}", std::process::id()));
+        let folder = state.join("voco/update");
+        std::fs::create_dir_all(state.join("voco")).unwrap();
+        let link = |target: &Path| std::os::unix::fs::symlink(target, &folder).unwrap();
+        let told = |why: &str| {
+            assert_eq!(
+                empty_folder(&state).unwrap_err(),
+                format!(
+                    "VOCO couldn't prepare its update folder: {} {why}, then try again.",
+                    folder.display()
+                )
+            );
+            std::fs::remove_file(&folder).unwrap();
+        };
+        std::fs::write(&folder, "").unwrap();
+        told("isn't a folder. Move it somewhere else");
+        link(&state.join("gone"));
+        told("is a symbolic link to a folder that isn't there. Put the folder back, or delete the link");
+        link(&state);
+        told("is a symbolic link or belongs to another user. Delete it");
+        std::fs::remove_dir_all(&state).unwrap();
     }
 
     #[test]

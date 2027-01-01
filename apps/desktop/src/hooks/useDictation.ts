@@ -27,6 +27,7 @@ import type { HotkeyTraceFields } from "@/lib/tauri";
 import {
   beginDesktopTyping,
   copyDesktopText,
+  desktopPasteUnread,
   debugNativeCaptureEnabled,
   getDesktopPasteStatus,
   getDiagnosticLogging,
@@ -457,6 +458,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       getDesktopPasteStatus,
       pasteDesktopText,
       copyDesktopText,
+      desktopPasteUnread,
       beginDesktopTyping,
       traceDictationEvent,
       showNotification,

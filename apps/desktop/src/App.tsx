@@ -69,6 +69,7 @@ import {
 import type {
   AppConfig,
   AudioDeviceOption,
+  ConfigPatch,
   ConfigSnapshot,
   RuntimeDiagnostics,
 } from "@/types";
@@ -757,8 +758,8 @@ export function App() {
     );
   }, [configLoaded, settleLaunchDiagnostics]);
 
-  const refreshAuthoritativeConfig = useCallback(async () => {
-    const snapshot = await getConfig();
+  const refreshAuthoritativeConfig = useCallback(async (toChange = false) => {
+    const snapshot = await getConfig(toChange);
     applyAuthoritativeConfig(snapshot);
     return snapshot.config;
   }, [applyAuthoritativeConfig]);
@@ -822,14 +823,16 @@ export function App() {
   );
 
   const applyConfigPatch = useCallback(
-    (patch: Partial<AppConfig>): Promise<void> => {
+    (patch: ConfigPatch): Promise<void> => {
       const requestVersion = configSaveRequestVersionRef.current + 1;
       configSaveRequestVersionRef.current = requestVersion;
       invalidateShortcutDiagnostics();
       configSavePendingCountRef.current += 1;
       const operation = configSaveQueueRef.current.then(async () => {
         try {
-          const authoritativeSnapshot = await saveConfigPatch(patch);
+          // The file may have changed since this window read it, as by hand.
+          const changes = typeof patch === "function" ? patch(await refreshAuthoritativeConfig(true)) : patch;
+          const authoritativeSnapshot = await saveConfigPatch(changes);
           applyAuthoritativeConfig(authoritativeSnapshot);
           if (configSaveRequestVersionRef.current === requestVersion) {
             setSettingsError(null);
@@ -851,7 +854,7 @@ export function App() {
       configSaveQueueRef.current = operation.catch(() => {});
       return operation;
     },
-    [applyAuthoritativeConfig, invalidateShortcutDiagnostics],
+    [applyAuthoritativeConfig, invalidateShortcutDiagnostics, refreshAuthoritativeConfig],
   );
 
   const retryConfigLoad = useCallback(async () => {

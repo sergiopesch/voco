@@ -52,6 +52,11 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
 
 - Text follows focus. If you switch windows while you speak, the next phrase
   goes to the new window.
+- In a spreadsheet, open the cell for editing first, with F2 or a double-click.
+  In a cell that is only selected, each phrase replaces the one before it.
+- You can use the keyboard while VOCO types, but a letter you type just as a
+  phrase arrives can come out as a capital, because VOCO holds Shift for that
+  moment.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep
@@ -81,6 +86,27 @@ copies the words it didn't type to the clipboard and shows
 **Dictation copied to clipboard**. Some words may already be in the field, so
 check it first, then press Shift+Insert or Ctrl+V. If the copy also fails,
 VOCO saves the text in [Review](#review) and shows **Dictation saved in Review**.
+
+If an app is busy, VOCO waits for it. When no app has taken a phrase after
+about 3 seconds, VOCO shows **VOCO is waiting to type** and holds back your next
+words until an app takes that phrase. What to do depends on why:
+
+- **The app hangs:** wait. The phrase appears once the app responds, and VOCO
+  types the rest after it. If you paste the phrase there yourself, it appears
+  twice.
+- **You weren't in a text field:** click in one and press Shift+Insert or Ctrl+V.
+  VOCO types the rest after the phrase. Clicking alone isn't enough, because
+  VOCO never types a phrase again by itself.
+
+If you stop first, or your microphone fails, VOCO copies the phrase and all the
+words after it to the clipboard and shows **Dictation copied to clipboard**. The
+same two rules apply.
+If you copy something else while VOCO waits, your words wait until you stop.
+
+On KDE Plasma, Sway, Hyprland and Fedora, and beside some clipboard managers,
+VOCO can't tell whether an app took a phrase, so it goes on typing and shows
+nothing. An app that hangs can miss words there, and so can a dictation with no
+text field in use, so check that your words appear as you speak.
 
 ## Controls
 
@@ -345,7 +371,9 @@ the packages' folders, and they never read its.
 
 Only your account can read VOCO's settings and recovery files. VOCO doesn't
 save audio in normal use. It also uses private sockets in your session's runtime
-folder, which your system clears when you sign out.
+folder, which your system clears when you sign out. The window's data goes there
+too when VOCO can't make its folder, as when your disk is full or
+`~/.local/share` belongs to another user.
 
 With the `.deb` or RPM, VOCO's only network request asks GitHub which releases
 exist. It runs when VOCO starts, reusing an answer for up to six hours, and

@@ -60,6 +60,7 @@ mod virtual_keyboard;
 mod wayland_keyboard;
 #[cfg(target_os = "linux")]
 mod wayland_wire;
+mod window_data;
 #[cfg(target_os = "linux")]
 mod window_focus;
 #[cfg(target_os = "linux")]
@@ -714,11 +715,15 @@ fn restore_hotkey(
     }
 }
 
+/// The settings in the file. A shortcut VOCO can't use there is an error, but not
+/// for a window that reads them `to_change` another one, as a save doesn't mind it.
 #[tauri::command]
-fn get_config() -> Result<ConfigSnapshot, String> {
+fn get_config(to_change: bool) -> Result<ConfigSnapshot, String> {
     let _guard = config_writer()?;
     let config = AppConfig::load().map_err(|error| error.to_string())?;
-    validate_loaded_config(&config)?;
+    if !to_change {
+        validate_loaded_config(&config)?;
+    }
     Ok(ConfigSnapshot {
         revision: CONFIG_REVISION.load(Ordering::SeqCst),
         config,
@@ -1244,21 +1249,37 @@ async fn paste_desktop_text(
         outcome: insertion::DeliveryOutcome::Uncertain,
         message: "Input task interrupted; review retained text before retrying.".into(),
         clipboard_changed: true,
-        held_back: false,
+        held_back: None,
     })?
 }
 
 /// Leave undelivered dictation on the clipboard without sending any keys.
+/// `session` is the dictation's, whose last paste goes in front of the text
+/// while no app has read it; returns whether it did.
 #[tauri::command(async)]
-async fn copy_desktop_text(text: String) -> Result<(), insertion::InsertionError> {
-    tauri::async_runtime::spawn_blocking(move || insertion::copy_desktop_text(&text))
+async fn copy_desktop_text(
+    text: String,
+    session: Option<String>,
+) -> Result<bool, insertion::InsertionError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        insertion::copy_desktop_text(&text, session.as_deref())
+    })
+    .await
+    .map_err(|_| insertion::InsertionError {
+        outcome: insertion::DeliveryOutcome::Uncertain,
+        message: "Copy task interrupted; check the clipboard before pasting.".into(),
+        clipboard_changed: true,
+        held_back: None,
+    })?
+}
+
+/// Whether no app has taken the last paste of a dictation, which is then still
+/// on the clipboard. Waits for a busy app first.
+#[tauri::command(async)]
+async fn desktop_paste_unread(session: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || insertion::desktop_paste_unread(&session))
         .await
-        .map_err(|_| insertion::InsertionError {
-            outcome: insertion::DeliveryOutcome::Uncertain,
-            message: "Copy task interrupted; check the clipboard before pasting.".into(),
-            clipboard_changed: true,
-            held_back: false,
-        })?
+        .unwrap_or(false)
 }
 
 #[derive(Debug, Serialize)]
@@ -1925,7 +1946,7 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             if refresh_shortcut_config(
                 &mut shortcut_config,
                 CONFIG_REVISION.load(Ordering::SeqCst),
-                get_config,
+                || get_config(false),
             )
             .is_err()
             {
@@ -3208,10 +3229,6 @@ pub fn run() -> Result<(), String> {
         x11_keyboard::release_left_keys();
     }
     performance::initialize();
-    // Recovery is optional: an unusable journal must not block dictation.
-    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
-        warn!("Crash recovery is unavailable: {error}");
-    }
     update_install::clear_interrupted_install();
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
@@ -3222,6 +3239,20 @@ pub fn run() -> Result<(), String> {
     // a full or unwritable one takes the ordinary startup-failure path.
     let tray_icons = tray_icons::TrayIcons::new(single_instance_guard.directory())
         .map_err(|error| format!("could not write the tray icons: {error}"))?;
+    let context = tauri::generate_context!();
+    // Before Tauri starts, for the same reason.
+    let window_data = window_data::directory(
+        dirs::data_local_dir(),
+        &context.config().identifier,
+        single_instance_guard.directory(),
+    )
+    .map_err(|error| format!("could not make a folder for its window: {error}"))?;
+    // After all that can end the start: what it moves to Review, only a start
+    // that goes on can say. Recovery is optional: an unusable journal must not
+    // block dictation.
+    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
+        warn!("Crash recovery is unavailable: {error}");
+    }
 
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -3286,6 +3317,7 @@ pub fn run() -> Result<(), String> {
             activation::take_launcher_activation,
             paste_desktop_text,
             copy_desktop_text,
+            desktop_paste_unread,
             get_runtime_diagnostics,
             start_browser_field,
             refresh_shortcut_heartbeat,
@@ -3310,6 +3342,10 @@ pub fn run() -> Result<(), String> {
             get_account_name,
         ])
         .setup(|app| {
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+                .data_directory(window_data)
+                .build()?;
+
             let browser_app = app.handle().clone();
             let browser = browser_broker::BrowserBroker::bind(move |trigger| {
                 BROWSER_EVENT_DELIVERY.dispatch(
@@ -3470,7 +3506,7 @@ pub fn run() -> Result<(), String> {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .map_err(|error| error.to_string())?
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
