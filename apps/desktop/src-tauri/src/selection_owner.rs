@@ -70,6 +70,8 @@ pub(crate) struct SelectionRead {
     pub selection: Selection,
     pub inserted: Instant,
     pub after: Duration,
+    /// How many reads the helpers answered before it, up to `inserted`.
+    pub earlier: usize,
 }
 
 #[derive(Default)]
@@ -81,6 +83,8 @@ struct Progress {
     reads_only: bool,
     /// The helper closed its reports, so it has exited or is about to.
     finished: bool,
+    /// When another program took the selection the helper owned: it then exits.
+    lost: Option<Instant>,
     /// When VOCO saw each of the first answered requests.
     served: Vec<Instant>,
 }
@@ -321,6 +325,35 @@ impl SelectionOwners {
         }
     }
 
+    /// When another program first took a selection these helpers held.
+    pub(crate) fn lost(&self) -> Option<Instant> {
+        self.progress()
+            .iter()
+            .filter_map(|progress| progress.lost)
+            .min()
+    }
+
+    /// Whether another program has taken a selection these helpers held.
+    pub(crate) fn lost_a_selection(&self) -> bool {
+        self.lost().is_some()
+    }
+
+    /// Whether no helper holds its selection any more, so nobody can still read
+    /// the text.
+    pub(crate) fn all_gone(&self) -> bool {
+        self.progress().iter().all(|progress| progress.finished)
+    }
+
+    /// How many reads of the text the helpers have answered, by any program,
+    /// the ones that have gone since included, or None where a helper's counts
+    /// include TARGETS queries.
+    pub(crate) fn reads(&self) -> Option<usize> {
+        let progress = self.progress();
+        let all_tell = progress.iter().all(|progress| progress.reads_only);
+        (all_tell && !progress.is_empty())
+            .then(|| progress.iter().map(|progress| progress.served.len()).sum())
+    }
+
     /// The first read either helper answered after `inserted`, the Insert
     /// press, waiting up to `timeout` from then. A helper whose counts include
     /// TARGETS queries tells of no read, and nothing waits for one.
@@ -339,10 +372,12 @@ impl SelectionOwners {
                 })
                 .min_by_key(|(served, _)| *served);
             if let Some((served, selection)) = first {
+                let answers = progress.iter().flat_map(|progress| &progress.served);
                 return Some(SelectionRead {
                     selection,
                     inserted,
                     after: served - inserted,
+                    earlier: answers.filter(|&&t| t <= inserted).count(),
                 });
             }
             let left = deadline.saturating_duration_since(Instant::now());
@@ -434,7 +469,9 @@ fn serve(
         .progress
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    progress[index].finished = true;
+    let helper = &mut progress[index];
+    helper.finished = true;
+    helper.lost = helper.owned.then(Instant::now);
     drop(progress);
     shared.changed.notify_all();
     if let Some(mut child) = child

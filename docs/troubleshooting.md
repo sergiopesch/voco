@@ -242,8 +242,12 @@ three and bind it to `voco --toggle`.
   `/dev/uinput`, sign out and back in once, then check again. The snap types on
   Wayland only on GNOME, through GNOME's permission to type or the VOCO panel;
   see [The VOCO snap](#the-voco-snap).
+- If VOCO shows **VOCO is waiting to type**, no app has taken your last words. If
+  the app hangs, wait: they appear once it responds. If you weren't in a text
+  field, click in one and press Shift+Insert or Ctrl+V; VOCO then types the rest.
+  See [If a paste fails](everyday-use.md#if-a-paste-fails).
 - Apps that remap Shift+Insert, remote desktops and virtual machines may ignore
-  the paste, and VOCO can't tell when they do.
+  the paste. VOCO can't always tell when they do.
 
 When a paste fails, VOCO shows **VOCO stopped typing** and keeps listening. At
 Stop, it copies the words it didn't type to the clipboard. See
@@ -311,7 +315,8 @@ or stopped answering, VOCO first types the words it had already recognised,
 and copies them to the clipboard if it can't. When the speech model hadn't
 loaded yet, VOCO recognised nothing, so nothing was typed. When VOCO's window
 stopped, all it had heard is in Review. In the other cases, words it hadn't
-typed yet aren't kept. Either way VOCO heard nothing after the interruption, so
+typed yet aren't kept, except those that waited for a busy app: they are on the
+clipboard, as when you stop. Either way VOCO heard nothing after the interruption, so
 check the end of your text and start again. A next dictation you had already
 asked for doesn't start by itself.
 
@@ -397,13 +402,17 @@ VOCO panel to the left. This is expected.
 VOCO pauses dictation and shows **VOCO settings need attention** when it can't
 safely load `~/.config/voco/config.json`, or in the snap
 `~/snap/voco/current/.config/voco/config.json`. This happens when the file
-isn't valid JSON or has a value VOCO doesn't accept, or when the file or its
-folder is a symbolic link, even one that leads nowhere, or belongs to another
-user. If you keep your settings with your dotfiles, copy the file into place
-rather than linking it. VOCO fixes the permissions itself. On a first start
-VOCO copies an older `~/.config/voice/config.json` if it finds one, and shows
-the panel when that file is a symbolic link, isn't a regular file or belongs to
-another user, or when `~/.config/voice` is a link to a folder that isn't there.
+isn't valid JSON in UTF-8 or has a value VOCO doesn't accept, or when the file
+or its folder is a symbolic link, even one that leads nowhere, or belongs to
+another user. It also happens when VOCO can't make the folder, as when your disk
+is full, or `~/.config` belongs to another user or is a link to a folder that
+isn't there. The panel names the file or folder, the line of a mistake in the
+file, or the shortcut VOCO can't use. If you keep your settings with your
+dotfiles, copy the file into place rather than linking it. VOCO fixes the
+permissions itself. On a first start VOCO copies an older
+`~/.config/voice/config.json` if it finds one, and shows the panel when that
+file is a symbolic link, isn't a regular file or belongs to another user, or
+when `~/.config/voice` is a link to a folder that isn't there.
 A **Dictation paused** notification may ask you to open VOCO, and the shortcut
 shows it again until the settings load.
 
@@ -462,7 +471,7 @@ gives the reason:
 | --- | --- |
 | `VOCO is running but could not receive the launcher request` | The running VOCO didn't answer. This can happen with a copy started before an upgrade. Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. |
 | `VOCO is already running but doesn't answer` | The running VOCO or its window is frozen, or it crashed and hasn't ended yet. Wait a moment, then open VOCO again. If it still doesn't answer, run `pkill -KILL -x voco`, or sign out and back in, then open VOCO. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). |
-| `could not write the tray icons: …` | VOCO keeps its tray icons in `$XDG_RUNTIME_DIR/voco`, which is usually a small memory-backed folder. Free space there, or sign out and back in, then open VOCO again. |
+| `could not write the tray icons: …` or `could not make a folder for its window: …` | VOCO keeps its tray icons in `$XDG_RUNTIME_DIR/voco`, and its window's data too when it can't make a folder in `~/.local/share`. It is usually a small memory-backed folder. Free space there, or sign out and back in, then open VOCO again. |
 
 ## Install update didn't install
 
@@ -472,7 +481,7 @@ downloaded. The message says which step stopped:
 | Message | What to do |
 | --- | --- |
 | `This release has no package for this system yet.` | The release doesn't have this system's package yet. Try again later, or use the installer. |
-| `The download stopped: …` or `GitHub answered the download with status …` | Check your connection, then choose **Try again**. |
+| `The download stopped.` or `GitHub answered the download with status …` | Check your connection, then choose **Try again**. |
 | `The release's signature didn't verify with VOCO's release key.` | Don't install this download. Choose **Try again**; if it repeats, use the installer from the release page, which checks the same signature, and report it. |
 | `Dictation didn't end within 15 minutes` | VOCO installs an update only while you aren't dictating. Finish dictating, then choose **Try again**. |
 | `The password prompt was dismissed` | Choose **Try again** and enter an administrator's password. |

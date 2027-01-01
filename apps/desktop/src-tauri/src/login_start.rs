@@ -166,7 +166,8 @@ fn sync_with(
         }
     };
     let directory = directory().map_err(|error| failed(&error))?;
-    sync_at(&directory, wanted).map_err(|error| failed(&error))
+    sync_at(&directory, wanted)
+        .map_err(|error| failed(&crate::config::why_unusable(&directory, &error)))
 }
 
 /// Writes or removes `directory/voco-login.desktop`. Like the settings file,
@@ -371,7 +372,7 @@ mod tests {
         let error = sync_with(true, found, &config).unwrap_err();
         assert!(error.starts_with("VOCO couldn't set itself to start when you sign in: "));
         assert!(
-            error.ends_with("voco-login.desktop must be a regular file"),
+            error.ends_with("voco-login.desktop must be a regular file."),
             "{error}"
         );
         let off = AppConfig {
@@ -383,6 +384,27 @@ mod tests {
             .unwrap_err()
             .starts_with("VOCO couldn't stop itself from starting when you sign in: "));
         assert!(blocked.is_dir());
+
+        // The system's own words name no folder and no remedy.
+        let file = directory.join("file");
+        fs::write(&file, "").unwrap();
+        let error = sync_with(
+            true,
+            || Ok(file.clone()),
+            &AppConfig {
+                start_at_login: true,
+                ..off
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            format!(
+                "VOCO couldn't set itself to start when you sign in: {} isn't a folder. Move it \
+                 somewhere else, then try again.",
+                file.display()
+            )
+        );
         let _ = fs::remove_dir_all(&directory);
     }
 
