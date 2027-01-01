@@ -131,7 +131,7 @@ source waiting for ever for a buffer, and WebKit's main thread waiting for it,
 so the window answers nothing more. The stream opened for the names stays
 open, unread, until it is that old.
 
-For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
+For WebKit capture, `captureHealth.ts` checks every 250 ms. It interrupts the
 recording if the track ends, stays muted by the system for 3 seconds, or
 delivers no samples for 5 seconds. Both capture paths stop normally after 600
 seconds, and VOCO notifies "Dictation stopped" with the reason, since nobody
@@ -140,9 +140,10 @@ speech queue has it, and keeps the rest only to forward it at Stop. The opt-in
 capture audit keeps them all to compare at the end.
 
 Silence is valid audio: VOCO's own recorder gets zeros from a muted
-microphone and goes on. A recording of a second or more that brought no words
-and no sample other than zero tells the person at Stop that the microphone
-sent only silence. At the time limit that is the only notice.
+microphone and goes on. A recording of a second or more, by the clock, that
+brought no words and no sample other than zero tells the person at Stop that
+the microphone sent only silence, or no audio where not even zeros came. At the
+time limit that is the only notice.
 
 Native capture names each failure with a code or an internal message, such as
 `source-removed`. `plainFailure.ts` turns it into what the person reads: what
@@ -660,7 +661,7 @@ Recognition runs through Stop, so the full transcript is still available.
 
 Stop flushes capture, forwards the retained samples the stream hasn't received,
 sends the partial packet and asks the worker to finish. The AudioWorklet must
-confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
+confirm its flush within 80 ms, or the recording counts as interrupted. Then:
 
 - If every word was typed, VOCO first makes sure somebody has read the last
   paste, where it can tell, and waits for a busy app until 3 seconds after its
@@ -686,11 +687,16 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   what isn't typed yet goes out as above: pasted, else copied, else kept in
   Review. Then VOCO notifies "Dictation interrupted". Words recognition revised
   stay untyped.
-- A capture interruption types nothing more and copies nothing, unless words
-  wait for an app to take the last paste, for GNOME Shell to give the keyboard
-  back or, on X11, for an app's window to have it: VOCO copies those as above, or
-  keeps them in Review. Then it notifies "Dictation interrupted", asks you to check
-  the text field and says why.
+- A capture interruption ends the dictation at once too, and VOCO types nothing
+  more: the microphone also goes as another login or a text console comes to the
+  front, where keys could land in the wrong place. The worker still recognizes
+  all that came before, and VOCO copies what isn't typed, or keeps it in Review.
+  Then it notifies "Dictation interrupted", asks you to check the text field and
+  says why. If the worker needs more than half a second, as it does while the
+  speech model loads, that notification comes first and says that VOCO still
+  works on your words. If VOCO had heard only silence, it doesn't wait for the
+  worker. When the screen locked first, or within half a second after, the
+  lock is why, and VOCO notifies "Dictation stopped" instead.
 
 A press of the shortcut while the person's own Stop still finishes asks for the
 next dictation. It waits in the session (`queuedAction`) and starts once this one
@@ -1242,7 +1248,9 @@ A dictation that was running loses no words. In virtual machines the old process
 could neither paste nor copy from the update on, for a reason not yet known. So a
 paste that fails carries whether the snap was updated (`InsertionError::updated`),
 and the first that was ends the dictation as a lock does. While `current` is
-missing nothing is known, and the next try of the same words asks again. The
+missing nothing is known, and the next try of the same words asks again. Where
+the microphone fails, no paste goes out any more, so the renderer asks the paste
+status as the dictation ends, and the update's notice is the only one. The
 renderer then moves the whole text into Review (`keep_crash_journal`) and says
 **VOCO was updated** once, and the reopened VOCO has it: the journal and Review
 are in the folder both may change (`confinement::shared_folder`). Up to 2026.0.82

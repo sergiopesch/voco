@@ -71,6 +71,20 @@ describe("native capture protocol and ownership",()=>{
     const session=await beginNativeCapture(opts);await expect(session.stopAndDrain()).rejects.toThrow('source moved');
     expect(events).toEqual(['invalid','samples']);expect(api.cancel).not.toHaveBeenCalled();
   });
+  it("tells a microphone that stopped sending from audio that a busy computer lost",async()=>{
+    // Recording loss is a second of missing audio, in both. Only then does some still come.
+    for(const [comes,reason] of [[false,"Native microphone stopped delivering audio"],[true,"capture-duration-deficit"]] as const) {
+      const api=mockApi(),opts=callbacks(api);const clock=performance.now.bind(performance);
+      const session=await beginNativeCapture(opts);
+      const late=vi.spyOn(performance,"now").mockImplementation(()=>clock()+1100);
+      try {
+        const lost={...receipt(),health:{healthy:false,reason:"capture-duration-deficit"}};
+        api.drain=vi.fn(async()=>packet(0,comes,{receipt:lost}));
+        session.startDelivery();await vi.waitFor(()=>expect(opts.onInterrupted).toHaveBeenCalledOnce());
+        expect(opts.onInterrupted).toHaveBeenCalledWith(reason);
+      } finally { late.mockRestore();await session.cancel(); }
+    }
+  });
   it("rejects delivery gaps and future ACKs",async()=>{
     for(const bad of [packet(1),packet(0,true,{blocks:[{sequence:2,frameStart:2,frames:2,byteOffset:0,byteLength:8}],receipt:{...receipt(),lastSequence:2,producedFrames:4}})]){
       const api=mockApi();api.drain=vi.fn(async()=>bad);const opts=callbacks(api),session=await beginNativeCapture(opts);

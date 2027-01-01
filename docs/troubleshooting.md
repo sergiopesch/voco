@@ -341,6 +341,7 @@ it can't trust the rest of the recording:
 | The microphone disconnected or stopped sending audio | Check the connection and your sound settings. |
 | Your system paused the microphone, or muted it where VOCO's window records | Check your sound settings, then start again. |
 | Some of the microphone's audio was lost | Start again. If it happens again, close busy programs. |
+| Your computer went to sleep without locking its screen | Start again. |
 | VOCO can't reach your system's sound server, which stopped or restarted | Start again in a moment. If that doesn't help, sign out and back in. |
 | Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or with the snap on Ubuntu 24.04, one can still slow it too much. |
 | Recognition revised words it had already given | Start again. |
@@ -352,11 +353,13 @@ The words VOCO already typed stay in your app. When recognition fell behind
 or stopped answering, VOCO first types the words it had already recognised,
 and copies them to the clipboard if it can't. When the speech model hadn't
 loaded yet, VOCO recognised nothing, so nothing was typed. When VOCO's window
-stopped, all it had heard is in Review. In the other cases, words it hadn't
-typed yet aren't kept, except those that waited for a busy app: they are on the
-clipboard, as when you stop. Either way VOCO heard nothing after the interruption, so
-check the end of your text and start again. A next dictation you had already
-asked for doesn't start by itself.
+stopped, all it had heard is in Review. When the microphone or the sound server
+failed, VOCO types nothing more: it copies the words it had heard and not typed
+yet to the clipboard, and shows **Dictation copied to clipboard** once they are
+there, which takes longer while the speech model still loads. Paste them with
+Shift+Insert or Ctrl+V. Words that recognition revised aren't kept. Either way
+VOCO heard nothing after the interruption, so check the end of your text and
+start again. A next dictation you had already asked for doesn't start by itself.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with
 `VOCO_WINDOW_CAPTURE=1`, **Dictation won't
@@ -392,7 +395,7 @@ open it once more.
 | **The sound server couldn't provide the required audio format** | Try another input in **Settings**. The sound server needs to supply 16-bit stereo at 44,100 Hz to VOCO. It can convert a mono microphone or a different sample rate. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |
 | In an X11 session, VOCO hears nothing or stops listening by itself, and your sound server is PipeWire | VOCO records by itself there. Start it once with `VOCO_WINDOW_CAPTURE=1 voco`, which lets its window record as it does with PulseAudio itself, and tell us what happened with Help's **Report a problem**. |
-| **VOCO heard nothing** | From start to stop your microphone sent only silence, as a muted one does. Unmute it, or turn its input level up from zero, in your sound settings. A mute switch or key on the microphone or keyboard counts too. |
+| **VOCO heard nothing** | From start to stop your microphone sent only silence, as a muted one does. Unmute it, or turn its input level up from zero, in your sound settings. A mute switch or key on the microphone or keyboard counts too. With **The microphone sent no audio.** not even silence came: check its connection too, then start again. |
 | Missing or wrong words | Set the input level in your sound settings so your voice is clear but not distorted, and reduce background noise. |
 
 ## The GNOME panel doesn't appear

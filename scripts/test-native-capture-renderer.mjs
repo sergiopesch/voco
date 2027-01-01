@@ -606,7 +606,8 @@ try {
       await loadTest();
       await page.evaluate(()=>{window.silentFixture=true;window.mutedFixture=true;});
       await page.getByRole('button',{name:'Start test',exact:true}).click();
-      await page.waitForFunction(()=>window.ack===5);
+      // The fixture's second of audio comes at once, but the clock says how long VOCO listened.
+      await page.waitForFunction(()=>window.ack===5);await page.waitForTimeout(1000);
       await page.getByRole('button',{name:'Finish test',exact:true}).click();
       await page.getByRole('alert').getByText(plainWords.silence,{exact:true}).waitFor();
       assert.equal(await page.getByRole('button',{name:/^(Continue|Done)$/}).count(),0);
@@ -1108,9 +1109,25 @@ try {
     assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='syncRuntimeStatus').at(-1)[1].nativeMicrophoneReady),false);
     // The recorder's own name for the failure, stream-failed, stays in the log.
     assert.equal(await page.evaluate(()=>window.store.getState().error),plainWords.disconnected);
-    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').at(-1).slice(1)),['Dictation interrupted','Nothing was typed. '+plainWords.disconnected]);
+    // What came before the failure is recognized, and only copied: the microphone also goes as the screen does.
+    const lastWords=['Dictation copied to clipboard',"VOCO didn't type your last words. Press Shift+Insert or Ctrl+V to paste them."];
+    assert.deepEqual(await stoppedNotices(),[lastWords,['Dictation interrupted','Some words may be missing. Check your text field before starting again. '+plainWords.disconnected]]);
+    assert.equal(await page.evaluate(()=>window.copiedText),'Fixture transcript');assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);
     assert.equal((await state()).streams,0);assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,1);
-    expected.push('native-tail-failure-clears-prefix-without-auto-transcription');record(expected.at(-1));
+    expected.push('microphone-that-fails-leaves-what-came-before-on-the-clipboard');record(expected.at(-1));
+    // Another login or a text console in front takes the sound card as the screen locks, and VOCO hears of the two in either order: the lock is why it stopped.
+    for(const first of ['microphone','lock']){
+      await activate();await page.evaluate(()=>{window.holdFinish=new Promise(resolve=>{window.releaseFinish=resolve;});window.lock=()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail:null}});});
+      if(first==='microphone'){await page.evaluate(()=>window.unhealthy=true);await page.waitForFunction(()=>window.store.getState().status==='processing');}
+      await page.evaluate(()=>{window.lock();window.unhealthy=true;});
+      // logind can report one lock twice, as it asks for it and as the screen is locked.
+      await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');await page.evaluate(()=>window.lock());await releaseFinish();
+      await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(100);
+      assert.deepEqual((await stoppedNotices()).sort(),[lastWords,['Dictation stopped','VOCO stopped listening when the screen locked.']].sort(),first);
+      assert.equal(await page.evaluate(()=>window.copiedText),'Fixture transcript');assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);
+      assert.equal(await page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='native_capture_cancel').length),1);
+      expected.push('screen-lock-beside-a-microphone-that-fails-names-the-lock-'+first+'-first');record(expected.at(-1));
+    }
     // A microphone list that can't be read afterwards, as while the sound server restarts, doesn't make VOCO forget that the choice was lost.
     const listReads=()=>page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length);
     const reads=await listReads();await page.evaluate(()=>{window.catalogError='Existing per-user Pulse socket unavailable';navigator.mediaDevices.dispatchEvent(new Event('devicechange'));});
@@ -1233,7 +1250,8 @@ try {
     // A muted microphone interrupts nothing, so VOCO says at Stop that it heard only silence.
     await load('enabled');await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
     await page.evaluate(()=>{window.mutedFixture=true;window.onboardingFixture=true;window.silentFixture=true;window.allowBegin=true;window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
-    await page.waitForFunction(()=>window.ack===5);await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    // The fixture's second of audio comes at once, but the clock says how long VOCO listened.
+    await page.waitForFunction(()=>window.ack===5);await page.waitForTimeout(1000);await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
     assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1))),[['VOCO heard nothing',plainWords.silence]]);
     assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);assert.equal((await state()).ready,true);
