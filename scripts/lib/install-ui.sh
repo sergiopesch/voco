@@ -11,6 +11,11 @@ VOCO_UI_NO_MOTION=false
 VOCO_UI_LAST_BYTES=0
 VOCO_UI_LAST_TIME=0
 VOCO_UI_RATES=(0 0 0 0 0 0 0)
+# What a download that has brought nothing for this many seconds says. wget goes
+# on for up to five minutes before it gives up, and is right to: where IPv6
+# leads nowhere, it reaches GitHub only after minutes.
+VOCO_UI_NO_ANSWER_S=20
+VOCO_UI_NO_ANSWER="GitHub hasn't answered yet. Check your connection, or press Ctrl+C to stop."
 VOCO_UI_LINES=10
 # The art canvas: a graphite card holding the microphone and the wordmark, above
 # eight progress lines. Card columns: 2 padding, 14 microphone, 3 gap, 37 for the
@@ -27,12 +32,15 @@ VOCO_UI_PROGRESS_LINES=8
 VOCO_UI_MIC_MODE=''
 # The terminal's answers: whether it shows kitty images, and its cell size in
 # pixels, or 0 when it didn't say. The probe waits for them at most
-# VOCO_UI_PROBE_MS, and keeps the terminal's settings to restore if interrupted.
+# VOCO_UI_PROBE_MS, and keeps the terminal's settings to restore if they come
+# later or it is interrupted, with what has come and until when more may.
 VOCO_UI_GRAPHICS=''
 VOCO_UI_CELL_WIDTH=0
 VOCO_UI_CELL_HEIGHT=0
 VOCO_UI_PROBE_MS=200
 VOCO_UI_PROBE_TTY=''
+VOCO_UI_PROBE_REPLY=''
+VOCO_UI_PROBE_END=0
 # The image's fixed id ("VOCO" on a phone keypad), its placement once the sweep
 # has revealed 1 to 14 of its columns, and the command that takes it away.
 VOCO_UI_IMAGE_ID=8626
@@ -199,14 +207,47 @@ voco_ui_art_mode() {
   esac
 }
 
+# Read the terminal's answers from $1 until DA1, the last of them, or the time $2.
+voco_ui_probe_read() {
+  local char remaining wait da1=$'\e\\[\\?[0-9;]*c'
+  # Each read runs to a "c", which ends DA1, so an answer takes one or two reads.
+  while voco_ui_now_ms; remaining=$(($2 - VOCO_UI_NOW)); (( remaining > 0 )); do
+    printf -v wait '%d.%03d' $((remaining / 1000)) $((remaining % 1000))
+    if IFS= read -r -d c -t "$wait" char <&"$1"; then VOCO_UI_PROBE_REPLY+=${char}c; else VOCO_UI_PROBE_REPLY+=$char; break; fi
+    [[ ! "$VOCO_UI_PROBE_REPLY" =~ $da1 ]] || return 0
+  done
+  return 1
+}
+
+# Answers that the probe no longer waited for would reach the next prompt, or be
+# the shell's next command once the installer ends. So until they are in, or a
+# second has passed, echo stays off, and this takes them before anything else
+# reads the terminal and before the installer ends.
+voco_ui_probe_settle() {
+  local tty deadline
+  [[ -n "$VOCO_UI_PROBE_TTY" ]] || return 0
+  if { exec {tty}<> /dev/tty; } 2>/dev/null; then
+    trap '' TTIN TTOU
+    voco_ui_now_ms
+    deadline=$((VOCO_UI_NOW + 50))
+    (( deadline > VOCO_UI_PROBE_END )) || deadline=$VOCO_UI_PROBE_END
+    voco_ui_probe_read "$tty" "$deadline" || true
+    stty "$VOCO_UI_PROBE_TTY" <&"$tty" 2>/dev/null || true
+    trap - TTIN TTOU
+    exec {tty}>&-
+  fi
+  VOCO_UI_PROBE_TTY=''
+}
+
 # Ask the terminal whether it shows kitty images and how big its cells are. It
 # answers DA1 last, and every terminal answers DA1, so the probe ends once the
 # answers are in, or after VOCO_UI_PROBE_MS. Echo stays off meanwhile, so no
-# answer reaches the screen, and the terminal gets its own settings back.
+# answer reaches the screen, and the terminal gets its own settings back, from
+# voco_ui_probe_settle where the answers are late.
 voco_ui_probe() {
-  local columns="$1" rows="$2" pid=$BASHPID process tty saved reply='' char remaining wait deadline
+  local columns="$1" rows="$2" pid=$BASHPID process tty saved reply deadline
   local -a stat
-  local kitty=$'\e_G[^;\e]*i='"$VOCO_UI_IMAGE_ID"$'[^;\e]*;OK\e' da1=$'\e\\[\\?[0-9;]*c'
+  local kitty=$'\e_G[^;\e]*i='"$VOCO_UI_IMAGE_ID"$'[^;\e]*;OK\e'
   local cell=$'\e\\[6;([0-9]+);([0-9]+)t' area=$'\e\\[4;([0-9]+);([0-9]+)t'
   # The whole probe, its setup and restore included, takes at most
   # VOCO_UI_PROBE_MS; the restore needs about 2 of them.
@@ -223,17 +264,15 @@ voco_ui_probe() {
     trap '' TTIN TTOU
     stty -echo -icanon min 1 time 0 <&"$tty" 2>/dev/null || true
     printf '\033_Gi=%d,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\033[16t\033[14t\033[c' "$VOCO_UI_IMAGE_ID" >&"$tty" || true
-    # Each read runs to a "c", which ends DA1, so an answer takes one or two reads.
-    while voco_ui_now_ms; remaining=$((deadline - VOCO_UI_NOW)); (( remaining > 0 )); do
-      printf -v wait '%d.%03d' $((remaining / 1000)) $((remaining % 1000))
-      if IFS= read -r -d c -t "$wait" char <&"$tty"; then reply+=${char}c; else reply+=$char; break; fi
-      [[ ! "$reply" =~ $da1 ]] || break
-    done
-    stty "$saved" <&"$tty" 2>/dev/null || true
-    VOCO_UI_PROBE_TTY=''
+    VOCO_UI_PROBE_END=$((deadline + 1000))
+    if voco_ui_probe_read "$tty" "$deadline"; then
+      stty "$saved" <&"$tty" 2>/dev/null || true
+      VOCO_UI_PROBE_TTY=''
+    fi
     trap - TTIN TTOU
   fi
   exec {tty}>&-
+  reply=$VOCO_UI_PROBE_REPLY
   [[ ! "$reply" =~ $kitty ]] || VOCO_UI_GRAPHICS=kitty
   if [[ "$reply" =~ $cell ]]; then
     VOCO_UI_CELL_HEIGHT=${BASH_REMATCH[1]} VOCO_UI_CELL_WIDTH=${BASH_REMATCH[2]}
@@ -678,16 +717,20 @@ voco_ui_begin() {
 # background, until both are done. Every foreground frame pauses it first.
 voco_ui_animate() {
   [[ -n "$VOCO_UI_TIMER_FD" ]] && voco_ui_animating || return 0
-  (
-    trap - EXIT
-    trap 'exit 0' TERM INT
-    while voco_ui_animating; do
+  # Stopped before it has set its own traps, Bash can complain there of a process
+  # it doesn't know. On the canvas that line would push the next frame down a row.
+  {
+    (
+      trap - EXIT
+      trap 'exit 0' TERM INT
+      while voco_ui_animating; do
+        voco_ui_frame "$1" "$2" "$3"
+        IFS= read -r -t .033 -u "$VOCO_UI_TIMER_FD" _ || true
+      done
       voco_ui_frame "$1" "$2" "$3"
-      IFS= read -r -t .033 -u "$VOCO_UI_TIMER_FD" _ || true
-    done
-    voco_ui_frame "$1" "$2" "$3"
-  ) &
-  VOCO_UI_PID=$!
+    ) &
+    VOCO_UI_PID=$!
+  } 2>> "${VOCO_INSTALL_LOG:-/dev/null}"
 }
 
 # End any intro or shine now, so the next frame shows the card at rest. The last
@@ -777,6 +820,7 @@ voco_ui_download_observer() {
       if (( elapsed > 0 )); then
         voco_ui_size "$((bytes/elapsed))"; detail+=" · $VOCO_UI_SIZE/s avg"
       fi
+      if (( bytes == 0 && elapsed >= VOCO_UI_NO_ANSWER_S )); then detail=$VOCO_UI_NO_ANSWER; fi
       mark=''
       if [[ "$VOCO_UI_NO_MOTION" == true ]]; then mark='↓'; else
         # A fixed logarithmic scale keeps rates comparable without needing a known total.
@@ -804,13 +848,9 @@ voco_ui_download_observer() {
 
 voco_ui_close() {
   voco_ui_pause
-  # An interrupted probe leaves echo off: give the terminal its settings back.
-  if [[ -n "$VOCO_UI_PROBE_TTY" ]]; then
-    stty "$VOCO_UI_PROBE_TTY" 2>/dev/null < /dev/tty || true
-    VOCO_UI_PROBE_TTY=''
-  fi
+  voco_ui_probe_settle
   # An APT display stopped mid-write can leave an escape sequence open: ST ends it.
-  [[ "$VOCO_UI_APT_DRAWING" != true ]] || printf '\033\\'
+  [[ "$VOCO_UI_APT_DRAWING" != true ]] || printf '\033\\' 2>/dev/null || true
   if [[ -n "$VOCO_UI_TIMER_FD" ]]; then exec {VOCO_UI_TIMER_FD}>&-; VOCO_UI_TIMER_FD=""; fi
 }
 
@@ -828,12 +868,82 @@ voco_system_name() {
   printf '%s' "${name:-Your system}"
 }
 
-# Whether another program holds dpkg's lock. Only root can try the lock itself,
-# but the kernel lists each one held, by its file's inode, for anyone to read.
-voco_dpkg_locked() {
-  local inode
-  inode=$(stat -c %i -- "${1:-/var/lib/dpkg/lock-frontend}" 2>/dev/null) || return 1
-  grep -q ":${inode} " /proc/locks 2>/dev/null
+# The program that holds dpkg's lock, or the one at $1, by the name APT gives it;
+# fails when none does. Only root can try the lock itself, but the kernel lists
+# each one held for anyone to read, by its holder's process and its file's inode.
+# Another file system can use the same number, so its device counts too, as
+# findmnt gives it: for btrfs stat gives one that isn't in the list.
+voco_lock_holder() {
+  local file="${1:-/var/lib/dpkg/lock-frontend}" inode device lock pid
+  inode=$(stat -c %i -- "$file" 2>/dev/null) || return 1
+  device=$(findmnt -rno MAJ:MIN -T "$file" 2>/dev/null) || device=""
+  if [[ "$device" =~ ^([0-9]+):([0-9]+)$ ]]; then
+    printf -v device ' %02x:%02x' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  else
+    device=""
+  fi
+  lock=$(grep -m 1 "${device}:${inode} " /proc/locks 2>/dev/null) || return 1
+  read -r _ _ _ _ pid _ <<< "$lock"
+  # It may end at any moment, or be one this account can't look at.
+  LC_ALL=C tr -cd 'A-Za-z0-9 ._/+-' 2>/dev/null < "/proc/$pid/comm" || true
+}
+
+# rpm waits for another program's transaction without a word and without end, and
+# so does DNF, unless the other program is DNF too. So the installer waits first,
+# and says so. After as long as APT waits, DNF starts all the same: at a terminal
+# it waits on, and the download isn't lost to a long system update, or to a lock
+# in another btrfs subvolume, which looks like rpm's here.
+voco_wait_for_rpm() {
+  local lock holder said=false end=$((SECONDS + 120))
+  lock="${1:-$(rpm --eval '%{_dbpath}' </dev/null 2>/dev/null)/.rpm.lock}"
+  while (( SECONDS < end )) && holder=$(voco_lock_holder "$lock"); do
+    [[ "$said" == true ]] || dim "Waiting for another program to finish installing software${holder:+: $holder}."
+    said=true
+    sleep 1
+  done
+}
+
+# A script for sudo's shell that runs COMMAND, and ends with 130 if Ctrl+C was
+# pressed meanwhile: APT and DNF end then as at any error, or even without one,
+# and a sudo that gives them a terminal of their own keeps the press from this
+# shell.
+voco_noting_ctrl_c() {
+  printf '%s' 'stopped=; trap "stopped=130" INT; ' "$1" '; result=$?; exit "${stopped:-$result}"'
+}
+
+voco_sudo_rs() { sudo --version 2>/dev/null | grep -q '^sudo-rs'; }
+
+# Whether sudo runs COMMAND now without a password. "sudo -n -v" says no for an
+# account with a rule of its own that needs none, as a cloud image's has, if
+# another of its rules wants one: then COMMAND runs. With its output in a pipe, as
+# sudo takes the terminal otherwise, and a press of Ctrl+C with it.
+voco_sudo_is_free() {
+  sudo -n -v >/dev/null 2>&1 || sudo -n "$@" 2>&1 | cat >/dev/null
+}
+
+# Ask for the password now, unless sudo runs the command given without one.
+voco_get_permission() {
+  if voco_sudo_is_free "$@"; then return 0; fi
+  voco_ui_release
+  dim "VOCO · $(voco_system_name) needs your permission to install."
+  sudo -v
+}
+
+# Runs APT or DNF as root in its own presentation, and notes Ctrl+C. Where a sudo
+# policy permits only that command, or wants a password only for anything else,
+# nothing notes the press. And where sudo-rs runs a command for a pipe, it passes
+# the press on to just the process it started, which must be APT or DNF itself
+# then, and this shell hears the press too.
+voco_run_as_root() {
+  local wrapper
+  wrapper=$(voco_noting_ctrl_c '"$@"')
+  voco_get_permission "$1" --version || return $?
+  if { [[ -t 0 && -t 1 && -t 2 ]] || ! voco_sudo_rs; } &&
+    sudo -n -l -- sh -c "$wrapper" voco "$@" >/dev/null 2>&1 && voco_sudo_is_free sh -c :; then
+    sudo sh -c "$wrapper" voco "$@"
+  else
+    sudo "$@"
+  fi
 }
 
 # Every APT run waits up to two minutes for another program's lock, such as an
@@ -841,15 +951,20 @@ voco_dpkg_locked() {
 # run may go back to an earlier release, which -y alone refuses. Behind the
 # display APT and dpkg write English, the text the display knows as routine.
 voco_run_apt() {
-  local result=0 sudo_rs=false
-  local wrapper='exec 3>&1 1>&2; exec env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
+  # The release to install, then its package.
+  local version="$1" result=0 sudo_rs=false holder
+  shift
+  voco_ui_probe_settle
+  local wrapper
+  wrapper="exec 3>&1 1>&2; $(voco_noting_ctrl_c 'env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 "$@"')"
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
   local -a statuses
+  voco_apt_action "$version"
   # Minimal systems use APT's own presentation until Python is installed. There
   # is never a download/install of a framework just to display progress.
   if [[ "$VOCO_TERMINAL_MOTION" != true || ! -t 0 ]] || ! command -v python3 >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    voco_run_as_root apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   # sudo-rs, Ubuntu 26.04's sudo, runs a command whose output feeds a pipe in
@@ -858,26 +973,26 @@ voco_run_apt() {
   # sudo-rs continues only the command it started. So under sudo-rs APT reads
   # nothing from the terminal: stdin is /dev/null, debconf doesn't ask, and dpkg
   # keeps a configuration file someone changed. If APT fails, it runs again on
-  # the terminal, where it can ask.
-  if sudo --version 2>/dev/null | grep -q '^sudo-rs'; then
+  # the terminal, where it can ask, unless its wait for the lock ran out. Ctrl+C
+  # reaches this shell there, and only the command sudo-rs started, so that is
+  # APT itself.
+  if voco_sudo_rs; then
     sudo_rs=true
-    wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
+    wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 "$@"'
   fi
-  if ! sudo -n -v >/dev/null 2>&1; then
-    voco_ui_release
-    dim "VOCO · $(voco_system_name) needs your permission to install."
-    sudo -v || return $?
-  fi
+  voco_get_permission sh -c : || return $?
   # Respect sudo policies that permit apt-get but not an exec wrapper. Do not ask
   # owners to broaden permissions just for presentation.
-  if ! sudo -n -l -- sh -c "$wrapper" voco-apt "$@" >/dev/null 2>&1; then
+  if ! sudo -n -l -- sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" --allow-downgrades -- "$@" >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    voco_run_as_root apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   voco_ui_release
-  # APT at -q=2 waits for the lock without a word.
-  if voco_dpkg_locked; then dim 'VOCO · Waiting for another program to finish installing software.'; fi
+  # APT at -q=2 waits for the lock without a word, and doesn't name its holder.
+  if holder=$(voco_lock_holder); then
+    dim "VOCO · Waiting for another program to finish installing software${holder:+: $holder}."
+  fi
   # The APT renderer owns and clears its canvas, including prompt handoffs.
   [[ -n "$VOCO_INSTALL_LOG" ]] || VOCO_INSTALL_LOG=$(mktemp "${TMPDIR:-/tmp}/voco-install.XXXXXX.log")
   mkfifo -m 600 "$fifo"
@@ -888,7 +1003,7 @@ voco_run_apt() {
   # 3 AFTER sudo, with a fixed wrapper and separate arguments (never interpolation).
   voco_ui_apt_card
   VOCO_UI_APT_DRAWING=true
-  if sudo sh -c "$wrapper" voco-apt "$@" 2>&"$output_fd" |
+  if sudo sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" --allow-downgrades -- "$@" 2>&"$output_fd" |
       voco_apt_display "$VOCO_INSTALL_LOG" "$VOCO_UI_NO_MOTION" separate "${VERSION:-}" "$VOCO_UI_LINES" \
         "$VOCO_UI_APT_CARD" "$VOCO_UI_APT_SHINE" "${VOCO_UI_PLACE[14]:-}" "$VOCO_UI_UNPLACE" 4<&"$output_fd"; then
     result=0
@@ -900,9 +1015,12 @@ voco_run_apt() {
   VOCO_UI_APT_DRAWING=false
   exec {output_fd}>&-
   voco_ui_release
-  if (( result != 0 )) && [[ "$sudo_rs" == true ]]; then
+  if (( result != 0 && result != 130 )) && [[ "$sudo_rs" == true ]] &&
+      ! grep -qF ', is another process using it?' "$VOCO_INSTALL_LOG"; then
     dim 'VOCO · APT runs again here, where it can ask you.'
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    # The first run may have unpacked VOCO, which changes what APT must do.
+    voco_apt_action "$version"
+    voco_run_as_root apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     result=$?
   fi
   if (( result != 0 )); then
@@ -913,12 +1031,11 @@ voco_run_apt() {
 }
 
 voco_run_dnf() {
+  voco_ui_probe_settle
   # DNF keeps its own presentation, prompts included; VOCO only hands it a
   # clear terminal and says who is asking for the password.
   voco_ui_release
-  if ! sudo -n -v >/dev/null 2>&1; then
-    dim "VOCO · $(voco_system_name) needs your permission to install."
-  fi
-  # Absolute paths only: DNF 5 refuses the "--" that would end the options.
-  sudo dnf install -y "$@"
+  # "install" or "reinstall", then absolute paths only: DNF 5 refuses the "--"
+  # that would end the options.
+  voco_run_as_root dnf "$1" -y "${@:2}"
 }

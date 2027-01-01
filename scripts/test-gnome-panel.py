@@ -14,19 +14,16 @@ import gi
 gi.require_version('Gio', '2.0')
 from gi.repository import Gio, GLib
 root = Path(sys.argv[1]); evidence = root / 'evidence'
-# test-gnome-panel.sh chooses the mode from the Shell's major version.
-mode = os.environ['VOCO_PANEL_SHELL_MODE']; assert mode in ('nested', 'headless'), mode
 # bridge skips the synthetic cases and checks only the app's tray bridge.
 suite = os.environ['VOCO_PANEL_SUITE']; assert suite in ('full', 'bridge'), suite
-headless = mode == 'headless'
 shell_version = subprocess.check_output(['gnome-shell', '--version'], text=True).split()[-1]
-report = {'passed': False, 'suite': suite, 'scope': f'GNOME {shell_version.split(".")[0]} {mode} Wayland, ' +
+report = {'passed': False, 'suite': suite, 'scope': f'GNOME {shell_version.split(".")[0]} headless Wayland, ' +
           ('synthetic app service' if suite == 'full' else "the app's tray bridge, without the synthetic cases"),
           'shellVersion': shell_version, 'states': {}}
 state = dict(version=1, token='1:1', stopSession='1:1', status='idle', description='Ready', canStop=False, canOpen=True, level=0)
 actions = []; attached = []; detached = []; fail_next = []; stalled = []; stall_state = []
 # The companion's pending NextRequest calls, and what it reports back (AGENTS.md, Delivery).
-requests = []; reports = []; queued = []
+requests = []; reports = []; queued = []; unknown = []
 reservations = []; held = []; hold_reservation = []; fail_reservation = []
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 # The synthetic service serves the app's own interface, so it can't drift from panel.rs.
@@ -75,7 +72,10 @@ def method(connection, sender, path, interface, name, params, invocation):
     elif name == 'NextRequest':
         if queued: invocation.return_value(GLib.Variant('(su)', (queued.pop(0), 0)))
         else: requests.append(invocation)
-    elif name in ('PasteDone', 'PasteRefused', 'ModifiersState'):
+    elif name == 'ShellHasKeyboard' and unknown:
+        # As from a VOCO without this method.
+        invocation.return_dbus_error('org.freedesktop.DBus.Error.UnknownMethod', 'No such method')
+    elif name in ('PasteDone', 'PasteRefused', 'ModifiersState', 'ShellHasKeyboard'):
         reports.append((name, params.unpack())); invocation.return_value(None)
 registration = bus.register_object('/com/sergiopesch/voco/Panel', Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], method, None, None)
 owner = Gio.bus_own_name_on_connection(bus, 'com.sergiopesch.voco.Panel', Gio.BusNameOwnerFlags.NONE, None, None)
@@ -88,28 +88,19 @@ def call(method, params=None):
     return bus.call_sync('org.gnome.Shell', '/org/voco/PanelProbe', 'org.voco.PanelProbe', method, params, None, Gio.DBusCallFlags.NONE, 1500, None)
 def inspect(): return json.loads(call('Inspect').unpack()[0])
 def screenshot(name):
-    if headless:
-        # No host window to capture; the probe renders the same stage areas.
-        for prefix, height in (('', 600), ('panel-', 32)):
-            bus.call_sync('org.gnome.Shell', '/org/voco/PanelProbe', 'org.voco.PanelProbe', 'Screenshot',
-                GLib.Variant('(siiii)', (str(evidence / (prefix+name+'.png')), 0, 0, 800, height)),
-                None, Gio.DBusCallFlags.NONE, 5000, None)
-        return
-    code = "import gi;gi.require_version('Gdk','3.0');from gi.repository import Gdk;Gdk.init([]);p=Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,800,600);p.savev(__import__('sys').argv[1],'png',[],[])"
-    subprocess.run(['/usr/bin/python3','-c',code,str(evidence / (name+'.png'))], env={**os.environ,'DISPLAY':':77','GDK_BACKEND':'x11'}, check=True)
-    panel_code = code.replace('800,600)', '800,32)')
-    subprocess.run(['/usr/bin/python3','-c',panel_code,str(evidence / ('panel-'+name+'.png'))], env={**os.environ,'DISPLAY':':77','GDK_BACKEND':'x11'}, check=True)
+    # No host window to capture; the probe renders the same stage areas.
+    for prefix, height in (('', 600), ('panel-', 32)):
+        bus.call_sync('org.gnome.Shell', '/org/voco/PanelProbe', 'org.voco.PanelProbe', 'Screenshot',
+            GLib.Variant('(siiii)', (str(evidence / (prefix+name+'.png')), 0, 0, 800, height)),
+            None, Gio.DBusCallFlags.NONE, 5000, None)
 def start_shell():
     global shell
     # With XWayland, which the Paste checks type under. It must run from the
     # Shell's start: after a Shell restart, no key reached an XWayland client.
     Path('/tmp/.X11-unix').mkdir(mode=0o1777, exist_ok=True); os.chmod('/tmp/.X11-unix', 0o1777)
-    if headless:
-        # GNOME 50 has neither --nested nor --sm-disable. The virtual monitor has
-        # the nested window's 800x600, so every geometry check keeps its meaning.
-        shell = subprocess.Popen(['gnome-shell','--headless','--virtual-monitor','800x600','--wayland','--force-animations','--wayland-display=voco-panel-test'], stdout=log,stderr=subprocess.STDOUT)
-    else:
-        shell = subprocess.Popen(['gnome-shell','--nested','--wayland','--force-animations','--wayland-display=voco-panel-test','--sm-disable'], env={**os.environ,'DISPLAY':':77'}, stdout=log,stderr=subprocess.STDOUT)
+    # Headless, the Shell reads keys and pointer as in a real session, input
+    # method included. The checks' geometry is the virtual monitor's 800x600.
+    shell = subprocess.Popen(['gnome-shell','--headless','--virtual-monitor','800x600','--wayland','--force-animations','--wayland-display=voco-panel-test'], stdout=log,stderr=subprocess.STDOUT)
     # A busy runner has taken 16 seconds to start the Shell, so the checks'
     # own time starts once the probe answers.
     deadline = time.monotonic() + 60
@@ -124,7 +115,7 @@ class RemoteInput:
     # Evdev key and button codes.
     KEYS = {'alt': 56, 'Alt_L': 56, 'Alt_R': 100, 'shift': 42, 'Shift_L': 42, 'Shift_R': 54,
             'Control_L': 29, 'Control_R': 97, 'Super_L': 125, 'Super_R': 126, 'super': 125, 'd': 32, 'x': 45, 'space': 57,
-            'Menu': 127, 'F10': 68}
+            'Menu': 127, 'F10': 68, 'F2': 60, 'Escape': 1}
     BUTTONS = {1: 0x110, 2: 0x112, 3: 0x111}
     def __init__(self):
         self.path = bus.call_sync('org.gnome.Mutter.RemoteDesktop', '/org/gnome/Mutter/RemoteDesktop',
@@ -152,8 +143,8 @@ class RemoteInput:
         while (reached := call('Pointer').unpack()[0]) != [x, y] and time.monotonic() < deadline: time.sleep(.005)
         assert reached == [x, y], {'pointer': reached, 'target': (x, y)}
         self.position = (x, y)
-    def click(self, button):
-        for pressed in (True, False):
+    def click(self, button, states=(True, False)):
+        for pressed in states:
             self.session('NotifyPointerButton', GLib.Variant('(ib)', (self.BUTTONS[button], pressed)))
     def keys(self, *args):
         # The subset of xdotool's key, keydown and keyup syntax the checks use.
@@ -177,10 +168,9 @@ try:
     # Some distributions, Fedora among them, open GNOME's first-login tour as a
     # modal dialog over the panel.
     settings.append(('org.gnome.shell','welcome-dialog-last-shown-version',shell_version))
-    if headless:
-        # A headless Shell starts its pointer on the hot corner, where relative
-        # motion presses the corner's barriers and could open the overview.
-        settings.append(('org.gnome.desktop.interface','enable-hot-corners','false'))
+    # A headless Shell starts its pointer on the hot corner, where relative
+    # motion presses the corner's barriers and could open the overview.
+    settings.append(('org.gnome.desktop.interface','enable-hot-corners','false'))
     for schema,key,value in settings:
         subprocess.run(['gsettings','set',schema,key,value],check=True)
     log = (evidence / 'shell.log').open('w')
@@ -242,7 +232,7 @@ try:
         (stale / 'ready.png').write_bytes(b'')
         app_log = (evidence / 'app.log').open('w')
         app_env = {**os.environ, 'WAYLAND_DISPLAY':'voco-panel-test', 'GDK_BACKEND':'wayland',
-            'WEBKIT_DISABLE_COMPOSITING_MODE':'1'}
+            'WEBKIT_DISABLE_COMPOSITING_MODE':'1', 'VOCO_HOTKEY_TRACE':'1'}
         app = subprocess.Popen([str(root / 'voco')], env=app_env, stdout=app_log, stderr=subprocess.STDOUT)
         for _ in range(150):
             pump(.1)
@@ -276,6 +266,25 @@ try:
         assert attach is False
         report['nonShellAttachRejected'] = True
         screenshot('native-bridge')
+        # The Shell keeps its grab while VOCO's window loads again, and renews the
+        # reservation only once a second. A press as soon as the page takes
+        # toggles must reach VOCO all the same.
+        trace = root / 'state/voco/hotkey-trace.jsonl'
+        def traced(event, seen):
+            events = [json.loads(line) for line in trace.read_text().splitlines()[seen:]]
+            return [entry['backend_used'] for entry in events if entry['event'] == event]
+        presses = []
+        for _ in range(3):
+            seen = len(trace.read_text().splitlines())
+            subprocess.run(['pkill', '-KILL', '-x', 'WebKitWebProces'], check=True)
+            for _ in range(500):
+                pump(.02)
+                if traced('frontend_hotkey_handler_ready', seen): break
+            else: raise AssertionError('The window did not load again')
+            keys('key', 'super+x'); pump(1.5)
+            presses.append(traced('eval_toggle_entered', seen))
+        assert presses == [['gnome_panel']] * 3, presses
+        report['shortcutHeldAcrossReloads'] = True
         values = bus.call_sync('org.kde.StatusNotifierWatcher','/StatusNotifierWatcher',
             'org.freedesktop.DBus.Properties','Get',GLib.Variant('(ss)',
             ('org.kde.StatusNotifierWatcher','RegisteredStatusNotifierItems')),None,Gio.DBusCallFlags.NONE,1500,None).unpack()[0]
@@ -316,25 +325,15 @@ try:
         assert second.returncode == 0, second.stderr
         assert old_icon.exists(), 'A second launch removed the running icons'
         report['secondLaunchAccepted'] = True
-    if suite == 'bridge':
-        native_bridge(); report['passed'] = True
-        sys.exit()  # finally still writes the results and stops the Shell
     report['compositorAnimationsInitially'] = inspect()['animations']
     report['forceAnimationsForSoftwareRenderer'] = True
     assert inspect()['animations']
-    if headless:
-        remote = RemoteInput()
-        report['remoteDesktopInput'] = True
-        def mousemove(x, y): remote.move(x, y)
-        def click(button): remote.click(button)
-        def keys(*args): remote.keys(*args)
-    else:
-        pointer_env = {**os.environ, 'DISPLAY': ':77'}
-        shell_windows = subprocess.check_output(['xdotool', 'search', '--pid', str(shell.pid)], env=pointer_env, text=True).splitlines()
-        subprocess.run(['xdotool', 'windowfocus', shell_windows[0]], env=pointer_env, check=True)
-        def mousemove(x, y): subprocess.run(['xdotool', 'mousemove', str(x), str(y)], env=pointer_env, check=True)
-        def click(button): subprocess.run(['xdotool', 'click', str(button)], env=pointer_env, check=True)
-        def keys(*args): subprocess.run(['xdotool', *args], env=pointer_env, check=True, timeout=3)
+    remote = RemoteInput()
+    report['remoteDesktopInput'] = True
+    mousemove, click, keys = remote.move, remote.click, remote.keys
+    if suite == 'bridge':
+        native_bridge(); report['passed'] = True
+        sys.exit()  # finally still writes the results and stops the Shell
     def styled(data, name):
         return [actor for actor in data['actors'] if name in (actor.get('style') or '').split()]
     def anchors(data):
@@ -532,11 +531,6 @@ try:
         return False
     entry.connect('key-press-event', on_key)
     window.show_all(); entry.grab_focus(); window.present(); pump(.6)
-    if not headless:
-        xenv={**os.environ, 'DISPLAY':':77', 'GDK_BACKEND':'x11'}
-        ids=subprocess.check_output(['xdotool','search','--pid',str(shell.pid)],env=xenv,text=True).splitlines()
-        subprocess.run(['xdotool','windowfocus',ids[0]],env=xenv,check=True)
-        def keys(*args): subprocess.run(['xdotool',*args],env=xenv,check=True,timeout=3)
     def wait_for(predicate, seconds):
         end = time.monotonic() + seconds
         while not predicate() and time.monotonic() < end: pump(.01)
@@ -633,6 +627,25 @@ try:
     assert press('super+x') == consumed, 'the default Super+X must be grabbed like the Alt chords'
     # The focused field still takes the Alt chord, so Super+X opened no overview.
     assert press('alt+shift+d') == released, 'Super+X must return the Alt chord to the application'
+    # GNOME 46 shows each key to the input method before its own shortcuts, and
+    # IBus typed Super+X into the field under a layout without Latin letters.
+    def layout(name):
+        subprocess.run(['gsettings','set','org.gnome.desktop.input-sources','sources',"[('xkb','%s')]" % name],check=True)
+        pump(1.5)
+    layout('ru'); before=len(actions)
+    keys('key','super+x'); pump(.5)
+    assert actions[before:] == [('shortcut', '')], ('Super+X under Russian must toggle once', actions[before:], entry.get_text())
+    shortcut_state('recording','<Super>x'); before=len(actions)
+    keys('key','shift+super+x'); pump(.5)
+    assert actions[before:] == [('shortcut', '')], ('with Shift during a dictation too', actions[before:], entry.get_text())
+    shortcut_state('idle'); before=len(actions)
+    keys('key','alt+d'); pump(.5)
+    assert actions[before:] == [('shortcut', '')], ('Alt+D under Russian must toggle once', actions[before:], entry.get_text())
+    assert entry.get_text() == 'Keep my dictated words', entry.get_text()
+    shortcut_state('idle','<Super>x')
+    layout('us')
+    assert press('super+x') == consumed, 'the shortcut must follow the layout back'
+    report['shortcutUnderRussian'] = True
     # Late replies about a replaced grab, false or failed, must not release or
     # detach the newer one.
     for accelerator, combo, settle in [
@@ -810,29 +823,44 @@ try:
     # alone and refuse, so VOCO keeps the words. Alt goes down at a spread of
     # moments after VOCO's answer. Wherever it lands, a paste reported done has
     # typed its text, and at least one refusal must come from under the Shift.
-    ALT_KEY = 56
-    under_shift = []
-    for number in range(40):
-        text = f'underx{number}'
+    ALT_KEY, SUPER_KEY, X_KEY = 56, 125, 45
+    def pressed_during_paste(keys_down, text, after):
+        # What the companion reported, and whether its Shift had gone down.
         field.command('clear', 'cleared'); field.command('copy ' + text, 'copied')
         request_id, started = hand_out('paste')
-        press_at = started + (2 + number % 9) / 1000
+        press_at = started + after / 1000
         while time.monotonic() < press_at: pass
-        mutter_keys.key(ALT_KEY, True)
+        for key in keys_down: mutter_keys.key(key, True)
         outcome = report_on(request_id)
         try:
             assert outcome, 'the companion must report every paste'
-            if outcome[0] == 'PasteDone':
-                assert wait_for(lambda: field.text() == text, 1) and len(field.seen('insert', started)) == 1, \
-                    f'a paste reported done typed nothing with Alt down {number % 9 + 2} ms after the answer'
-            else:
-                assert outcome == ('PasteRefused', (request_id, 'ModifiersHeld')), outcome
-                assert silent_since(started) and field.text() == '', 'a refused paste typed'
-                if field.seen('shift', started): under_shift.append(number % 9 + 2)
-                assert not call('Modifiers').unpack()[0] & 1, 'a refused paste must release its Shift'
+            if outcome[0] == 'PasteDone': return True, wait_for(lambda: field.text() == text, 1) and len(field.seen('insert', started)) == 1
+            assert outcome == ('PasteRefused', (request_id, 'ModifiersHeld')), outcome
+            assert silent_since(started) and field.text() == '', 'a refused paste typed'
+            assert not call('Modifiers').unpack()[0] & 1, 'a refused paste must release its Shift'
+            return False, bool(field.seen('shift', started))
         finally:
-            mutter_keys.key(ALT_KEY, False); pump(.05)
+            for key in reversed(keys_down): mutter_keys.key(key, False)
+            pump(.05)
+    under_shift = []
+    for number in range(40):
+        after = number % 9 + 2
+        done, seen = pressed_during_paste([ALT_KEY], f'underx{number}', after)
+        if done: assert seen, f'a paste reported done typed nothing with Alt down {after} ms after the answer'
+        elif seen: under_shift.append(after)
     assert under_shift, 'no modifier went down under a paste\'s Shift in 40 tries'
+    # The shortcut's own keys just after Insert, as when someone stops as the
+    # last words go out: they must stay behind Insert on their way through
+    # IBus. A key that goes down within some tenth of a millisecond of Insert
+    # can still get ahead of it, whatever the companion does.
+    kept_state = dict(state); before = len(actions)
+    shortcut_state('recording', '<Super>x')
+    stops = [pressed_during_paste([SUPER_KEY, X_KEY], f'stopx{number}', 12 + number % 16 / 2) for number in range(32)]
+    lost_to_stop = stops.count((True, False)); pump(.3)
+    assert lost_to_stop <= 2, f'{lost_to_stop} of 32 pastes reported done typed nothing with the shortcut pressed just after Insert'
+    assert len(actions) - before == 32, f'{len(actions) - before} of 32 stop presses during a paste toggled'
+    report['pastesLostToAStopPress'] = lost_to_stop
+    state.clear(); state.update(kept_state); changed(); pump(.3)
     assert measure(field, via_companion, 'afterheldx')['landed'], 'Paste must work again after a refusal under Shift'
     # GNOME disables the companion at the lock screen; ScreenShield.activate()
     # pushes this session mode.
@@ -889,8 +917,84 @@ try:
         assert kept is None, f'{status}: the Shell kept its key focus on {kept!r} with the menu closed'
         assert measure(field, via_companion, f'aftermenu{status}x')['landed'], f'{status}: a paste after the menu was used must land'
     report['paste']['afterMenu'] = {'statuses': ['recording', 'idle'], 'keyFocusLeftWithApp': True}
+    # Where the Shell has the keyboard itself, as for an open menu, a dialog with
+    # buttons or the overview, no app would get a paste's keys and the words were
+    # lost. The companion sends none there and says why, when VOCO asks before
+    # its copy and when it pastes, and a paste lands once an app has the keyboard
+    # again. Each is opened as a person does it.
+    places = lambda: json.loads(call('Places').unpack()[0])
+    def click_on(place, button=1):
+        mousemove(round(place['x'] + place['width'] / 2), round(place['y'] + place['height'] / 2)); pump(.1)
+        click(button); pump(.7)
+    def mouse_button(pressed):
+        remote.click(1, (pressed,))
+    def drag_text():
+        # The app's own drag, of its selected text. It takes the keys until it ends.
+        field.command('copy draggedx', 'copied'); via_companion(); report_on(unsettled.pop())
+        frame = places()['window']; x, y = frame['x'] + 30, frame['y'] + frame['height'] - 40
+        mousemove(x, y); click(1); click(1); pump(.6)  # A press sooner would be a triple click's.
+        mouse_button(True)
+        for step in range(1, 9): mousemove(x + 6 * step, y + step); pump(.03)
+        pump(.4)
+    def escape(): keys('key', 'Escape'); pump(.6)
+    shell_has_it = {
+        "VOCO's menu": (lambda: click_on(inspect()['indicator'], 3), escape),
+        'the calendar': (lambda: click_on(places()['calendar']), escape),
+        'quick settings': (lambda: click_on(places()['quickSettings']), escape),
+        'the overview': (lambda: click_on(places()['overview']), lambda: (call('Overview'), pump(1))),
+        'the top bar, from the keyboard': (lambda: (call('Focus', GLib.Variant('(b)', (True,))), pump(.3)),
+                                           lambda: (call('Focus', GLib.Variant('(b)', (False,))), pump(.3))),
+        "a drag of the app's text": (drag_text, lambda: (mouse_button(False), pump(.6))),
+    }
+    shortcut_state('recording', None)
+    for what, (begin, end) in shell_has_it.items():
+        begin()
+        field.command('copy lostx', 'copied')
+        request_id, _ = hand_out('modifiers')
+        assert report_on(request_id) == ('ShellHasKeyboard', (request_id,)), (what, reports[-3:])
+        # A VOCO without that report waits as for a held modifier.
+        unknown.append(True); request_id, _ = hand_out('modifiers')
+        assert report_on(request_id) == ('ModifiersState', (request_id, False)), (what, reports[-3:])
+        unknown.clear(); request_id, started = hand_out('paste')
+        assert report_on(request_id) == ('PasteRefused', (request_id, 'ShellHasKeyboard')) and silent_since(started), (what, reports[-3:])
+        end()
+        request_id, _ = hand_out('modifiers')
+        assert report_on(request_id) == ('ModifiersState', (request_id, True)), (what, reports[-3:])
+        assert measure(field, via_companion, 'givenbackx')['landed'], f'{what}: a paste must land once it is over'
+    # Opened between Shift and Insert, a menu would take the Insert.
+    for _ in range(5):
+        field.command('clear', 'cleared'); field.command('copy undermenux', 'copied')
+        call('MenuAfter', GLib.Variant('(u)', (8,)))
+        request_id, started = hand_out('paste')
+        outcome = report_on(request_id)
+        under = outcome == ('PasteRefused', (request_id, 'ShellHasKeyboard')) and field.seen('shift', started)
+        assert outcome[0] == 'PasteDone' or silent_since(started), 'a refused paste typed'
+        pump(.3); escape()
+        if under: break
+    else: raise AssertionError('no menu opened under a paste\'s Shift: %r' % reports[-3:])
+    assert measure(field, via_companion, 'afterundermenux')['landed'], 'Paste must work again after a menu opened under Shift'
+    # A text field of the Shell's own takes a paste, and the keys still go to an
+    # app whose own menu is open.
+    for into, begin, end in (
+            ('the search', lambda: (click_on(places()['overview']), click_on(places()['search'])), lambda: (call('Overview'), pump(1))),
+            ('Alt+F2', lambda: (keys('key', 'alt+F2'), pump(.7)), escape)):
+        field.command('copy spokenx', 'copied'); begin()
+        assert places()['text'] == '', f'{into} must have the keyboard'
+        request_id, started = hand_out('paste')
+        assert report_on(request_id)[0] == 'PasteDone' and wait_for(lambda: places()['text'] == 'spokenx', 2), (into, reports[-3:], places()['text'])
+        assert silent_since(started), into
+        end()
+    frame = places()['window']
+    mousemove(frame['x'] + 30, frame['y'] + frame['height'] - 40); pump(.1); click(3); pump(.5)
+    request_id, _ = hand_out('paste')
+    assert report_on(request_id)[0] == 'PasteDone', reports[-3:]
+    escape()
+    assert measure(field, via_companion, 'afterownmenux')['landed'], "Paste must work again after the app's own menu"
+    report['paste']['shellHasKeyboard'] = {'refused': [*shell_has_it, "VOCO's menu under Shift"], 'landsAfterwards': True,
+                                          'olderVocoSeesModifier': True, 'taken': ['overview search', 'Alt+F2', "the app's own menu"]}
+    shortcut_state('idle', None)
     field.close()
-    report['paste'].update(refusals=['held modifier', 'modifier under Shift', 'busy', 'unlock-dialog', 'disabled'], modifierRequests=True,
+    report['paste'].update(refusals=['held modifier', 'modifier under Shift', 'busy', 'Shell has the keyboard', 'unlock-dialog', 'disabled'], modifierRequests=True,
                            refusedUnderShiftMs=under_shift,
                            cutGestureReleasedShift=True)
     # The same, under XWayland: X11 apps get the paste too.
@@ -907,6 +1011,8 @@ try:
         keys('keydown', modifier);pump(.03)
         assert not modifiers_clear(), f'{modifier} must block streaming paste'
         keys('keyup', modifier);pump(.03)
+        # A lone Super opens the overview, which then has the keyboard itself.
+        if modifier.startswith('Super'): pump(.5);call('Overview');pump(1)
         assert modifiers_clear(), f'{modifier} release must restore paste readiness'
     Gio.bus_unown_name(owner);owner=None;call('Overview');pump(.4)
     window.destroy();pump(.2)

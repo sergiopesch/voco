@@ -153,6 +153,18 @@ describe('append-only dictation stream',()=>{
    // Nothing extends the final text, but its joining space still goes alone.
    expect(texts(last)).toEqual(['Hello worl','d',' ','again.']);
   });
+  it('tries a deferred paste again after each quiet stretch',async()=>{
+   timeline({0:'Hello world'},'Hello world.');
+   // The app is busy, and the person has stopped talking until it isn't.
+   let busy=true;const typed:string[]=[];
+   const paste=vi.fn(async(text:string)=>{if(busy)throw noMutation;typed.push(text);});const queue=desktop(paste);
+   await packets(queue,9);expect(texts(paste)).toEqual(['Hello worl','Hello world']);
+   await packets(queue,8);expect(texts(paste)).toEqual(['Hello worl','Hello world','Hello world']);
+   busy=false;
+   await packets(queue,8);expect(typed).toEqual(['Hello world']);
+   queue.enqueue();await queue.finish();
+   expect(typed).toEqual(['Hello world','.']);
+  });
   it('waits for a paste in flight and never releases after Stop or cancel',async()=>{
    timeline({0:'Hello world'},'Hello world.');
    let open=0,most=0,finishFirst=()=>{};
@@ -299,6 +311,34 @@ describe('append-only dictation stream',()=>{
   expect(failure).not.toHaveBeenCalled();
   expect(quality().filter(e=>e.event==='delivery_failed')).toEqual([expect.objectContaining({delivery_seq:1,outcome:'no-mutation'})]);
   expect(quality().filter(e=>e.event==='terminal').pop()).toMatchObject({outcome:'finished',accepted_equals_dispatched:true,failed_delivery_seq:null});
+ });
+ it.each([['no app has read the paste before','unread'],['GNOME Shell has the keyboard','shell'],['no app has the keyboard','no-app']])('says when %s, apart from other deferrals',async(_why,heldBack)=>{
+  worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'Hello':null}));
+  const paste=vi.fn(async()=>{throw {outcome:'no-mutation',message:'Nobody read it.',clipboardChanged:false,heldBack};});
+  const preview=vi.fn(),failure=vi.fn();
+  const queue=new DictationStream(paste,vi.fn(),failure,preview);
+  queue.pushAudio(new Float32Array(1600),16000);
+  await vi.waitFor(()=>expect(preview.mock.calls).toEqual([[heldBack]]));
+  expect(failure).not.toHaveBeenCalled();
+ });
+ it('gives a cancel the words that wait for an app, and no others',async()=>{
+  const unread={...noMutation,heldBack:'unread'},shell={...noMutation,heldBack:'shell'},noApp={...noMutation,heldBack:'no-app'},uncertain={outcome:'uncertain',message:'Interrupted.',clipboardChanged:true};
+  // Each try's failure, the cancel's own included, and what then waits.
+  for(const [tries,waits] of [
+   [[unread],'Hello'],
+   [[unread,unread],'Hello Linux'],[[shell],'Hello'],[[shell,null],''],[[noApp],'Hello'],[[unread,noApp],'Hello Linux'],[[noApp,null],''],
+   // Held back for a moment only, typed after all, or perhaps typed.
+   [[noMutation],''],[[unread,null],''],[[unread,uncertain],''],
+  ] as const){
+   let said=0,tried=0,answer=()=>{};
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?['Hello','Hello Linux'][said++]:null}));
+   const paste=vi.fn(async()=>{const failure=tries[tried++];if(tried===tries.length)await new Promise<void>(done=>{answer=done;});if(failure)throw failure;});
+   const queue=new DictationStream(paste,vi.fn(),vi.fn(),vi.fn());
+   for(let n=1;n<=tries.length;n++){queue.pushAudio(new Float32Array(1600),16000);await vi.waitFor(()=>expect(paste).toHaveBeenCalledTimes(n));await settle();}
+   queue.cancel();const waiting=queue.waiting();answer();
+   expect(await waiting).toBe(waits);
+   expect(paste).toHaveBeenCalledTimes(tries.length);
+  }
  });
  it('retries deferred text at Stop and succeeds without replaying it',async()=>{
   vi.useFakeTimers();

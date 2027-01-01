@@ -20,5 +20,20 @@ describe("ConfigRecoveryPanel", () => {
     expect(markup).toContain("Reset to defaults");
     expect(markup).toContain("timestamped recovery backup");
     expect(markup).not.toContain("Confirm reset");
+    expect(markup).not.toContain("Review");
+  });
+
+  it("offers Review while words wait there, since Review needs no settings", () => {
+    const markup = renderToStaticMarkup(
+      <ConfigRecoveryPanel
+        error="config.json must be a regular file"
+        onRetry={vi.fn(async () => {})}
+        onOpenDirectory={vi.fn(async () => {})}
+        onReset={vi.fn(async () => {})}
+        onOpenReview={vi.fn()}
+      />,
+    );
+
+    expect(markup).toMatch(/>\s*Review\s*<\/button>/);
   });
 });

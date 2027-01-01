@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -145,7 +146,7 @@ voco_ui_close
 
     def run_journey(self, mode, signature_case='valid', install_case='ready', launch_case='started',
                     manager='apt', settings=None, platform_case='supported', panel_result='enabled',
-                    compositor=None, installed=''):
+                    compositor=None, installed='', earlier=False):
         source = (ROOT / 'install').read_text()
         prefix, body = source.split('# ─── Header', 1)
         # The signed .54 manifest includes KEYS. Use that small real release asset
@@ -157,9 +158,17 @@ voco_ui_close
         floors = 'voco_check_platform_floors ||'
         self.assertIn(floors, body)
         body = body.replace(floors, 'voco_check_platform_floors "$FIXTURE_CPUINFO" ||', 1)
+        # Nor does the snap check read the host's snaps.
+        snap = 'voco_check_snap ||'
+        self.assertIn(snap, body)
+        body = body.replace(snap, 'voco_check_snap "$FIXTURE_ROOT" ||', 1)
         with tempfile.TemporaryDirectory(prefix='voco-journey-') as folder:
             root = Path(folder)
             (root / 'sudo').write_text('#!/bin/bash\n[[ "$1" == -v || "$1" == -n ]] && exit 0\nexec "$@"\n')
+            if platform_case == 'no-sudo-rights':
+                (root / 'sudo').write_text('#!/bin/bash\necho "Sorry, user fixture may not run sudo on fixture." >&2\nexit 1\n')
+            if platform_case == 'snap':
+                (root / 'snap/voco/current').mkdir(parents=True)
             (root / 'getconf').write_text('#!/bin/bash\nprintf "glibc %s\\n" "$FIXTURE_GLIBC"\n')
             flags = 'fpu sse2 avx fma f16c' if platform_case == 'no-avx2' else 'fpu sse2 avx avx2 fma f16c'
             (root / 'cpuinfo').write_text(f'processor\t: 0\nflags\t\t: {flags}\n')
@@ -170,10 +179,10 @@ voco_ui_close
             (root / 'dnf').write_text('#!/bin/bash\nprintf "%s\\n" "$*" > "$FIXTURE_DNF_CALL"\nfor argument; do [[ "$argument" != -- ]] || exit 2; done\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 1\nprintf "Installing voco (fixture) ...\\n"\n')
             (root / 'rpm').write_text('#!/bin/bash\nexit 0\n')
             # The VOCO installed before, never the host's own.
-            (root / 'dpkg-query').write_text('#!/bin/bash\n[[ -n "$FIXTURE_INSTALLED" ]] || exit 1\nprintf "%s" "$FIXTURE_INSTALLED"\n')
+            (root / 'dpkg-query').write_text('#!/bin/bash\n[[ -n "$FIXTURE_INSTALLED" ]] || exit 1\n[[ "$*" != *Status* ]] || printf "install ok installed\\t"\nprintf "%s" "$FIXTURE_INSTALLED"\n')
             (root / 'apt-get').write_text('#!/bin/bash\nprintf called > "$FIXTURE_APT_CALL"\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 42\nif [[ "$FIXTURE_INSTALLED" == 2999.* && " $* " != *" --allow-downgrades "* ]]; then echo "E: Packages were downgraded and -y was used without --allow-downgrades." >&2; exit 100; fi\nprintf "pmstatus:voco:80:Setting up\\n" >&3\nprintf "Setting up voco (fixture) ...\\n"\nsleep .15\n')
             if mode == 'password':
-                (root / 'sudo').write_text('#!/bin/bash\nif [[ "$1" == -n && "$2" == -v ]]; then exit 1; fi\nif [[ "$1" == -v ]]; then printf "Fixture password: "; read -r answer; [[ "$answer" == fixture ]]; exit $?; fi\n[[ "$1" == -n ]] && exit 0\nexec "$@"\n')
+                (root / 'sudo').write_text('#!/bin/bash\nif [[ "$1" == -n && ! -e "$0.permitted" ]]; then exit 1; fi\nif [[ "$1" == -v ]]; then printf "Fixture password: "; read -r answer; [[ "$answer" == fixture ]] && : > "$0.permitted"; exit $?; fi\n[[ "$1" == -n ]] && exit 0\nexec "$@"\n')
             if mode == 'prompt':
                 with (root / 'apt-get').open('a') as script:
                     script.write('printf "Fixture choice [y/N]: "\nread -r answer\n[[ "$answer" == yes ]] || exit 55\nprintf "\\nChoice accepted\\n"\n')
@@ -181,9 +190,20 @@ voco_ui_close
                 path.chmod(0o755)
             # VOCO's own settings, or a legacy Voice config it copies at first launch.
             saved = root / 'config' / (settings or 'voco') / 'config.json'
+            saved_text = '{"hotkey":"Super+F12"}\n'
+            if set_up := settings == 'set-up':
+                # VOCO's own form, from someone who has been through setup.
+                saved = root / 'config/voco/config.json'
+                saved_text = '{\n  "hotkey": "Super+F12",\n  "onboardingCompleted": true\n}\n'
             if settings:
                 saved.parent.mkdir(parents=True)
-                saved.write_text('{"hotkey":"Super+F12"}\n')
+                saved.write_text(saved_text)
+            # Another process, and VOCO as it stays open while its program is replaced.
+            for process, name, program in ((41, 'bash', '/usr/bin/bash'),
+                                           (42, 'voco', '/usr/bin/voco' + (' (deleted)' if earlier else ''))):
+                (root / f'proc/{process}').mkdir(parents=True)
+                (root / f'proc/{process}/comm').write_text(name + '\n')
+                (root / f'proc/{process}/exe').symlink_to(program)
             stubs = r'''
             if [[ "$FIXTURE_SIGNATURE_CASE" == wrong-fingerprint ]]; then
               VOCO_RELEASE_KEY_FINGERPRINT=0000000000000000000000000000000000000000
@@ -221,11 +241,12 @@ voco_ui_close
             }
             voco_detect_package_manager() { VOCO_PACKAGE_MANAGER="$FIXTURE_MANAGER"; }
             voco_verify_installed_package() { return 0; }
-            voco_verify_installed_rpm() { return 0; }
+            voco_verify_installed_rpm() { [[ -e "$FIXTURE_DNF_CALL" ]]; }
+            voco_in_desktop_session() { [[ "$FIXTURE_INSTALL_CASE" != no-desktop ]]; }
             # Like the real check, always set the error the installer prints.
             voco_verify_desktop_input() {
               VOCO_INPUT_ERROR="VOCO can't open /dev/uinput, so it can't send the paste keys."
-              [[ "$FIXTURE_INSTALL_CASE" != readiness-failure ]]
+              [[ "$FIXTURE_INSTALL_CASE" == ready || "$FIXTURE_INSTALL_CASE" == package-failure ]]
             }
             fixture_panel() { printf '%s\n' "$FIXTURE_PANEL_DETAIL"; return 1; }
             voco_launch_installed_app() {
@@ -238,6 +259,7 @@ voco_ui_close
             '''
             # Package, input, panel and app activation terminate at synthetic seams.
             body = body.replace('/usr/bin/voco --setup-panel', 'fixture_panel')
+            body = body.replace('voco_earlier_still_runs;', 'voco_earlier_still_runs "$FIXTURE_PROC";')
             # Nothing tells the installer which terminal this is, unless the mode does.
             env = {key: value for key, value in os.environ.items() if key not in fixture.TERMINAL_HINTS}
             env.update({'TERM': 'xterm-256color', 'PATH': folder + ':' + os.environ['PATH'],
@@ -250,9 +272,11 @@ voco_ui_close
                    'FIXTURE_APT_CALL': str(root / 'apt-called'), 'FIXTURE_LAUNCH_CALL': str(root / 'launch-called'),
                    'FIXTURE_MANAGER': manager, 'FIXTURE_DNF_CALL': str(root / 'dnf-called'),
                    'FIXTURE_PACKAGE_URL': str(root / 'package-url'), 'FIXTURE_CPUINFO': str(root / 'cpuinfo'),
+                   'FIXTURE_ROOT': str(root),
                    'FIXTURE_GLIBC': '2.36' if platform_case == 'old-glibc' else '2.39',
                    'FIXTURE_DPKG_CALL': str(root / 'dpkg-called'), 'FIXTURE_INSTALLED': installed,
-                   'FIXTURE_PANEL_DETAIL': PANEL_RESTARTS[panel_result]['detail'],
+                   'FIXTURE_PROC': str(root / 'proc'),
+                   'FIXTURE_PANEL_DETAIL': PANEL_RESTARTS.get(panel_result, {'detail': 'Panel status is unavailable.'})['detail'],
                    # Without 24-bit colour the compact canvas stands in for the card.
                    'COLORTERM': '' if mode == 'compact' else 'truecolor'})
             # Only the journey's own compositor counts, never the one these tests run in.
@@ -279,14 +303,15 @@ voco_ui_close
                 self.assertNotIn('Bringing VOCO to your desktop.', said)
             # VOCO writes its settings at first launch; the installer never does.
             if settings:
-                self.assertEqual(saved.read_text(), '{"hotkey":"Super+F12"}\n')
+                self.assertEqual(saved.read_text(), saved_text)
             else:
                 self.assertFalse(saved.parent.exists())
             self.assertFalse((root / 'dpkg-called').exists())
             if platform_case != 'supported':
                 # An unsupported system stops before any download.
-                self.assertIn('glibc 2.39 or later' if platform_case == 'old-glibc' else 'lacks AVX2',
-                              raw.decode(errors='replace'))
+                self.assertIn({'old-glibc': 'glibc 2.39 or later', 'no-avx2': 'lacks AVX2',
+                               'no-sudo-rights': 'usermod -aG',
+                               'snap': 'sudo snap remove voco'}[platform_case], raw.decode(errors='replace'))
                 for call in ('package-url', 'apt-called', 'dnf-called', 'launch-called'):
                     self.assertFalse((root / call).exists(), call)
                 return
@@ -303,12 +328,26 @@ voco_ui_close
                 call = (root / 'dnf-called').read_text().strip()
                 self.assertTrue(call.startswith('install -y /') and call.endswith('/KEYS'), call)
             launched = root / 'launch-called'
-            self.assertEqual(launched.read_text() if launched.exists() else '', 'launch\n' if expected_code == 0 else '')
+            self.assertEqual(launched.read_text() if launched.exists() else '',
+                             'launch\n' if expected_code == 0 and install_case != 'no-desktop' and not earlier else '')
             if signature_case != 'valid':
                 self.assertIn('nothing was installed', raw.decode(errors='replace').lower())
                 return
             if install_case != 'ready':
                 self.assertNotIn('Opening VOCO', raw.decode(errors='replace'))
+                if install_case != 'package-failure':
+                    # A terminal cuts a long line anywhere, so compare without its spaces.
+                    said = ''.join(visible_terminal(raw).split())
+                    quit_first = {'no-desktop': 'At your desktop, choose Quit VOCO, run voco --setup-panel, then open VOCO again.',
+                                  'readiness-failure': 'Quit it in its menu or with pkill -x voco, then open VOCO again.'}[install_case]
+                    self.assertEqual('ThepreviousVOCOstillruns' in said, earlier, said)
+                    self.assertEqual(quit_first.replace(' ', '') in said, earlier, said)
+                if install_case == 'no-desktop':
+                    screen = visible_terminal(raw)
+                    self.assertIn('VOCO is installed.', screen)
+                    self.assertIn('voco--setup-panel', said)
+                    self.assertNotIn('one more step', screen)
+                    self.assertNotIn('Panel: sign out', screen)
                 if install_case == 'readiness-failure':
                     self.assertIn("can't open /dev/uinput", raw.decode(errors='replace'))
                 if install_case == 'package-failure':
@@ -360,11 +399,17 @@ voco_ui_close
             self.assertNotIn('Created symlink', screen)
             self.assertNotIn('80%', screen)
             self.assertNotIn('[1/3]', screen)
-            self.assertIn("Installed. Let's try your voice.", screen)
-            self.assertIn('sign out', screen.lower())
-            # The installer's own note, not the generic warning for other setup results.
-            self.assertIn('Panel: sign out', screen)
-            self.assertNotIn('check again', screen)
+            self.assertIn(f'VOCO {version} is installed.' if set_up else "Installed. Let's try your voice.", screen)
+            self.assertEqual('Starttest' in ''.join(screen.split()), not set_up and not earlier)
+            if panel_result in PANEL_RESTARTS:
+                self.assertIn('sign out', screen.lower())
+                # The installer's own note, not the generic warning for other setup results.
+                self.assertIn('Panel: sign out', screen)
+                self.assertNotIn('check again', screen)
+            else:
+                # GNOME on Debian 13 and Fedora 44 shows no tray icons.
+                self.assertIn("You can check again in VOCO's setup or Help", screen)
+                self.assertNotIn('tray', screen)
             if compositor and not settings:
                 # No shortcut of VOCO's exists there: a key is a line of configuration.
                 name, files = {'sway': ('Sway', "Sway's configuration"),
@@ -381,7 +426,11 @@ voco_ui_close
                 self.assertNotIn('Super+X', screen)
             else:
                 self.assertIn('Super+X', screen)
-            if launch_case == 'started':
+            if earlier:
+                self.assertNotIn('Opening VOCO', screen)
+                self.assertIn('The previous VOCO still runs. Quit it in its menu or with pkill -x voco, then open VOCO again.',
+                              ' '.join(screen.split()))
+            elif launch_case == 'started':
                 self.assertIn('Opening VOCO', screen)
                 self.assertNotIn('Open VOCO →', screen)
             else:
@@ -393,15 +442,49 @@ voco_ui_close
             with self.subTest(case=case):
                 self.run_journey('plain', install_case=case)
 
+    def test_outside_the_desktop_session_the_installation_is_all_there_is(self):
+        for manager in ('apt', 'dnf'):
+            for mode in ('no-motion', 'plain'):
+                with self.subTest(manager=manager, mode=mode):
+                    self.run_journey(mode, install_case='no-desktop', manager=manager)
+
     def test_skipped_or_failed_launch_keeps_successful_installation(self):
         for mode in ('animated', 'plain'):
             for case in ('skipped', 'failed'):
                 with self.subTest(mode=mode, case=case):
                     self.run_journey(mode, launch_case=case)
 
-    def test_unsupported_glibc_or_processor_stops_before_downloading(self):
+    @unittest.skipUnless(shutil.which('dash'), "needs dash, Debian's and Ubuntu's sh")
+    def test_run_by_sh_it_continues_in_bash_or_says_how(self):
+        with tempfile.TemporaryDirectory(prefix='voco-journey-') as folder:
+            uname = Path(folder) / 'uname'
+            uname.write_text('#!/bin/sh\necho Fixture\n')
+            uname.chmod(0o755)
+            env = {**os.environ, 'PATH': folder + ':' + os.environ['PATH'], 'TERM': 'dumb', 'TMPDIR': folder}
+            env.pop('BASH_VERSION', None)
+            # `sh voco-install`: the installer's own first check stops it, in bash.
+            run = subprocess.run(['dash', str(ROOT / 'install')], env=env, cwd=folder, capture_output=True,
+                                 text=True, timeout=15)
+            self.assertIn('VOCO only supports Linux. Detected: Fixture', run.stdout, run.stderr)
+            self.assertEqual(run.returncode, 1)
+            # `wget -qO- … | sh`: there is no file to hand to bash.
+            run = subprocess.run(['dash'], env=env, cwd=folder, capture_output=True, text=True, timeout=15,
+                                 input=(ROOT / 'install').read_text())
+            self.assertIn('bash voco-install', run.stderr)
+            self.assertEqual(run.returncode, 1)
+
+    def test_the_install_page_explains_every_exit_status(self):
+        # Shell only: the embedded Python ends with sys.exit or SystemExit.
+        ends = set(re.findall(r'(?<![.\w])exit ([1-9]\d*)', (ROOT / 'install').read_text()))
+        self.assertLessEqual({'1', '2', '130', '143'}, ends)
+        page = (ROOT / 'docs/install.md').read_text()
+        table = page.split('| Exit status | Meaning |\n| --- | --- |\n', 1)[1].split('\n\n', 1)[0]
+        explained = {status for row in table.splitlines() for status in re.findall(r'\d+', row.split('|')[1])}
+        self.assertEqual(ends | {'0'}, explained)
+
+    def test_unsupported_system_account_or_snap_stops_before_downloading(self):
         for manager in ('apt', 'dnf'):
-            for platform_case in ('old-glibc', 'no-avx2'):
+            for platform_case in ('old-glibc', 'no-avx2', 'no-sudo-rights', 'snap'):
                 with self.subTest(manager=manager, platform_case=platform_case):
                     self.run_journey('plain', manager=manager, platform_case=platform_case)
 
@@ -410,6 +493,19 @@ voco_ui_close
             for mode in ('animated', 'plain'):
                 with self.subTest(settings=settings, mode=mode):
                     self.run_journey(mode, settings=settings)
+
+    def test_an_upgrade_names_the_voco_that_still_runs_and_skips_setups_words(self):
+        for mode in ('animated', 'plain'):
+            for earlier in (True, False):
+                with self.subTest(mode=mode, earlier=earlier):
+                    self.run_journey(mode, settings='set-up', earlier=earlier)
+        with self.subTest(launch_case='skipped'):
+            self.run_journey('plain', settings='set-up', launch_case='skipped')
+        # Over SSH, as root, or with desktop input not ready, it still runs.
+        for install_case in ('no-desktop', 'readiness-failure'):
+            for mode in ('no-motion', 'plain'):
+                with self.subTest(install_case=install_case, mode=mode):
+                    self.run_journey(mode, install_case=install_case, settings='set-up', earlier=True)
 
     def test_pinned_key_verifies_published_release_manifest(self):
         source = (ROOT / 'install').read_text()
@@ -468,12 +564,19 @@ voco_ui_close
             for installed in (NEWER, '2024.0.1'):
                 with self.subTest(mode=mode, installed=installed):
                     self.run_journey(mode, installed=installed)
+        # The one that stays open is the newer release here.
+        self.run_journey('plain', installed=NEWER, earlier=True)
 
     def test_upgrade_that_needs_a_sign_out_gets_the_same_note(self):
         self.assertEqual({result['status'] for result in PANEL_RESTARTS.values()}, {'restart'})
         for mode in ('animated', 'plain'):
             with self.subTest(mode=mode):
                 self.run_journey(mode, panel_result='updated')
+
+    def test_a_panel_check_that_fails_names_no_tray_menu(self):
+        for mode in ('animated', 'plain'):
+            with self.subTest(mode=mode):
+                self.run_journey(mode, panel_result='failed')
 
 
 if __name__ == '__main__':

@@ -19,6 +19,8 @@ mod desktop_notifications;
 mod desktop_session;
 mod digest_hex;
 #[cfg(target_os = "linux")]
+mod graphics;
+#[cfg(target_os = "linux")]
 mod hotkey_state;
 mod hotkey_trace;
 #[cfg(target_os = "linux")]
@@ -43,6 +45,8 @@ mod problem_report;
 mod process_runner;
 mod processor;
 mod selection_owner;
+#[cfg(target_os = "linux")]
+mod setup_window;
 mod shortcut_arbitration;
 mod shortcut_readiness;
 mod single_instance;
@@ -57,7 +61,10 @@ mod virtual_keyboard;
 #[cfg(target_os = "linux")]
 mod wayland_keyboard;
 #[cfg(target_os = "linux")]
+mod wayland_selection;
+#[cfg(target_os = "linux")]
 mod wayland_wire;
+mod window_data;
 #[cfg(target_os = "linux")]
 mod window_focus;
 #[cfg(target_os = "linux")]
@@ -132,6 +139,11 @@ static SHORTCUT_OBSERVATIONS: LazyLock<shortcut_readiness::Observations> =
 static IBUS_SHORTCUT_LEASE: shortcut_arbitration::ConsumingLease =
     shortcut_arbitration::ConsumingLease::new();
 static SHORTCUT_RENDERER_HEARTBEAT_MS: AtomicI64 = AtomicI64::new(-1);
+/// When the page's next heartbeat is overdue.
+static SHORTCUT_HEARTBEAT_DUE_MS: AtomicI64 = AtomicI64::new(-1);
+/// Whether something acts on the page's heartbeat. Only the IBus listener raises
+/// it: the snap runs none, and ships neither the engine nor the Chromium host.
+static SHORTCUT_HEARTBEAT_NEEDED: AtomicBool = AtomicBool::new(false);
 static HOTKEY_BINDING_VERSION: AtomicU64 = AtomicU64::new(0);
 static FRONTEND_HOTKEY_HANDLER_READY: AtomicBool = AtomicBool::new(false);
 static BROWSER_EVENT_DELIVERY: LazyLock<browser_event_delivery::BrowserEventDelivery> =
@@ -158,6 +170,15 @@ static EVDEV_WATCHED_PATHS: LazyLock<Mutex<std::collections::HashSet<std::path::
 
 const TOGGLE_DICTATION_EVENT: &str = "voco:toggle-dictation";
 const CONFIG_CHANGED_EVENT: &str = "voco:config-changed";
+const SHORTCUT_HEARTBEAT_EVENT: &str = "voco:shortcut-heartbeat";
+/// How soon the page says again that it handles the shortcut, while something
+/// acts on its word: the IBus engine is armed, and a Chromium start admitted,
+/// only within 3 s of it.
+const HEARTBEAT_MS: i64 = 1_000;
+/// And while nothing does. Each heartbeat is a round trip through the page, its
+/// processes and the main thread, some 30 wake-ups: one a second was most of
+/// what VOCO woke the processor for at rest.
+const HEARTBEAT_AT_REST_MS: i64 = 30_000;
 const TOGGLE_DEBOUNCE_MS: i64 = 120;
 const HIDDEN_WINDOW_POS_X: i32 = -100;
 const HIDDEN_WINDOW_POS_Y: i32 = -100;
@@ -615,12 +636,21 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
-    // The parser reads a key by its capital, and that of ı names the i key.
-    if hotkey.contains('ı') {
-        return Err(
-            "VOCO can't use the ı key in a shortcut, because its capital, I, names the i key. Choose another key."
-                .to_string(),
-        );
+    // The Turkish letters: the parser would take ı, whose capital is I, for
+    // the i key, and refuse İ without a reason.
+    let key = hotkey.rsplit('+').next().unwrap_or_default().trim();
+    if matches!(key, "ı" | "İ") {
+        return Err(format!(
+            "VOCO can't tell {key} from I in a shortcut. Choose another key."
+        ));
+    }
+    // Nor can any other character no US keyboard types be a key, nor the second
+    // decimal key of a Brazilian number pad. The parser's own message sends the
+    // person to its developers.
+    if key.chars().count() == 1 && !key.is_ascii() || key == "NumpadComma" {
+        return Err(format!(
+            "VOCO can't use {key} in a shortcut. Choose another key."
+        ));
     }
     // The parser's own errors ask people to report the key to its project.
     let shortcut = hotkey
@@ -660,6 +690,8 @@ fn config_writer() -> Result<std::sync::MutexGuard<'static, ()>, String> {
 /// login start entry in step with that config.
 fn publish_config(app: &tauri::AppHandle, config: AppConfig, kind: &str) -> ConfigSnapshot {
     keep_login_start_in_step(&config);
+    #[cfg(target_os = "linux")]
+    setup_window::settings(config.onboarding_completed);
     let snapshot = ConfigSnapshot {
         revision: CONFIG_REVISION.fetch_add(1, Ordering::SeqCst) + 1,
         config,
@@ -712,11 +744,15 @@ fn restore_hotkey(
     }
 }
 
+/// The settings in the file. A shortcut VOCO can't use there is an error, but not
+/// for a window that reads them `to_change` another one, as a save doesn't mind it.
 #[tauri::command]
-fn get_config() -> Result<ConfigSnapshot, String> {
+fn get_config(to_change: bool) -> Result<ConfigSnapshot, String> {
     let _guard = config_writer()?;
     let config = AppConfig::load().map_err(|error| error.to_string())?;
-    validate_loaded_config(&config)?;
+    if !to_change {
+        validate_loaded_config(&config)?;
+    }
     Ok(ConfigSnapshot {
         revision: CONFIG_REVISION.load(Ordering::SeqCst),
         config,
@@ -724,9 +760,9 @@ fn get_config() -> Result<ConfigSnapshot, String> {
 }
 
 /// The settings that Retry read or Reset wrote, with their shortcut bound. As at
-/// a start, a shortcut that something else holds stops neither: except in the
-/// snap VOCO tries it again every second, and Settings can change it, which the
-/// recovery panel can't.
+/// a start, a shortcut that something else holds stops neither: VOCO tries it
+/// again every second, and Settings can change it, which the recovery panel
+/// can't.
 fn adopt_config(
     config: Result<AppConfig, Box<dyn std::error::Error>>,
     bind: impl FnOnce(&str) -> Result<(), String>,
@@ -919,7 +955,7 @@ fn save_cached_update_state(cache: CachedUpdateCheck) -> Result<(), String> {
 #[tauri::command]
 fn sync_panel_level(app: tauri::AppHandle, epoch: u64, level: f64) {
     #[cfg(target_os = "linux")]
-    panel::update_level(&app, epoch, level);
+    panel::update_level(&app, Some(epoch), level);
 }
 
 // --- Text insertion & notifications ---
@@ -963,7 +999,7 @@ fn announce_review() {
     let notify = || {
         send_notification(
             "Dictation saved in Review",
-            "VOCO closed before your last dictation ended. Choose Review in VOCO's menu to copy what it heard.",
+            "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
         );
     };
     #[cfg(target_os = "linux")]
@@ -990,8 +1026,9 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 /// Help's Report a problem: VOCO's bug form in the person's browser, with the
 /// version, the package and the desktop filled in (problem_report.rs). The
-/// address is built here, never taken from the window.
-#[tauri::command]
+/// address is built here, never taken from the window. Off the GTK main thread,
+/// as naming the package can ask two package databases.
+#[tauri::command(async)]
 fn open_problem_report() -> Result<(), String> {
     let url = problem_report::url_for_this_installation(&current_desktop(), trace_session_label());
     process_runner::spawn_desktop_launcher(process_runner::command("xdg-open").arg(&url))
@@ -1233,21 +1270,37 @@ async fn paste_desktop_text(
         outcome: insertion::DeliveryOutcome::Uncertain,
         message: "Input task interrupted; review retained text before retrying.".into(),
         clipboard_changed: true,
-        held_back: false,
+        held_back: None,
     })?
 }
 
 /// Leave undelivered dictation on the clipboard without sending any keys.
+/// `session` is the dictation's, whose last paste goes in front of the text
+/// while no app has read it; returns whether it did.
 #[tauri::command(async)]
-async fn copy_desktop_text(text: String) -> Result<(), insertion::InsertionError> {
-    tauri::async_runtime::spawn_blocking(move || insertion::copy_desktop_text(&text))
+async fn copy_desktop_text(
+    text: String,
+    session: Option<String>,
+) -> Result<bool, insertion::InsertionError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        insertion::copy_desktop_text(&text, session.as_deref())
+    })
+    .await
+    .map_err(|_| insertion::InsertionError {
+        outcome: insertion::DeliveryOutcome::Uncertain,
+        message: "Copy task interrupted; check the clipboard before pasting.".into(),
+        clipboard_changed: true,
+        held_back: None,
+    })?
+}
+
+/// Whether no app has taken the last paste of a dictation, which is then still
+/// on the clipboard. Waits for a busy app first.
+#[tauri::command(async)]
+async fn desktop_paste_unread(session: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || insertion::desktop_paste_unread(&session))
         .await
-        .map_err(|_| insertion::InsertionError {
-            outcome: insertion::DeliveryOutcome::Uncertain,
-            message: "Copy task interrupted; check the clipboard before pasting.".into(),
-            clipboard_changed: true,
-            held_back: false,
-        })?
+        .unwrap_or(false)
 }
 
 #[derive(Debug, Serialize)]
@@ -1310,7 +1363,7 @@ fn shortcut_runtime_status(
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
     // Before the config lock, both: a companion check that isn't cached asks
-    // GNOME, and the tray's host is asked over the session bus.
+    // GNOME, and whether tray icons show is asked over the session bus and in X.
     let desktop_binding = desktop_binding();
     let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
@@ -1342,10 +1395,7 @@ fn shortcut_runtime_status(
         revision: CONFIG_REVISION.load(Ordering::SeqCst),
         now,
         renderer_current: FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst)
-            && shortcut_heartbeat_is_current(
-                SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
-                now,
-            ),
+            && now < SHORTCUT_HEARTBEAT_DUE_MS.load(Ordering::SeqCst),
         consuming_lease: IBUS_SHORTCUT_LEASE.has_authority(now),
         plugin_hotkey: plugin.as_ref().map(|binding| binding.hotkey.as_str()),
         use_evdev: USE_EVDEV_HOTKEY.load(Ordering::SeqCst),
@@ -1463,6 +1513,8 @@ fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), 
 
 #[tauri::command]
 fn hide_status_overlay(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    setup_window::hidden();
     let window = main_window(&app)?;
     hide_overlay_window(&window)
 }
@@ -1472,6 +1524,12 @@ fn hide_status_overlay(app: tauri::AppHandle) -> Result<(), String> {
 /// removes the X11 input shape (`pointer_region.rs`).
 #[tauri::command]
 fn set_window_click_through(app: tauri::AppHandle, click_through: bool) -> Result<(), String> {
+    // The renderer's first step as it shows a surface, before it sizes, places
+    // and presents the window.
+    #[cfg(target_os = "linux")]
+    if !click_through {
+        window_focus::showing();
+    }
     let window = main_window(&app)?;
     set_click_through(&window, click_through)
 }
@@ -1481,6 +1539,8 @@ fn set_window_click_through(app: tauri::AppHandle, click_through: bool) -> Resul
 /// click in VOCO's own window (`window_focus.rs`).
 #[tauri::command]
 fn present_window(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    setup_window::shown();
     let window = main_window(&app)?;
     #[cfg(target_os = "linux")]
     return window_focus::present(&window);
@@ -1600,31 +1660,41 @@ fn web_process_reload_allowed(
 /// given whether that dictation's text is in Review.
 fn window_restarted_notice(heard: bool) -> &'static str {
     if heard {
-        "VOCO's window stopped unexpectedly and has restarted. Choose Review in VOCO's menu to copy what it heard."
+        "VOCO's window stopped unexpectedly and has restarted. Open VOCO and choose Review to copy what it heard."
     } else {
         "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again."
     }
 }
 
-/// The same for a window that stays closed. Only the next VOCO can show Review.
-/// GNOME without the panel or a tray shows no menu to quit it from.
-fn window_closed_notice(heard: bool) -> &'static str {
-    if heard {
-        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again. Choose Review in its menu to copy what it heard."
+/// The same for a window that stays closed. Only the next VOCO can show Review,
+/// and it doesn't announce the words again, so this names it whichever crash
+/// left them there. GNOME without the panel or a tray shows no menu to quit
+/// VOCO from.
+fn window_closed_notice() -> &'static str {
+    if crash_recovery::waiting() {
+        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again and choose Review to copy what it heard."
     } else {
         "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again."
     }
 }
 
-/// Whether the dictation that the closed window ended is in Review. The next
-/// VOCO doesn't say so, since this one did.
-static CLOSED_WINDOW_LEFT_WORDS: AtomicBool = AtomicBool::new(false);
+/// Puts the window away for good: no page is left to hide it. Shown, its last
+/// picture would stay over the person's apps, with buttons that do nothing.
+/// Hidden but mapped, as on X11, it would keep the keyboard it got during a
+/// dictation. Nothing records in it any more, so it needn't stay mapped.
+#[cfg(target_os = "linux")]
+fn put_window_away(app: &tauri::AppHandle) {
+    setup_window::gone();
+    let hidden = main_window(app).and_then(|window| window.hide().map_err(|e| e.to_string()));
+    if let Err(error) = hidden {
+        warn!("Failed to put VOCO's window away: {error}");
+    }
+}
 
 /// Said when VOCO gives up on its window, and again when the person then asks
 /// for something only the window could do, which would otherwise do nothing.
 pub(crate) fn say_window_closed() {
-    let heard = CLOSED_WINDOW_LEFT_WORDS.load(Ordering::SeqCst);
-    send_notification("VOCO stopped working", window_closed_notice(heard));
+    send_notification("VOCO stopped working", window_closed_notice());
 }
 
 #[cfg(target_os = "linux")]
@@ -1648,6 +1718,10 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                     }
                     let interrupted = tray::dictation_active(&handle);
                     let heard = crash_recovery::window_died();
+                    // Only a dictation that listened is one the person may be
+                    // about to stop. While its last words go out the status
+                    // doesn't say who ended it, and mostly they did.
+                    let listened = tray::recording(&handle);
                     renderer_not_ready();
                     // Before the reload, whose page load comes only once a new
                     // web process is up: until then the engine would take a
@@ -1657,6 +1731,11 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         warn!("VOCO's window stopped ({reason:?}), so it loads again");
                         trace_hotkey_event("web_process_reloaded", None);
                         webview.reload();
+                        if listened {
+                            if let Ok(mut lost) = DICTATION_LOST_AT.lock() {
+                                *lost = Some(Instant::now());
+                            }
+                        }
                         // The renderer that would say so is gone.
                         if interrupted || heard {
                             send_notification("Dictation interrupted", window_restarted_notice(heard));
@@ -1667,10 +1746,10 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         );
                         // No page load follows to end what the window held.
                         renderer_replaced(&handle);
-                        CLOSED_WINDOW_LEFT_WORDS.store(heard, Ordering::SeqCst);
                         if let Err(error) = tray::window_closed(&handle) {
                             warn!("{error}");
                         }
+                        put_window_away(&handle);
                         say_window_closed();
                     }
                 });
@@ -1739,6 +1818,77 @@ fn shortcut_heartbeat_is_current(last: i64, now: i64) -> bool {
     last >= 0 && now >= last && now.saturating_sub(last) < 3000
 }
 
+/// The pause until the page's next heartbeat. The first after a load is
+/// followed by another soon, whatever is needed.
+fn heartbeat_pace(first: bool, needed: bool) -> i64 {
+    if first || needed {
+        HEARTBEAT_MS
+    } else {
+        HEARTBEAT_AT_REST_MS
+    }
+}
+
+/// Asks a page that rests for its heartbeat once something acts on it, and
+/// again every half second until it comes. An engine that starts is then armed
+/// as soon as before, and never on an old word.
+#[derive(Default)]
+struct HeartbeatAsks {
+    asked: Option<i64>,
+}
+
+impl HeartbeatAsks {
+    fn due(&mut self, needed: bool, last: i64, now: i64) -> bool {
+        // A heartbeat of the faster pace is never this old.
+        if !needed || last < 0 || now.saturating_sub(last) < HEARTBEAT_MS * 3 / 2 {
+            self.asked = None;
+            return false;
+        }
+        if self
+            .asked
+            .is_some_and(|asked| now.saturating_sub(asked) < HEARTBEAT_MS / 2)
+        {
+            return false;
+        }
+        self.asked = Some(now);
+        true
+    }
+}
+
+/// How long a Chromium start waits for a page that rested. Its field stays open
+/// for 2 s, and the page still has to claim it.
+const START_HEARTBEAT_WAIT_MS: i64 = 1_000;
+
+/// Whether the page is there to take a start from Chromium. The first press can
+/// come right after the tab is turned on, before the listener has seen that tab
+/// and asked a page that rests. So a start asks by itself and waits for the
+/// answer, and still never goes out on an old word. A page that is gone isn't
+/// asked.
+fn page_takes_start(
+    last: impl Fn() -> i64,
+    now: impl Fn() -> i64,
+    ask: impl FnOnce(),
+    wait: impl Fn(),
+) -> bool {
+    let current = || shortcut_heartbeat_is_current(last(), now());
+    if !current() && last() >= 0 {
+        ask();
+        let asked = now();
+        while !current() && last() >= 0 && now() - asked < START_HEARTBEAT_WAIT_MS {
+            wait();
+        }
+    }
+    current()
+}
+
+/// Whether a Chromium tab, or a Stop from one, may need the page's word.
+fn browser_needs_heartbeat(app: &tauri::AppHandle) -> bool {
+    BROWSER_EVENT_DELIVERY.stop_waits()
+        || app
+            .try_state::<BrowserIntegration>()
+            .and_then(|browser| browser.0.as_ref().map(|broker| broker.may_be_connected()))
+            .unwrap_or(false)
+}
+
 /// Until a renderer says its handler is ready, toggles wait for it instead of
 /// reaching a page that is gone or still loading.
 fn renderer_not_ready() {
@@ -1765,15 +1915,20 @@ fn renderer_replaced(app: &tauri::AppHandle) {
     }
 }
 
+/// Returns how many milliseconds the page waits before it says so again.
 #[tauri::command]
-fn refresh_shortcut_heartbeat(app: tauri::AppHandle, ready: bool) {
+fn refresh_shortcut_heartbeat(app: tauri::AppHandle, ready: bool) -> i64 {
     if !ready {
         renderer_not_ready();
-    } else {
-        FRONTEND_HOTKEY_HANDLER_READY.store(true, Ordering::SeqCst);
-        SHORTCUT_RENDERER_HEARTBEAT_MS.store(shortcut_monotonic_ms(), Ordering::SeqCst);
-        replay_pending_browser_stops(&app);
+        return HEARTBEAT_MS;
     }
+    FRONTEND_HOTKEY_HANDLER_READY.store(true, Ordering::SeqCst);
+    let now = shortcut_monotonic_ms();
+    let last = SHORTCUT_RENDERER_HEARTBEAT_MS.swap(now, Ordering::SeqCst);
+    let pace = heartbeat_pace(last < 0, SHORTCUT_HEARTBEAT_NEEDED.load(Ordering::SeqCst));
+    SHORTCUT_HEARTBEAT_DUE_MS.store(now.saturating_add(pace + 2_000), Ordering::SeqCst);
+    replay_pending_browser_stops(&app);
+    pace
 }
 
 #[tauri::command]
@@ -1888,21 +2043,78 @@ fn close_ibus_channel(app: &tauri::AppHandle) {
     }
 }
 
-fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
+/// What makes the passes that bring back a shortcut another program let go of,
+/// or that ran into a concurrent writer. None on Wayland in the snap, where
+/// VOCO grabs nothing and no engine takes the shortcut.
+fn shortcut_passes(snap: bool, wayland: bool) -> Option<fn(tauri::AppHandle)> {
+    match (snap, wayland) {
+        (false, _) => Some(start_ibus_shortcut_listener),
+        // The snap ships no IBus engine.
+        (true, false) => Some(start_shortcut_passes),
+        (true, true) => None,
+    }
+}
+
+fn start_shortcut_passes(app_handle: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut shortcut_config = None;
         let mut arbitration_posts = shortcut_arbitration::ArbitrationPosts::default();
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            // While the settings can't be read, the shortcut last read stays.
+            let _ = refresh_shortcut_config(
+                &mut shortcut_config,
+                CONFIG_REVISION.load(Ordering::SeqCst),
+                || get_config(false),
+            );
+            if let Some(snapshot) = shortcut_config.as_ref() {
+                schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
+            }
+        }
+    });
+}
+
+fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut shortcut_config = None;
+        let mut arbitration_posts = shortcut_arbitration::ArbitrationPosts::default();
+        let mut heartbeat_asks = HeartbeatAsks::default();
+        // An armed engine is asked for its chord 20 times a second. One that
+        // isn't there is looked for twice a second.
+        let armed_pass = std::time::Duration::from_millis(50);
+        let absent_pass = std::time::Duration::from_millis(500);
+        let mut pass = armed_pass;
+        loop {
+            std::thread::sleep(std::mem::replace(&mut pass, armed_pass));
+            let state = app_handle.state::<ibus_shortcut::IbusShortcutService>();
+            let engine = state.may_reach_engine();
+            // Also while there is no page to arm it for, as in a VOCO whose
+            // window closed for good.
+            if !engine {
+                pass = absent_pass;
+            }
+            let needed = engine || browser_needs_heartbeat(&app_handle);
+            SHORTCUT_HEARTBEAT_NEEDED.store(needed, Ordering::SeqCst);
+            if heartbeat_asks.due(
+                needed,
+                SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
+                shortcut_monotonic_ms(),
+            ) {
+                let _ = app_handle.emit_to("main", SHORTCUT_HEARTBEAT_EVENT, ());
+            }
             // Capture the observation epoch before checking renderer readiness,
             // so a reset during this iteration cannot publish an old reply.
             let observation_ticket = SHORTCUT_OBSERVATIONS.ticket();
-            if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst)
-                || !shortcut_heartbeat_is_current(
+            let now = shortcut_monotonic_ms();
+            let page_is_there = if engine {
+                shortcut_heartbeat_is_current(
                     SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
-                    shortcut_monotonic_ms(),
+                    now,
                 )
-            {
+            } else {
+                now < SHORTCUT_HEARTBEAT_DUE_MS.load(Ordering::SeqCst)
+            };
+            if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) || !page_is_there {
                 if let Some(snapshot) = shortcut_config.as_ref() {
                     schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
                 }
@@ -1911,7 +2123,7 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             if refresh_shortcut_config(
                 &mut shortcut_config,
                 CONFIG_REVISION.load(Ordering::SeqCst),
-                get_config,
+                || get_config(false),
             )
             .is_err()
             {
@@ -1923,7 +2135,10 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             let Some(snapshot) = shortcut_config.as_ref() else {
                 continue;
             };
-            let state = app_handle.state::<ibus_shortcut::IbusShortcutService>();
+            if !engine {
+                schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
+                continue;
+            }
             let observation_started = shortcut_monotonic_ms();
             SHORTCUT_OBSERVATIONS.begin_poll(observation_ticket);
             let dictating = tray::dictation_active(&app_handle);
@@ -1941,7 +2156,7 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             IBUS_SHORTCUT_LEASE.finish_poll(shortcut_monotonic_ms(), outcome);
             schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
             let Ok(poll) = result else {
-                std::thread::sleep(std::time::Duration::from_millis(450));
+                pass = absent_pass;
                 continue;
             };
             if CONFIG_REVISION.load(Ordering::SeqCst) != snapshot.revision {
@@ -1969,6 +2184,7 @@ fn ibus_poll_outcome(
 
 // --- Toggle dictation via window event ---
 
+/// Start dictation in the tray's menu.
 pub fn eval_toggle(app_handle: &tauri::AppHandle) {
     eval_toggle_with_backend(app_handle, "internal");
 }
@@ -2017,8 +2233,16 @@ pub(crate) fn follow_gnome_shortcut(app_handle: &tauri::AppHandle, hotkey: Strin
     });
 }
 
+/// What the window hears with a toggle. The tray menu's item says Start
+/// dictation, so unlike a press it is never the Stop of a dictation that VOCO
+/// has just ended by itself.
+fn toggle_payload(backend_used: &str) -> Option<serde_json::Value> {
+    (backend_used == "internal").then(|| serde_json::json!({"triggerId": "tray:start"}))
+}
+
 fn emit_toggle_event(app_handle: &tauri::AppHandle, backend_used: &str) {
-    if let Err(e) = app_handle.emit_to("main", TOGGLE_DICTATION_EVENT, ()) {
+    if let Err(e) = app_handle.emit_to("main", TOGGLE_DICTATION_EVENT, toggle_payload(backend_used))
+    {
         error!("Failed to emit toggle event: {e}");
     } else {
         trace_hotkey_event("toggle_event_emitted", Some(backend_used));
@@ -2133,6 +2357,27 @@ fn admit_press(
     !refused()
 }
 
+/// When VOCO's window stopped while VOCO listened, until a press comes.
+static DICTATION_LOST_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// As LATE_STOP_MS in dictationSession.ts, for every other dictation that VOCO
+/// ends by itself.
+const LATE_STOP: std::time::Duration = std::time::Duration::from_millis(1_500);
+/// ALREADY_STOPPED in dictationTrigger.ts.
+const ALREADY_STOPPED: (&str, &str) = (
+    "Dictation had already stopped",
+    "VOCO took your press as the stop, so it isn't listening. Press the shortcut again to start.",
+);
+
+/// Whether a press is the Stop of the dictation that VOCO's window took with
+/// it. Kept for the window that loads next, it would start one, and open the
+/// microphone the person thinks they closed.
+fn takes_late_stop(lost: &Mutex<Option<Instant>>, pressed: Instant) -> bool {
+    lost.lock()
+        .ok()
+        .and_then(|mut lost| lost.take())
+        .is_some_and(|lost| pressed.saturating_duration_since(lost) < LATE_STOP)
+}
+
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     eval_press_with_backend(app_handle, backend_used, Instant::now());
 }
@@ -2163,14 +2408,22 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
         notify_passive_shortcut_once(app_handle);
     }
 
-    if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) {
-        if tray::window_is_closed(app_handle) {
-            // No renderer follows to take a toggle that waits.
-            say_window_closed();
-        } else {
-            buffer_toggle_until_frontend_ready(backend_used);
-            refuse_pending_toggle_while_paused(app_handle);
-        }
+    let ready = FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst);
+    if !ready && tray::window_is_closed(app_handle) {
+        // No renderer follows to take a toggle that waits, nor a press again.
+        say_window_closed();
+        return;
+    }
+
+    if takes_late_stop(&DICTATION_LOST_AT, pressed) && toggle_payload(backend_used).is_none() {
+        trace_hotkey_event("late_stop_taken", Some(backend_used));
+        send_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
+        return;
+    }
+
+    if !ready {
+        buffer_toggle_until_frontend_ready(backend_used);
+        refuse_pending_toggle_while_paused(app_handle);
         return;
     }
 
@@ -2511,6 +2764,7 @@ fn install_socket_cleanup_signal_handler() {
             x11_keyboard::end();
             native_capture_commands::shutdown();
             cleanup_socket_files();
+            insertion::hand_over_copy();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
             std::process::exit(128 + received_signal);
@@ -2958,10 +3212,13 @@ fn ensure_evdev_hotkey_listener(app_handle: &tauri::AppHandle) {
     spawn_evdev_device_watcher(app_handle.clone());
     // Without a readable keyboard, the panel or IBus, the chord does nothing at
     // all. Give the panel its usual time to attach, then say how to fix it.
+    // Setup's last screen says it too (setup_window.rs).
     let app = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        notify_unreachable_shortcut(&app);
+        if !setup_window::wait() && !tray::window_is_closed(&app) {
+            notify_unreachable_shortcut(&app);
+        }
     });
 }
 
@@ -3036,15 +3293,21 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
-    !panel::is_attached() && status_notifier_host_present() == Some(false)
+    !panel::is_attached() && tray_shown() == Some(false)
 }
 
 #[cfg(target_os = "linux")]
 fn tray_starts_dictation() -> bool {
-    shortcut_readiness::tray_starts(
-        panel::is_attached(),
-        login_start::compositor(),
-        status_notifier_host_present,
+    shortcut_readiness::tray_starts(panel::is_attached(), login_start::compositor(), tray_shown)
+}
+
+/// Whether the desktop shows tray icons; None when unknown.
+#[cfg(target_os = "linux")]
+fn tray_shown() -> Option<bool> {
+    shortcut_readiness::tray_shown(
+        status_notifier_host_present(),
+        is_wayland_session(),
+        x11_keyboard::shows_tray_icons,
     )
 }
 
@@ -3053,25 +3316,37 @@ fn tray_starts_dictation() -> bool {
     true
 }
 
-/// Without the companion or a StatusNotifier host, which stock Debian and
-/// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
-/// usual attach time, say so once and how to add one.
+/// Without the companion or anything that shows tray icons, which stock Debian
+/// and Fedora GNOME both lack, VOCO has nothing in the top bar. After the
+/// panel's usual attach time, say so once and how to add one, unless setup's
+/// last screen has just said it. With a companion, say that its update waits.
 #[cfg(target_os = "linux")]
-fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
+fn notify_top_bar_needs(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
+        let seen_last_screen = setup_window::wait();
+        // "VOCO stopped working" has said all that helps: this names what to do
+        // in a window that no longer opens, and comes with the next start. So
+        // does the panel's update, which isn't noted as said yet.
+        if tray::window_is_closed(&app) {
+            return;
+        }
+        if panel::is_attached() {
+            if panel_setup::panel_update_is_news(&panel_setup::cached_check()) && !seen_last_screen
+            {
+                let (summary, body) = panel_setup::PANEL_UPDATE_WAITS;
+                send_notification(summary, body);
+            }
+            return;
+        }
         if !top_bar_is_empty() {
             return;
         }
         let status = panel_setup::cached_check();
-        // The shortcut's notice, due at the same moment, says this too where
-        // both wait for the same panel: two notices asked for one sign-in.
-        let said_with_the_shortcut = evdev_preset().is_some_and(|preset| {
-            shortcut_unreachable(&app, preset)
-                && panel_setup::unreachable_shortcut_and_top_bar_detail(preset.label(), &status)
-                    .is_some()
-        });
-        if said_with_the_shortcut {
+        let unreachable = evdev_preset()
+            .filter(|preset| shortcut_unreachable(&app, *preset))
+            .map(Preset::label);
+        if panel_setup::top_bar_said(seen_last_screen, unreachable, &status) {
             return;
         }
         let detail = panel_setup::missing_top_bar_detail(status);
@@ -3080,8 +3355,17 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
 }
 
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
+/// A watcher can own it while nothing draws its icons, and its property
+/// `IsStatusNotifierHostRegistered` doesn't tell: KDE's watcher and Ubuntu's
+/// AppIndicator extension always answer yes.
 #[cfg(target_os = "linux")]
 fn status_notifier_host_present() -> Option<bool> {
+    session_bus_name_owned("org.kde.StatusNotifierWatcher")
+}
+
+/// Whether a program has `name` on the session bus; None when unknown.
+#[cfg(target_os = "linux")]
+pub(crate) fn session_bus_name_owned(name: &str) -> Option<bool> {
     use glib::variant::ToVariant;
     use webkit2gtk::gio;
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok()?;
@@ -3090,7 +3374,7 @@ fn status_notifier_host_present() -> Option<bool> {
         "/org/freedesktop/DBus",
         "org.freedesktop.DBus",
         "NameHasOwner",
-        Some(&("org.kde.StatusNotifierWatcher",).to_variant()),
+        Some(&(name,).to_variant()),
         None,
         gio::DBusCallFlags::NONE,
         500,
@@ -3163,6 +3447,9 @@ pub fn run() -> Result<(), String> {
     }
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
+    // Before GTK too, and before any thread that could read the environment.
+    #[cfg(target_os = "linux")]
+    graphics::draw_without_opengl_where_no_card_helps();
     // Before GTK, whose modules can start threads, and before the first call to
     // a bus: a thread started earlier takes SIGTERM itself and VOCO just dies.
     #[cfg(target_os = "linux")]
@@ -3207,10 +3494,6 @@ pub fn run() -> Result<(), String> {
         x11_keyboard::release_left_keys();
     }
     performance::initialize();
-    // Recovery is optional: an unusable journal must not block dictation.
-    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
-        warn!("Crash recovery is unavailable: {error}");
-    }
     update_install::clear_interrupted_install();
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
@@ -3221,6 +3504,20 @@ pub fn run() -> Result<(), String> {
     // a full or unwritable one takes the ordinary startup-failure path.
     let tray_icons = tray_icons::TrayIcons::new(single_instance_guard.directory())
         .map_err(|error| format!("could not write the tray icons: {error}"))?;
+    let context = tauri::generate_context!();
+    // Before Tauri starts, for the same reason.
+    let window_data = window_data::directory(
+        dirs::data_local_dir(),
+        &context.config().identifier,
+        single_instance_guard.directory(),
+    )
+    .map_err(|error| format!("could not make a folder for its window: {error}"))?;
+    // After all that can end the start: what it moves to Review, only a start
+    // that goes on can say. Recovery is optional: an unusable journal must not
+    // block dictation.
+    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
+        warn!("Crash recovery is unavailable: {error}");
+    }
 
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -3247,7 +3544,9 @@ pub fn run() -> Result<(), String> {
             update_install::update_install_status,
             update_install::dismiss_update_install,
             confinement::microphone_access,
+            confinement::recording_access,
             processor::speech_processor_problem,
+            crash_recovery::has_crash_recovery,
             crash_recovery::list_crash_recovery,
             crash_recovery::get_crash_journal_epoch,
             crash_recovery::dismiss_crash_recovery,
@@ -3285,6 +3584,7 @@ pub fn run() -> Result<(), String> {
             activation::take_launcher_activation,
             paste_desktop_text,
             copy_desktop_text,
+            desktop_paste_unread,
             get_runtime_diagnostics,
             start_browser_field,
             refresh_shortcut_heartbeat,
@@ -3309,15 +3609,30 @@ pub fn run() -> Result<(), String> {
             get_account_name,
         ])
         .setup(|app| {
+            // Tauri maps a visible window as it creates it, before it can say
+            // that it asks for no keyboard. Where the hidden window stays
+            // mapped, it is created unmapped and mapped below.
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+                .data_directory(window_data)
+                .visible(hidden_window_unmaps())
+                .build()?;
+
             let browser_app = app.handle().clone();
             let browser = browser_broker::BrowserBroker::bind(move |trigger| {
+                // A Stop never waits for the page.
+                let page_current = trigger.action == "start"
+                    && page_takes_start(
+                        || SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
+                        shortcut_monotonic_ms,
+                        || {
+                            let _ = browser_app.emit_to("main", SHORTCUT_HEARTBEAT_EVENT, ());
+                        },
+                        || std::thread::sleep(std::time::Duration::from_millis(5)),
+                    );
                 BROWSER_EVENT_DELIVERY.dispatch(
                     trigger,
                     FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst),
-                    shortcut_heartbeat_is_current(
-                        SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
-                        shortcut_monotonic_ms(),
-                    ),
+                    page_current,
                     || {
                         #[cfg(target_os = "linux")]
                         {
@@ -3352,7 +3667,7 @@ pub fn run() -> Result<(), String> {
                 // dictation and ignores it otherwise, so a lock never starts one.
                 desktop_session::watch_lock(move |said| {
                     trace_hotkey_event("session_locked_stop", Some(said));
-                    // GNOME doesn't end a remote desktop session at the lock.
+                    // GNOME closed it at its own lock, but not for the rest.
                     portal_keys::end();
                     // A toggle still waiting for the renderer came before the lock.
                     if let Ok(mut pending_backend) = PENDING_TOGGLE_BACKEND.lock() {
@@ -3368,14 +3683,18 @@ pub fn run() -> Result<(), String> {
                     }
                 });
             }
-            // The snap ships no IBus engine.
-            if !confinement::is_snap() {
-                start_ibus_shortcut_listener(app.handle().clone());
+            if let Some(start) = shortcut_passes(confinement::is_snap(), is_wayland_session()) {
+                start(app.handle().clone());
             }
             let configured_hotkey = configured_hotkey();
             keep_login_start_in_step_at_startup();
             let hotkey = configured_hotkey.hotkey;
             let app_handle = app.handle().clone();
+            // Settings VOCO can't read open their own repair, not setup.
+            #[cfg(target_os = "linux")]
+            setup_window::settings(
+                AppConfig::load().map_or(true, |config| config.onboarding_completed),
+            );
             #[cfg(target_os = "linux")]
             portal_keys::setup(app.handle());
             EVDEV_PRESET.store(Preset::encode(Preset::of(&hotkey)), Ordering::SeqCst);
@@ -3398,6 +3717,8 @@ pub fn run() -> Result<(), String> {
 
             // Force WebView to load eagerly (required for Wayland)
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "linux")]
+                window_focus::before_first_map(&window);
                 let _ = window.show();
                 let _ = window.set_always_on_top(true);
                 let _ = set_click_through(&window, true);
@@ -3444,7 +3765,7 @@ pub fn run() -> Result<(), String> {
                 ensure_evdev_hotkey_listener(&app_handle);
             }
             #[cfg(target_os = "linux")]
-            notify_missing_top_bar_presence(app_handle.clone());
+            notify_top_bar_needs(app_handle.clone());
 
             // The renderer, the model thread and the companion all assume the
             // tray state exists, so a VOCO without it stops here.
@@ -3471,7 +3792,7 @@ pub fn run() -> Result<(), String> {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .map_err(|error| error.to_string())?
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
@@ -3489,7 +3810,10 @@ pub fn run() -> Result<(), String> {
                     });
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
-                confinement::end_clipboard_helpers();
+                {
+                    insertion::hand_over_copy();
+                    confinement::end_clipboard_helpers();
+                }
             }
         });
 
@@ -3565,14 +3889,75 @@ mod tests {
         );
     }
 
+    /// The tray of a bar that shows X11 icons only, such as i3's: it owns the
+    /// screen's tray selection as long as this connection lasts.
+    #[cfg(target_os = "linux")]
+    fn x11_tray() -> x11rb::rust_connection::RustConnection {
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        let (bar, screen) = x11rb::connect(None).expect("the private X server");
+        let window = bar.setup().roots[screen].root;
+        let name = bar.intern_atom(false, b"_NET_SYSTEM_TRAY_S0").unwrap();
+        let selection = name.reply().unwrap().atom;
+        bar.set_selection_owner(window, selection, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        bar
+    }
+
+    /// The real server, and a session bus without a StatusNotifier host. Run
+    /// by the X11 application delivery suite.
+    #[cfg(target_os = "linux")]
     #[test]
-    fn a_crashed_window_names_review_when_the_dictation_is_there() {
-        for notice in [window_restarted_notice, window_closed_notice] {
-            assert!(notice(true).contains("Review in"));
-            assert!(!notice(false).contains("Review"));
+    #[ignore = "Needs a private X server and session bus without a tray"]
+    fn on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons() {
+        assert_eq!(status_notifier_host_present(), Some(false));
+        assert!(!tray_starts_dictation(), "no icon has a menu to open");
+        assert!(top_bar_is_empty(), "nothing shows VOCO's icon");
+        let _bar = x11_tray();
+        assert!(tray_starts_dictation(), "the X11 icon has the menu");
+        assert!(!top_bar_is_empty(), "the X11 icon is there");
+    }
+
+    #[test]
+    fn a_voco_that_must_be_quit_names_a_way_without_a_menu() {
+        // GNOME on Debian 13 and Fedora 44 shows no tray icons.
+        for text in [window_closed_notice(), activation::UNANSWERED] {
+            assert!(
+                text.contains("or sign out and back in, then open it again"),
+                "{text}"
+            );
         }
+    }
+
+    #[test]
+    fn a_reloaded_window_names_review_when_the_dictation_is_there() {
+        assert!(window_restarted_notice(true).contains("Open VOCO and choose Review"));
+        assert!(!window_restarted_notice(false).contains("Review"));
+    }
+
+    #[test]
+    fn a_closed_window_names_review_whichever_crash_left_words_there() {
+        use tauri::async_runtime::block_on;
+        const ID: &str = "11111111-1111-1111-1111-111111111111";
+        let _alone = crash_recovery::JOURNAL_TEST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let root = std::env::temp_dir().join(format!("voco-closed-window-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        crash_recovery::initialize(&root).unwrap();
+        assert!(!window_closed_notice().contains("Review"));
+        block_on(crash_recovery::begin_crash_journal(ID.into(), 0)).unwrap();
+        let heard = crash_recovery::update_crash_journal(ID.into(), 0, 1, "Not typed yet".into());
+        block_on(heard).unwrap();
+        assert!(crash_recovery::window_died());
+        // The crash after which VOCO gives up came at rest.
+        assert!(!crash_recovery::window_died());
         // Review opens only in a VOCO whose window loads.
-        assert!(window_closed_notice(true).contains("open it again. Choose Review in its menu"));
+        assert!(window_closed_notice().contains("open it again and choose Review"));
+        block_on(crash_recovery::dismiss_crash_recovery(ID.into())).unwrap();
+        assert!(!window_closed_notice().contains("Review"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -3593,6 +3978,55 @@ mod tests {
         // Nothing refuses it: one copy goes on.
         let free = |now| admit_press(&last, now, "test", || false, || false);
         assert!(free(5_000) && !free(5_005));
+    }
+
+    #[test]
+    fn a_press_just_after_the_window_took_a_dictation_with_it_is_the_stop_of_it() {
+        let now = Instant::now();
+        let after = |ms| now + std::time::Duration::from_millis(ms);
+        let lost = Mutex::new(None);
+        // No dictation was lost: every press goes on to the window.
+        assert!(!takes_late_stop(&lost, now));
+        *lost.lock().unwrap() = Some(now);
+        assert!(takes_late_stop(&lost, after(1_499)));
+        // The next press starts, however soon it comes.
+        assert!(!takes_late_stop(&lost, after(1_499)));
+        // So does the first one, once the person can have seen it.
+        *lost.lock().unwrap() = Some(now);
+        assert!(!takes_late_stop(&lost, after(1_500)));
+        // A press VOCO took before it saw the window go was that Stop too.
+        *lost.lock().unwrap() = Some(after(20));
+        assert!(takes_late_stop(&lost, now));
+    }
+
+    #[test]
+    fn only_the_tray_menus_start_dictation_says_that_it_is_a_start() {
+        assert_eq!(
+            toggle_payload("internal"),
+            Some(serde_json::json!({"triggerId": "tray:start"}))
+        );
+        for press in [
+            "global_shortcut",
+            "evdev",
+            "ibus",
+            "gnome_panel",
+            "gnome_shortcut",
+            "socket",
+        ] {
+            assert_eq!(toggle_payload(press), None, "{press}");
+        }
+        assert!(include_str!("../../src/App.tsx").contains("triggerId !== \"tray:start\""));
+    }
+
+    #[test]
+    fn the_window_and_voco_say_the_same_to_a_late_stop() {
+        let trigger = include_str!("../../src/lib/dictationTrigger.ts");
+        let session = include_str!("../../src/lib/dictationSession.ts");
+        for text in [ALREADY_STOPPED.0, ALREADY_STOPPED.1] {
+            assert!(trigger.contains(&format!("\"{text}\"")), "{text}");
+        }
+        assert_eq!(LATE_STOP.as_millis(), 1_500);
+        assert!(session.contains("LATE_STOP_MS = 1_500;"));
     }
 
     #[test]
@@ -3762,6 +4196,19 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_another_program_let_go_of_comes_back_wherever_voco_grabs_it() {
+        for (snap, wayland) in [(false, false), (false, true), (true, false), (true, true)] {
+            let passes = shortcut_passes(snap, wayland);
+            // Outside the snap the passes also follow the IBus engine.
+            assert_eq!(
+                passes.is_some(),
+                !snap || should_register_shortcut_fallback(wayland, false),
+                "snap {snap}, Wayland {wayland}"
+            );
+        }
+    }
+
+    #[test]
     fn ibus_poll_failure_is_uncertain_only_when_the_poll_may_have_armed() {
         use shortcut_arbitration::PollOutcome;
         let poll = |armed| -> Result<_, ibus_shortcut::ShortcutPollFailure> {
@@ -3777,6 +4224,62 @@ mod tests {
         assert_eq!(ibus_poll_outcome(&poll(false)), PollOutcome::Disarmed);
         assert_eq!(ibus_poll_outcome(&failure(true)), PollOutcome::Uncertain);
         assert_eq!(ibus_poll_outcome(&failure(false)), PollOutcome::Unavailable);
+    }
+
+    #[test]
+    fn a_page_rests_only_while_nothing_acts_on_its_heartbeat() {
+        assert_eq!(heartbeat_pace(false, false), HEARTBEAT_AT_REST_MS);
+        assert_eq!(heartbeat_pace(false, true), HEARTBEAT_MS);
+        assert_eq!(heartbeat_pace(true, false), HEARTBEAT_MS, "just loaded");
+        // No listener runs here, as in the snap, so nothing has asked for more.
+        assert!(!SHORTCUT_HEARTBEAT_NEEDED.load(Ordering::SeqCst));
+        let mut asks = HeartbeatAsks::default();
+        // A page that rests is left alone, and one that is gone isn't asked.
+        assert!(!asks.due(false, 0, 20_000));
+        assert!(!asks.due(true, -1, 20_000));
+        // An engine started: its page is asked at once, then twice a second.
+        assert!(asks.due(true, 0, 20_050));
+        assert!(!asks.due(true, 0, 20_100));
+        assert!(!asks.due(true, 0, 20_549));
+        assert!(asks.due(true, 0, 20_550));
+        // Its answer is enough for as long as it keeps the faster pace, and the
+        // engine is armed only on such an answer.
+        assert!(!asks.due(true, 20_560, 20_600));
+        assert!(!asks.due(true, 20_560, 20_560 + HEARTBEAT_MS + 100));
+        assert!(asks.due(true, 20_560, 20_560 + HEARTBEAT_MS * 2));
+        assert!(!shortcut_heartbeat_is_current(0, HEARTBEAT_AT_REST_MS / 2));
+    }
+
+    /// The first press in a Chromium tab, `answer` ms after which the page's
+    /// heartbeat comes: whether it starts, how often the page was asked, and
+    /// how long the press waited.
+    fn chromium_start(last: i64, answer: Option<(i64, i64)>) -> (bool, u32, i64) {
+        use std::cell::Cell;
+        let pressed = 20_000;
+        let (now, asks) = (Cell::new(pressed), Cell::new(0));
+        let heartbeat = || match answer {
+            Some((after, at)) if asks.get() > 0 && now.get() >= pressed + after => at,
+            _ => last,
+        };
+        let taken = page_takes_start(
+            heartbeat,
+            || now.get(),
+            || asks.set(asks.get() + 1),
+            || now.set(now.get() + 5),
+        );
+        (taken, asks.get(), now.get() - pressed)
+    }
+
+    #[test]
+    fn a_chromium_start_asks_a_page_that_rests_and_waits_for_it() {
+        let answers = Some((15, 20_015));
+        assert_eq!(chromium_start(19_500, answers), (true, 0, 0), "no rest");
+        assert_eq!(chromium_start(0, answers), (true, 1, 15), "rested");
+        // One that hangs is given up, and nothing starts on its old word.
+        assert_eq!(chromium_start(0, None), (false, 1, START_HEARTBEAT_WAIT_MS));
+        // One that is gone isn't asked, and one that goes isn't waited for.
+        assert_eq!(chromium_start(-1, answers), (false, 0, 0));
+        assert_eq!(chromium_start(0, Some((15, -1))), (false, 1, 15));
     }
 
     #[test]
@@ -3915,6 +4418,28 @@ mod tests {
                 "unsafe hotkey was not rejected: {hotkey}"
             );
         }
+    }
+
+    #[test]
+    fn a_letter_no_us_keyboard_types_is_refused_as_the_key_alone() {
+        for hotkey in ["Ctrl+Alt+ı", "ctrl + alt + ı ", "Ctrl+Shift+İ"] {
+            assert!(
+                validate_dictation_hotkey(hotkey)
+                    .unwrap_err()
+                    .contains("from I in a shortcut"),
+                "{hotkey}"
+            );
+        }
+        for hotkey in ["Ctrl+Alt+é", "Ctrl+Alt+ß", "Ctrl+Alt+Ч", "Ctrl+NumpadComma"] {
+            let key = hotkey.rsplit('+').next().unwrap();
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!("VOCO can't use {key} in a shortcut. Choose another key.")
+            );
+        }
+        // Typed on a Turkish keyboard, a modifier's name may have ı too.
+        assert!(validate_dictation_hotkey("Alt+Shıft+D").is_ok());
+        assert!(validate_dictation_hotkey("Ctrl+Alt+I").is_ok());
     }
 
     #[test]

@@ -1,12 +1,12 @@
 import { CrashJournal, CrashJournalCleanupError } from "@/lib/crashRecovery";
 import {
   collectAudioSamplesRange,
-  holdsOnlySilence,
+  heldOnlySilence,
   type AudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
 import { stopMicrophoneStream } from "@/lib/audioInput";
-import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
+import { visualAudioLevels } from "@/lib/audioLevel";
 import { DictationStream, RecognitionFailure, endsSentence } from "@/lib/dictationStream";
 import {
   createCaptureDescriptor,
@@ -36,6 +36,14 @@ import type { Ref } from "./desktopCaptureTail";
 
 /** Unverified capture is never typed; Stop explains that with this sentence. */
 const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your audio, so it didn't type this recording. Try again.";
+// A busy app still has the keys to come, so a paste there would type the words
+// twice: only where nothing took the keys does the person paste them.
+const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
+// It doesn't offer to stop: with a menu or dialog open, neither the shortcut nor
+// a click on the panel does.
+const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words.";
+const NO_APP_HAS_KEYBOARD = "Your words wait, because no app has the keyboard. Open an app or click in a text field and VOCO types them, or copies them if you stop.";
+const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
  * than a second as a rule, but about a minute when its speech waited for the
@@ -51,6 +59,9 @@ const BROWSER_FIELD_REFUSED = "VOCO couldn't use the text field in your browser.
 
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
+/** The longest VOCO waits for a disk to delete a finished dictation's checkpoint. */
+const JOURNAL_FINISH_MS = 500;
+
 /**
  * Owns Start, Stop and Cancel, including delivery hand-off and fail-closed
  * recovery. Created once per mount; env is refs plus functions
@@ -63,9 +74,11 @@ export interface DictationRecordingEnv {
   browserDeliveryRef: Ref<BrowserStreamDelivery | null>;
   dictationStreamRef: Ref<{
     cancel(): void;
+    readonly session: string;
     finish(): Promise<{ undelivered: string; uncertain?: boolean; complete?: boolean; text?: string }>;
     pushAudio?(samples: Float32Array, sampleRate: number): void;
     enqueue?(): void;
+    waiting?(): Promise<string>;
   } | null>;
   desktopPasteSessionRef: Ref<boolean>;
   desktopStreamedSampleCountRef: Ref<number>;
@@ -89,7 +102,8 @@ export interface DictationRecordingEnv {
   useStore: Pick<typeof appStore, "getState">;
   getDesktopPasteStatus: () => Promise<DesktopPasteStatus>;
   pasteDesktopText: typeof pasteDesktopText;
-  copyDesktopText: (text: string) => Promise<void>;
+  copyDesktopText: (text: string, session?: string) => Promise<boolean>;
+  desktopPasteUnread: (session: string) => Promise<boolean>;
   /** The snap opens its typing session with GNOME (portal_keys.rs). */
   beginDesktopTyping?: () => Promise<void>;
   traceDictationEvent: (event: string, fields?: HotkeyTraceFields | null) => Promise<void>;
@@ -101,7 +115,7 @@ export interface DictationRecordingEnv {
   setMicrophoneReadyState: (ready: boolean) => void;
   clearTranscript: () => void;
   resetAudioLevel: () => void;
-  updateAudioLevel: (level: number) => void;
+  updateAudioLevel: (...levels: number[]) => void;
   clearCapturedAudio: () => void;
   setCursorDelivery: (state: CursorDeliveryState) => void;
   recordingSampleRate: () => number;
@@ -119,7 +133,7 @@ export interface DictationRecordingEnv {
   debugNativeCaptureEnabled: () => Promise<boolean>;
   beginNativeCapture: typeof beginNativeCapture;
   releaseBrowserRecording: (triggerId: string) => Promise<void>;
-  microphoneAccess: () => Promise<MicrophoneAccess>;
+  recordingAccess: () => Promise<MicrophoneAccess>;
   speechProcessorProblem: () => Promise<string | null>;
 }
 
@@ -152,6 +166,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     getDesktopPasteStatus,
     pasteDesktopText,
     copyDesktopText,
+    desktopPasteUnread,
     beginDesktopTyping,
     traceDictationEvent,
     showNotification,
@@ -179,7 +194,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     debugNativeCaptureEnabled,
     beginNativeCapture,
     releaseBrowserRecording,
-    microphoneAccess,
+    recordingAccess,
     speechProcessorProblem,
   } = env;
 
@@ -190,18 +205,44 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   let processorProblem: string | null | undefined;
   let journal: CrashJournal | null = null;
   let journalCleanup: Promise<void> = Promise.resolve();
+  /** Whether the latest start opened a checkpoint, which replaces the one before. */
+  let journalOpened: Promise<boolean> = Promise.resolve(false);
+  /** The checkpoint whose failed deletion a notification has named. */
+  let journalTold: CrashJournal | null = null;
   // Start, Stop and the stream callbacks share these across recordings.
   let captureGeneration = 0;
   let recordingStartedAtMs: number | null = null;
   let stopRequestedAtMs: number | null = null;
   let initialHotkeyLatencyLogged = false;
-  async function finishJournal() {
+  /** Deletes the checkpoint. VOCO isn't ready for the next dictation until this
+   * returns, so on a slow disk the rest goes on alone and reports for itself. */
+  async function finishJournal(alone = false) {
     const owned = journal;
-    if (owned) journalCleanup = owned.finish().finally(() => {
+    if (!owned) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finished = owned.finish().finally(() => {
+      clearTimeout(timer);
       if (owned.cleanupComplete && journal === owned) journal = null;
-      journalCleanup = Promise.resolve();
+      if (owned.leftByUpdate && journalTold !== owned) {
+        journalTold = owned;
+        void showNotification("VOCO was updated", "Quit VOCO and open it again.").catch(() => {});
+      }
     });
-    await journalCleanup;
+    const cleanup = finished.catch(() => {});
+    journalCleanup = cleanup;
+    void finished.catch(async failure => {
+      if (!(failure instanceof CrashJournalCleanupError)) return;
+      if (alone) {
+        // A later try answers for this one, and the next checkpoint, once it's
+        // open, has replaced the text.
+        if (journalCleanup !== cleanup || journalTold === owned || (journal !== owned && await journalOpened)) return;
+        void showNotification("Dictation interrupted", failure.message).catch(() => {});
+      }
+      journalTold = owned;
+    });
+    await Promise.race([finished, new Promise<void>(resolve => {
+      timer = setTimeout(() => { alone = true; resolve(); }, JOURNAL_FINISH_MS);
+    })]);
   }
   async function keepJournal() {
     const owned = journal;
@@ -216,6 +257,34 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const message = words(error);
     if (message !== own) void logDictationFailure(own).catch(() => {});
     return message;
+  }
+
+  /** Copies the words no app took, for the person to paste. Returns what to tell
+   * them, or null where the copy failed. */
+  async function copyRest(words: string, stream: string, uncertain = false): Promise<string | null> {
+    try {
+      const unread = await copyDesktopText(words, stream);
+      return uncertain
+        ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
+        : unread ? UNREAD_COPY : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.";
+    } catch {
+      return null;
+    }
+  }
+
+  /** A failed microphone ends a dictation without the Stop that VOCO said would
+   * copy the words that wait for an app, so they are copied as it ends. */
+  async function keepWaitingWords(queue: DictationRecordingEnv["dictationStreamRef"]["current"]) {
+    const words = await queue?.waiting?.();
+    if (!queue || !words?.trim()) return;
+    const copiedNotice = await copyRest(words, queue.session);
+    if (copiedNotice) {
+      traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
+      void showNotification("Dictation copied to clipboard", copiedNotice).catch(() => {});
+    } else if (await keepJournal()) {
+      traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
+      void showNotification("Dictation saved in Review", SAVED_IN_REVIEW).catch(() => {});
+    }
   }
 
   function isCurrentSession(sessionId: number): boolean {
@@ -267,7 +336,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const current = useStore.getState();
     if (current.dictationPurpose === "cursor") {
       // A live notification already covered the Stop it asked for. The error
-      // slot keeps the reason.
+      // slot keeps the reason, which every other notice ends with: what to do
+      // next depends on it.
       const alreadyNotified = interruptionNotifiedSession === sessionRef.current.sessionId;
       interruptionNotifiedSession = null;
       // Typed text is part of the transcript: without one nothing is missing.
@@ -275,8 +345,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       const body = reason === new CrashJournalCleanupError().message ? reason
         : alreadyNotified ? null
         : reason === UNVERIFIED_CAPTURE_REASON ? reason
-        : typedNothing ? `Nothing was typed. ${sentence(reason)}`
-        : "Some words may be missing. Check your text field before starting again.";
+        : `${typedNothing ? "Nothing was typed." : "Some words may be missing. Check your text field before starting again."} ${sentence(reason)}`;
       // Asked live to stop and try again, the person did: that start goes on.
       const notStarted = body ? refuseQueuedStart() : "";
       dictationStreamRef.current = null;
@@ -383,9 +452,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     let startFailureTitle = "Dictation could not start";
     try {
       // A previous checkpoint that could not be deleted is retried here but
-      // never blocks a new dictation.
-      await finishJournal().catch(() => { journal = null; });
-      assertOutputAllowed(startingSessionId);
+      // never holds up a new dictation, whose own checkpoint replaces its text.
+      void finishJournal(true).catch(() => {});
+      journal = null;
+      journalOpened = Promise.resolve(false);
       // The speech runtime can't run on such a processor, so nothing records
       // and the reason replaces a recognizer failure. No answer, no refusal.
       if (processorProblem === undefined) processorProblem = await speechProcessorProblem().catch(() => undefined);
@@ -403,7 +473,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           throw new Error("Desktop dictation is unavailable. Complete desktop input setup before recording.");
         }
         if (!paste.available) {
-          startFailureTitle = "Dictation setup incomplete";
+          startFailureTitle = paste.updated ? "Dictation could not start" : "Dictation setup incomplete";
           destinationSetupFailure = true;
           traceDictationEvent("dictation_desktop_paste_unavailable").catch(() => {});
           throw new Error(paste.detail);
@@ -425,9 +495,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       clearTranscript();
       setStatus("starting");
       startFailureTitle = "Microphone could not start";
-      // The snap opens no microphone until its audio-record plug is connected.
-      // Any other answer, or none, leaves the capture to report its own failure.
-      const access = await microphoneAccess().catch(() => null);
+      // The snap opens no microphone until its audio-record plug is connected,
+      // nor while no lock could stop the recording. Any other answer, or none,
+      // leaves the capture to report its own failure.
+      const access = await recordingAccess().catch(() => null);
       assertOutputAllowed(startingSessionId);
       if (access?.allowed === false) throw new Error(access.detail ?? "Microphone access is blocked.");
       const captureSelection = captureSelectionRef.current?.() ?? { backend: "webkit" as const };
@@ -458,16 +529,19 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (!localTest) {
         const owned = new CrashJournal(crypto.randomUUID());
         journal = owned;
-        const opened = await owned.begin().then(() => true, () => false);
-        assertOutputAllowed(startingSessionId);
-        if (!opened) {
+        // The disk can take seconds to open it, and the first words are spoken
+        // by then, so the microphone doesn't wait for it.
+        journalOpened = owned.begin(journalCleanup).then(() => true, () => {
           // Crash protection is optional: dictate without a checkpoint.
-          journal = null;
+          if (journal === owned) journal = null;
+          const { phase } = sessionRef.current;
+          if (!isCurrentSession(startingSessionId) || cancelledRef.current || (phase !== "starting" && phase !== "recording")) return false;
           if (!crashRecoveryUnavailableNotified) {
             crashRecoveryUnavailableNotified = true;
             void showNotification("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.").catch(() => {});
           }
-        }
+          return false;
+        });
       }
       if (captureSelection.backend === "native") {
         nativeAttempt = { generation, selectionToken: captureSelection.selectionToken! };
@@ -478,7 +552,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           onSamples: (samples) => {
             if (!isCurrentSession(startingSessionId) || captureDescriptorRef.current?.generation !== generation) return 0;
             const accepted = appendRecordingSamples(samples);
-            updateAudioLevel(calculateVisualAudioLevelFromSamples(samples));
+            updateAudioLevel(...visualAudioLevels(samples));
             return accepted;
           },
           onInterrupted: (reason) => {
@@ -585,6 +659,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (captureAdmission === "automatic") {
         const rate = recordingSampleRate();
         let firstPhraseDispatched = false;
+        let waitNotified = false;
         dictationStreamRef.current = new DictationStream(async (text, correlation) => {
           assertOutputAllowed(startingSessionId);
           // Setup and Say it exercise recognition without owning or mutating another app.
@@ -598,6 +673,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           traceDictationEvent("dictation_desktop_paste_requested").catch(() => {});
           const result = await pasteDesktopText(text, correlation);
           if (result.outcome !== "dispatched") throw new Error("Desktop phrase paste was not dispatched.");
+          // Words go out again, so another wait is worth saying again.
+          waitNotified = false;
           // The old queue still records its actual native outcome, but a late
           // completion must not update a replacement session's UI or timings.
           if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
@@ -639,8 +716,17 @@ export function createDictationRecording(env: DictationRecordingEnv) {
               : "VOCO keeps what you say and types it once the model has loaded. Stay in your text field.").catch(() => {});
           }
           if (localTest) return;
+          const waits = event === "unread" || event === "shell" || event === "no-app";
+          if (waits && !waitNotified && sessionRef.current.phase === "recording") {
+            // The app is busy, nothing that takes text has the keyboard, or GNOME
+            // itself has it. Stop says itself where the words went.
+            waitNotified = true;
+            void showNotification("VOCO is waiting to type", event === "shell" ? SHELL_HAS_KEYBOARD
+              : event === "no-app" ? NO_APP_HAS_KEYBOARD
+              : `${UNREAD_COPY} VOCO then types the rest, or copies it all if you stop.`).catch(() => {});
+          }
           const name = event === "appended" ? "dictation_desktop_live_prefix_dispatched"
-            : event === "deferred" ? "dictation_desktop_paste_deferred"
+            : event === "deferred" || waits ? "dictation_desktop_paste_deferred"
             : event === "loading" ? "dictation_speech_model_loading"
             : `dictation_desktop_snapshot_${event}`;
           traceDictationEvent(name, durationMs === undefined ? null : { durationMs }).catch(() => {});
@@ -789,29 +875,44 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         if (stopRequestedAtMs !== null) traceDictationEvent("dictation_stop_to_final_transcript", { durationMs: Math.round(performance.now() - stopRequestedAtMs) }).catch(() => {});
       }
       dictationStreamRef.current = null;
+      let lastUnread = false;
+      let copiedNotice: string | null = null;
       if (undelivered.trim() && (desktopPasteSessionRef.current || browser)) {
         // Text the app did not take (or may not have taken) is never replayed;
         // the clipboard lets the user paste it themselves, and Review keeps
         // the dictation when even the copy fails. The copy keeps its joining
         // space, so pasting it after the words that arrived keeps them apart.
-        const copied = await copyDesktopText(undelivered).then(() => true, () => false);
+        copiedNotice = await copyRest(undelivered, queue.session, uncertain);
         assertOutputAllowed(stoppingSessionId);
-        if (!copied) {
+        if (!copiedNotice) {
           if (!(await keepJournal())) throw new Error("VOCO couldn't paste, copy or save this dictation.");
           assertOutputAllowed(stoppingSessionId);
           traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
           useStore.getState().setCaptureNotice(null);
-          void showNotification("Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it." + refuseQueuedStart()).catch(() => {});
+          void showNotification("Dictation saved in Review", SAVED_IN_REVIEW + refuseQueuedStart()).catch(() => {});
           finalizeIdleState();
           return;
         }
+      } else if (desktopPasteSessionRef.current && !browser && await desktopPasteUnread(queue.session).catch(() => false)) {
+        // Every word went out, but nobody took the last ones, which for a short
+        // dictation is all of it. They are still on the clipboard, and the
+        // space below would replace them.
+        assertOutputAllowed(stoppingSessionId);
+        lastUnread = true;
+        copiedNotice = UNREAD_COPY;
+      }
+      if (copiedNotice) {
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
         useStore.getState().setCaptureNotice(null);
         // The next dictation's first paste would replace the copy.
-        const notStarted = refuseQueuedStart(", which would replace these words: paste them, then press the shortcut again.");
-        void showNotification("Dictation copied to clipboard", (uncertain
-          ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
-          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.") + notStarted).catch(() => {});
+        const unread = copiedNotice === UNREAD_COPY;
+        const notStarted = refuseQueuedStart(unread
+          ? ", which would replace these words: press the shortcut again once they are in the app."
+          : ", which would replace these words: paste them, then press the shortcut again.");
+        // One the person starts while they wait does so too, as VOCO can't tell
+        // a busy app from keys that went nowhere.
+        void showNotification("Dictation copied to clipboard",
+          copiedNotice + (notStarted || (unread ? " Until then, a new dictation replaces them." : ""))).catch(() => {});
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.
@@ -823,7 +924,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // after it, pasted on its own as the address bar keeps it, so the next
       // dictation or typing starts apart. Its paste reaches no hypothesis, and
       // a failure loses no words, so it only leaves a trace.
-      if (complete && text && endsSentence(text) && desktopPasteSessionRef.current && !browser && !cancelledRef.current) {
+      if (complete && !lastUnread && text && endsSentence(text) && desktopPasteSessionRef.current && !browser && !cancelledRef.current) {
         const spaced = await pasteDesktopText(" ").then(result => result.outcome === "dispatched", () => false);
         assertOutputAllowed(stoppingSessionId);
         if (spaced) traceDictationEvent("dictation_desktop_stop_space_dispatched").catch(() => {});
@@ -835,21 +936,24 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // Silence is valid audio, so a muted microphone interrupts nothing. After
       // a second or more of it alone, the person would wait for words in vain.
       // Say it has its own answer to a check that heard nothing.
-      const { dictationPurpose, transcript } = useStore.getState();
-      const heardOnlySilence = dictationPurpose !== "words" && !transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && holdsOnlySilence(audioBufferRef.current);
-      const tellsSilence = heardOnlySilence && dictationPurpose === "cursor";
+      const { dictationPurpose } = useStore.getState();
+      const silent = dictationPurpose !== "words" && heardOnlySilence();
+      const tellsSilence = silent && dictationPurpose === "cursor";
       const tookLong = stopRequestedAtMs !== null && performance.now() - stopRequestedAtMs > QUEUED_START_LIMIT_MS;
       const notStarted = tellsSilence || tookLong ? refuseQueuedStart() : "";
       finalizeIdleState();
-      if (heardOnlySilence) setError(HEARD_ONLY_SILENCE);
+      if (silent) setError(HEARD_ONLY_SILENCE);
       // One notice, however many reasons refuse the press.
       if (tellsSilence) void showNotification("VOCO heard nothing", HEARD_ONLY_SILENCE + notStarted).catch(() => {});
       else if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
     } catch (error) {
       if (!isCurrentSession(stoppingSessionId)) return;
-      dictationStreamRef.current?.cancel();
+      const queue = dictationStreamRef.current;
+      queue?.cancel();
       void browserDeliveryRef.current?.cancel();
       resetAudioLevel();
+      await keepWaitingWords(queue);
+      if (!isCurrentSession(stoppingSessionId)) return;
       let cleanupFailure: unknown = null;
       await finishJournal().catch(failure => { cleanupFailure = failure; });
       traceDictationEvent("dictation_desktop_stream_failed").catch(() => {});
@@ -859,10 +963,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     }
   }
 
+  function heardOnlySilence(): boolean {
+    return !useStore.getState().transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && heldOnlySilence(audioBufferRef.current);
+  }
+
   /** A capture at its limit ends the dictation. Nobody pressed Stop, and the
-   * person may still be talking, so VOCO says why. */
+   * person may still be talking, so VOCO says why. Where it heard only silence
+   * the end itself says so, and to start again would only repeat that. */
   async function stopAtLimit() {
-    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor") {
+    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor" && !heardOnlySilence()) {
       void showNotification("Dictation stopped", STOPPED_AT_LIMIT).catch(() => {});
     }
     await endRecording();

@@ -2,9 +2,9 @@
 in the middle of a dictation (then the screen locked as well), and before VOCO starts. VOCO must say which one it needs with the documented words
 (docs/troubleshooting.md, The VOCO snap), type nothing meanwhile, and work again once it is connected: on Wayland
 with no restart."""
-import time
+import re, time
 import vmlib as L
-from scenarios import snap_lib as S
+from scenarios import snap_lib as S, toggle_lib as T
 
 MIC = "snap connect voco:audio-record"
 SESSION = "snap connect voco:login-session-observe"
@@ -39,6 +39,41 @@ def lock_unseen():
         L.note(f"locked while dictating, {how}", f"locked={locked} recording before={live}, 4 s into the lock={behind}, 15 s in={later}, after the unlock={back}; typing sessions={sessions}; typed={typed!r}; notifications={S.notes(t)}")
         L.check(f"locked while dictating, {how}: the microphone closes", live and locked and not behind and not later, f"4 s in: {behind}, 15 s in: {later}")
         L.q.click(640, 420); time.sleep(.5); S.rest(); L.sh("snap connect voco:login-session-observe"); time.sleep(3.5)
+
+
+MICROPHONE = "Built-in Audio Analog Stereo"   # the only microphone of the lab's computers
+
+
+def settings_page(label):
+    """Opens VOCO's Settings from its tray menu, or its launcher where the desktop has no tray, and reads the page."""
+    if not T.tray("Settings", True)[0]: S.click_launcher(); time.sleep(3); L.press("Settings", 12)
+    time.sleep(3); return S.eyes(label)
+
+
+def picked(words):
+    """Settings' own line "Selected: ...": the list's names alone would match without a pick."""
+    return bool(re.search(r"selected\W{0,4}built", words.lower()))
+def settings_leave(): L.q.chord("esc"); time.sleep(1); L.press("Hide to tray", 5); time.sleep(1); L.q.click(640, 420); time.sleep(.6)
+
+
+def choice():
+    """A microphone picked in Settings, its permission away and back: the pick must hold, with nothing to choose again."""
+    settings_page("microphone-list"); L.press("System default", 12); time.sleep(1.5); L.q.shot("microphone-list-open")
+    # The list also names the monitors of the outputs, "Monitor of Built-in Audio Analog Stereo (output monitor)".
+    place = next((f for f in S.find_words(MICROPHONE, ("(", "output")) if not f[2].startswith(("(", "output"))), None)
+    if place: L.q.click(*place[:2]); time.sleep(2)
+    words = S.eyes("microphone-chosen"); settings_leave()
+    if not picked(words): L.note("no microphone could be picked in Settings, so nothing was asked about the pick", words[:700]); return
+    L.sh("snap disconnect voco:audio-record"); time.sleep(3)
+    t = S.clock(); L.toggle(); time.sleep(3.5); live = L.recording()
+    if live: L.toggle()
+    n = S.notes(t); S.rest(); away = settings_page("microphone-chosen-permission-away"); settings_leave()
+    L.note("a microphone picked in Settings, then its permission taken away", f"recording={live} notifications={n} | Settings: {away[:700]}")
+    L.sh("snap connect voco:audio-record"); time.sleep(3.5)
+    back = settings_page("microphone-chosen-permission-back"); settings_leave()
+    L.check("the microphone picked in Settings is still the pick once its permission is back", picked(back) and "list changed" not in (away + back).lower(), back[:700])
+    got, ref, live = L.dictate(L.terminal_text, L.SHORT)
+    L.check("dictation then works without picking the microphone again", live and L.good(ref, got), f"live={live} got={got!r} notifications={S.notes(t)[len(n):]}"); S.rest()
 
 
 def run(P):
@@ -100,6 +135,7 @@ def run(P):
         S.rest(); L.quit_voco(); L.start_voco(); L.ready(90); time.sleep(8)
         got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.check("X11: after that restart dictation works", live and L.good(ref, got), repr(got)); S.rest()
     if P.get("lock", True): lock_unseen()
+    if P.get("choice", False): S.part("a chosen microphone", choice, after=False); L.sh("snap connect voco:audio-record; true")
     L.sh("snap connections voco", quiet=False); L.close_terminal()
     # What follows starts from a VOCO that had both permissions from its start.
     L.quit_voco(); time.sleep(1); L.start_voco(); L.ready(90); time.sleep(6)

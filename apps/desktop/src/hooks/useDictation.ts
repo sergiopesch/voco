@@ -15,6 +15,7 @@ import { isDictationActive } from "@/lib/activityMode";
 import { createDesktopCaptureTail } from "@/lib/desktopCaptureTail";
 import { createDictationRecording } from "@/lib/dictationRecording";
 import {
+  consumeLateStop,
   consumeQueuedStart,
   createDictationSessionState,
   dropQueuedStart,
@@ -27,11 +28,12 @@ import type { HotkeyTraceFields } from "@/lib/tauri";
 import {
   beginDesktopTyping,
   copyDesktopText,
+  desktopPasteUnread,
   debugNativeCaptureEnabled,
   getDesktopPasteStatus,
   getDiagnosticLogging,
   logDictationFailure,
-  microphoneAccess,
+  recordingAccess,
   pasteDesktopText,
   releaseBrowserRecording,
   saveDebugNativeRetainedSource,
@@ -200,16 +202,16 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
   }, [openTracedMicrophoneStream, setMicrophoneReadyState]);
 
   const updateAudioLevel = useCallback(
-    (rawLevel: number) => {
-      const clamped = Math.min(1, Math.max(0, rawLevel));
-      const previous = smoothedAudioLevelRef.current;
-      const blend =
-        clamped >= previous ? AUDIO_LEVEL_ATTACK : AUDIO_LEVEL_RELEASE;
-      const next = previous + (clamped - previous) * blend;
-      const finalLevel = next < AUDIO_LEVEL_FLOOR ? 0 : next;
-
-      smoothedAudioLevelRef.current = finalLevel;
-      setAudioLevel(finalLevel);
+    (...rawLevels: number[]) => {
+      for (const rawLevel of rawLevels) {
+        const clamped = Math.min(1, Math.max(0, rawLevel));
+        const previous = smoothedAudioLevelRef.current;
+        const blend =
+          clamped >= previous ? AUDIO_LEVEL_ATTACK : AUDIO_LEVEL_RELEASE;
+        const next = previous + (clamped - previous) * blend;
+        smoothedAudioLevelRef.current = next < AUDIO_LEVEL_FLOOR ? 0 : next;
+      }
+      setAudioLevel(smoothedAudioLevelRef.current);
     },
     [setAudioLevel],
   );
@@ -249,6 +251,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       captureHealthRef,
       nativeCaptureRef,
       cancelledRef,
+      keepsWholeRecording: () => debugNativeCaptureEnabledRef.current,
       recordingSampleRate,
       stopAtLimit: () => { void recordingRef.current?.stopAtLimit(); },
       persistNativeRetainedSource,
@@ -457,6 +460,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       getDesktopPasteStatus,
       pasteDesktopText,
       copyDesktopText,
+      desktopPasteUnread,
       beginDesktopTyping,
       traceDictationEvent,
       showNotification,
@@ -484,7 +488,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       debugNativeCaptureEnabled,
       beginNativeCapture,
       releaseBrowserRecording,
-      microphoneAccess,
+      recordingAccess,
       speechProcessorProblem,
     });
   }
@@ -515,6 +519,14 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     const queued = consumeQueuedStart(sessionRef.current);
     sessionRef.current = queued.state;
     return queued.shouldStart;
+  }, []);
+
+  /** Whether this press was the Stop of a dictation that VOCO ends, or has just
+   * ended, by itself. The caller then starts nothing, and says so. */
+  const takeLateStop = useCallback(() => {
+    const late = consumeLateStop(sessionRef.current);
+    sessionRef.current = late.state;
+    return late.wasStop;
   }, []);
 
   function discardRecovery() {
@@ -609,6 +621,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     cursorDeliveryState,
     dictationInProgress,
     takeQueuedStart,
+    takeLateStop,
     discardRecovery,
     finishOnboardingTest,
     toggle,

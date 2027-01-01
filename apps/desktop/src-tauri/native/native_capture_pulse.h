@@ -34,6 +34,10 @@ int vc_enumerate(vc_pulse *p, vc_catalog *out);
 int vc_default_name(const char *socket_path, char *out, size_t size);
 int vc_begin(vc_pulse *p, const vc_source *source);
 void vc_tick(vc_pulse *p);
+/* Waits, for the next vc_tick, until the sound server says something, until
+ * wake_fd, an eventfd, is written to, or for limit_ms; a negative limit waits
+ * for either. Pass the same wake_fd every time. 0 unless waiting failed. */
+int vc_wait(vc_pulse *p, int wake_fd, int limit_ms);
 void vc_stop(vc_pulse *p);
 void vc_cancel(vc_pulse *p);
 void vc_get_status(vc_pulse *p, vc_status *out);

@@ -5,6 +5,7 @@
     x11-keyboard-layout.py use INDEX                the layout in use, counted from 0
     x11-keyboard-layout.py press KEYCODE...         the keys by number, down in order and up in reverse
     x11-keyboard-layout.py free KEYCODE MODIFIERS   the children of the root on which no client has that grab
+    x11-keyboard-layout.py hold KEYCODE MODIFIERS   grab that chord, as a desktop's own shortcut does, until stdin ends
 
 The keymap is compiled here and sent whole, as a desktop's settings daemon sends
 it: a private X server can't write the keymap it would compile itself. The keys
@@ -49,7 +50,7 @@ def main(action, *values):
                                    capture_output=True, text=True, check=True).stdout
         subprocess.run(["xkbcomp", "-w", "0", "-", os.environ["DISPLAY"]], input=described, text=True, check=True)
         return
-    if action not in ("use", "press", "free"):
+    if action not in ("use", "press", "free", "hold"):
         raise SystemExit(__doc__)
     x11 = C.CDLL("libX11.so.6")
     x11.XOpenDisplay.argtypes = [C.c_char_p]
@@ -70,6 +71,13 @@ def main(action, *values):
             return
         if action == "free":
             print(*(hex(window) for window in without_grab(x11, display, *map(int, values))))
+            return
+        if action == "hold":
+            x11.XGrabKey.argtypes = [C.c_void_p, C.c_int, C.c_uint, C.c_ulong, C.c_int, C.c_int, C.c_int]
+            x11.XGrabKey(display, int(values[0]), int(values[1]), x11.XDefaultRootWindow(display), False, 1, 1)
+            x11.XSync(display, False)
+            print("held", flush=True)
+            sys.stdin.read()
             return
         xtest = C.CDLL("libXtst.so.6")
         xtest.XTestFakeKeyEvent.argtypes = [C.c_void_p, C.c_uint, C.c_int, C.c_ulong]

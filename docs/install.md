@@ -39,7 +39,8 @@ The installer asks for your password when APT or DNF needs it, and:
 1. Checks that it runs on x86-64 Linux, and picks APT or DNF, whichever the
    system has. On a system with both, it picks the one the system itself was
    installed with. Then it checks for the other tools it needs, for glibc 2.39
-   or later, and that the processor has AVX2, FMA and F16C.
+   or later, that the processor has AVX2, FMA and F16C, that your account can
+   use `sudo`, and that VOCO's [snap](#snap-store) isn't installed.
 2. Downloads the package for that package manager, the Debian package for APT
    or the RPM for DNF, and the release's signed checksum list, trying each
    download up to three times.
@@ -47,12 +48,17 @@ The installer asks for your password when APT or DNF needs it, and:
    then the package's checksum. If a check fails, it installs nothing.
 4. Installs the package with APT or DNF, then checks that exactly this release
    is installed. If another program is installing software, such as an automatic
-   update, APT waits up to two minutes for it.
+   update, it waits for it: for up to two minutes, and in a terminal DNF waits
+   until it has finished. Over the same release it installs the package again,
+   which puts back any file that is missing or damaged.
 5. Runs `voco --check-desktop-input` to check [desktop input](#desktop-input).
 6. Runs `voco --setup-panel`, which on GNOME 46, 48, 50 and 51 turns on the
    [VOCO panel](#gnome-panel) for your account.
-7. Opens VOCO for a short voice test. As root or over SSH it skips this, so
-   open VOCO from your desktop.
+7. Opens VOCO for a short voice test.
+
+The last three steps belong to your desktop session. As root, over SSH or on a
+text console the installer ends after step 4, with status 0. Then sign in to
+your desktop as your own user, run `voco --setup-panel`, and open VOCO.
 
 The installer doesn't touch your settings. VOCO keeps a saved shortcut, and
 uses `Super+X` when it starts without one. Super is the key with the Windows or
@@ -60,9 +66,10 @@ logo symbol.
 
 | Exit status | Meaning |
 | --- | --- |
-| 0 | VOCO is installed and desktop input works. |
+| 0 | VOCO is installed and desktop input works. As root, over SSH or on a text console, desktop input isn't checked. |
 | 1 | The installer stopped. It prints the reason and, when it keeps one, the path of a private log. |
 | 2 | VOCO is installed, but desktop input needs one more step. |
+| 130 or 143 | The installer was stopped: 130 by Ctrl+C, 143 by a termination signal, as `kill` sends. Stopped while APT or DNF works, it says whether VOCO is installed already. Run it again. Where `sudo` lets your account run only APT or DNF, or asks for no password only for them, Ctrl+C may end just that command. |
 
 After status 2, fix the problem the installer names until
 `voco --check-desktop-input` passes. On Wayland it's usually
@@ -85,9 +92,10 @@ bash voco-install
 ```
 
 Each installer installs only its own release and carries the release key's
-fingerprint. On Ubuntu and Debian it also goes back from a newer VOCO, and says
-so before the download. The installers of 2026.0.82 and earlier can't: run
-`sudo apt remove voco` first, which keeps your settings.
+fingerprint. It also goes back from a newer VOCO, and says so before the
+download. The installers of 2026.0.82 and earlier go back without a word on
+Fedora, and can't on Ubuntu and Debian: run `sudo apt remove voco` first, which
+keeps your settings.
 
 ## Snap Store
 
@@ -122,14 +130,24 @@ it.
 - **Other Wayland desktops:** it can't type, and setup says so. Use the Debian
   package or the RPM.
 
+**With a screen reader, install the [Debian package](#guided-install), not the
+snap.** A screen reader finds the snap's window but nothing in it, neither
+setup nor Settings: confinement refuses the part of WebKit that draws the window
+its name on the desktop's accessibility bus, and no permission allows it. The
+Debian package isn't confined, and there a screen reader finds every control.
+
 The snap also leaves out the IBus input source and the Chromium extension. Its
 settings live in `~/snap/voco`, apart from the packages', so moving between the
 snap and a package starts setup again. Install only one of them: both claim the
-same name on the session bus. Remove the snap with `sudo snap remove voco`.
+same name on the session bus. Remove the snap with `sudo snap remove voco`; the
+installer stops before its download while the snap is installed.
 
 The Snap Store updates the snap in the background. While VOCO runs, snapd holds
 an update back and notifies you that it is pending: choose **Quit VOCO** in the
-tray or panel menu so the update can apply, then open VOCO again.
+tray or panel menu, or run `pkill -x voco` where your desktop shows neither, so
+the update can apply. Then open VOCO again. snapd waits 14 days at most. Then
+the update goes in while VOCO runs, and VOCO starts no dictation until you do
+the same: it says **VOCO was updated. Quit VOCO and open it again.**
 
 If you turn off the microphone or session permission, VOCO says which one it
 needs. Turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or run
@@ -250,7 +268,9 @@ only show your words in the VOCO window.
    shows, then choose it again. If the step says `Super+X` doesn't reach VOCO
    yet, or also reaches the app you are dictating into, do what it says before
    you dictate. After a fresh install on GNOME, that's signing out and back in
-   to load the panel: until then the shortcut does nothing.
+   to load the panel: until then the shortcut does nothing. In an X11 session
+   the step can say that your desktop or another program may already use it:
+   choose another one in Settings then.
 
 To dictate, click where you want the text, press `Super+X` and speak. Press
 `Super+X` again to finish. See [Everyday use](everyday-use.md).
@@ -271,7 +291,7 @@ compositor sends the keys for VOCO:
 | Session | Keys | Clipboard | Setup |
 | --- | --- | --- | --- |
 | X11 | VOCO, through the X server's XTEST extension | `xclip` | None; the package depends on `xclip` |
-| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | `wl-copy`, or `xclip` on GNOME and Cinnamon | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
+| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | VOCO and `wl-copy`, or `xclip` on GNOME and Cinnamon | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
 
 To check, run `voco --check-desktop-input`. It doesn't record, copy or type
 anything.
@@ -377,6 +397,13 @@ program that connects the browser to VOCO.
 2. Choose **Load unpacked** and select `/usr/share/voco/chromium`.
 3. Click the extension's toolbar button in each tab where you want it.
 
+After each upgrade of VOCO, choose **Reload** on the extension's card at
+`chrome://extensions`, then click its toolbar button again in your tabs. Until
+then the browser keeps running part of the earlier extension, even after it
+restarts. A page where the extension of VOCO 2026.0.82 or earlier was on must
+be loaded again before that click. Otherwise the button shows **ON**, but
+`Alt+Shift+V` does nothing there.
+
 See [Browser fields](everyday-use.md#browser-fields) and the
 [extension guide](../integrations/chromium/README.md).
 
@@ -398,22 +425,32 @@ choose **Install update**. VOCO downloads the release's package for your
 system, with its signed checksums, from GitHub, and checks the signature with
 its release key and the package's SHA-256. Your system then asks for an
 administrator's password, and APT or DNF installs the package. VOCO restarts on
-the new release once no dictation is running. If anything fails, nothing is
+the new release once no dictation is running. If you quit VOCO after giving the
+password, the installation still finishes. If anything fails, nothing is
 installed and VOCO says why. Install update isn't available in the snap, which
 the [Snap Store](#snap-store) updates, or in a source build.
 
 To upgrade by hand instead:
 
-1. Finish any dictation, and copy anything you need from **Review**.
+1. Finish any dictation, and copy anything you need from
+   [Review](everyday-use.md#review).
 2. Quit VOCO. Choose **Quit VOCO** in the tray or panel menu. If your panel
    has no **Quit VOCO**, or there's no tray icon, run `pkill -x voco`.
 3. Run the installer for the new release, or repeat the manual install.
 
+A VOCO that stays open meanwhile keeps running the release it was opened with.
+The installer then says so instead of opening VOCO: quit it, and open VOCO again.
+
 Your settings are kept. An earlier release that you
 [go back to](#install-a-specific-release) removes the settings it doesn't know,
 such as My words in 2026.0.61, and upgrading again brings them back, unless you
-reset the settings in between. If panel setup asks you to, save your work and
-sign out and back in.
+reset the settings in between. If you use the
+[Chromium extension](#chromium-extension), reload it as described there.
+
+GNOME loads VOCO's panel when you sign in, so after an upgrade that brought a
+new one it keeps the earlier panel until the next time. The installer says so,
+and where it didn't run, VOCO does once, with **VOCO's panel was updated**. Save
+your work, then sign out and back in.
 
 ## Remove
 

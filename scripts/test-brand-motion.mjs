@@ -167,6 +167,20 @@ try {
       assert.equal(await page.getByRole('button',{name:'Done',exact:true}).isEnabled(),true);
       await capture('panel-restart-done-reachable');
       assert.equal(await page.getByRole('button',{name:'Check panel again',exact:true}).count(),1);
+      // The longest things the panel check says: what to do about extensions GNOME turned off, whose command can be
+      // copied, and about another copy of the panel, with the path of its folder.
+      for (const detail of [
+        "The GNOME extensions you added are turned off, VOCO's panel too. GNOME does that by itself when it crashes soon after you sign in. Turn them on in the Extensions app, or with this command in a terminal: gsettings set org.gnome.shell disable-user-extensions false",
+        "Another copy of the VOCO panel, in ~/.local/share/gnome-shell/extensions/voco-panel@sergiopesch.com, takes the place of the one VOCO installed, and it isn't the version this VOCO needs. Remove that folder, then save your work and sign out and back in.",
+      ]) {
+        await page.evaluate(detail=>{window.__panelStatus={status:'blocked',detail,canEnable:false};},detail);
+        await page.getByRole('button',{name:'Check panel again',exact:true}).click();
+        await page.getByText(detail,{exact:true}).waitFor();
+        await capture(detail.startsWith('Another')?'panel-another-copy':'panel-extensions-off');
+        assert.equal(await page.locator('.voco-setup').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true,
+          'The longest panel messages and Done must fit the minimum canvas without scrolling');
+        assert.equal(await page.getByText(detail,{exact:true}).evaluate(el=>getComputedStyle(el).userSelect),'text');
+      }
       results.push({engine:name,check:'explicit panel activation and session restart feedback',passed:true});
       await page.setViewportSize({width:850,height:680});
 
@@ -301,6 +315,33 @@ try {
       await capture('help');
       await page.getByText('My words are not appearing',{exact:true}).click();
       await page.getByText('Keep the app you’re dictating into focused.',{exact:false}).waitFor();
+      // An opened topic's words and buttons stand clear of its card, in line with its title.
+      const topics = await page.locator('.voco-preferences__page > details').evaluateAll(details => details.map(topic => {
+        topic.open = true;
+        const title = topic.querySelector('summary'), card = topic.getBoundingClientRect();
+        const line = title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft);
+        const shown = [...topic.children].filter(child => child !== title).map(child => child.getBoundingClientRect());
+        return { topic: title.textContent, inline: shown.map(box => [Math.round(box.left - line), Math.round(card.right - box.right)]),
+          above: Math.round(shown[0].top - title.getBoundingClientRect().bottom), below: Math.round(card.bottom - shown.at(-1).bottom) };
+      }));
+      assert.ok(topics.length >= 5, JSON.stringify(topics));
+      for (const topic of topics) assert.ok(topic.inline.every(([left, right]) => left === 0 && right >= 12) && topic.above >= 12 && topic.below >= 12,
+        'An opened topic touches its card: ' + JSON.stringify(topic));
+      await capture('help-topics-open');
+      // The way to Review and the setup guide stand side by side, inside the smallest window too.
+      const wordsHelp=page.locator('details').filter({hasText:'My words are not appearing'});
+      for(const viewport of [{width:1040,height:760},{width:760,height:560}]) {
+        await page.setViewportSize(viewport);
+        await wordsHelp.scrollIntoViewIfNeeded();
+        await capture(`help-words-${viewport.width}`);
+        const boxes=await wordsHelp.evaluate(el=>({card:el.getBoundingClientRect().toJSON(),fits:document.querySelector('.voco-preferences__content').scrollWidth<=document.querySelector('.voco-preferences__content').clientWidth,
+          buttons:[...el.querySelectorAll('button')].map(button=>({label:button.textContent,...button.getBoundingClientRect().toJSON()}))}));
+        assert.deepEqual(boxes.buttons.map(button=>button.label),['Open Review','Open setup instructions']);
+        assert.ok(boxes.fits&&boxes.buttons.every(button=>button.left>boxes.card.left&&button.right<boxes.card.right&&button.bottom<boxes.card.bottom),JSON.stringify(boxes));
+        assert.ok(boxes.buttons[0].right<boxes.buttons[1].left&&boxes.buttons[0].top===boxes.buttons[1].top,JSON.stringify(boxes));
+      }
+      await page.getByRole('button',{name:'Open Review',exact:true}).click();
+      assert.equal(await page.locator('html').getAttribute('data-review'),'true');
       await page.getByRole('button',{name:'Updates',exact:true}).click();
       await capture('updates');
       results.push({engine:name,check:'shortcut cancel, focus restoration, capture and apply; Help disclosures and Updates',passed:true});
@@ -308,6 +349,7 @@ try {
       await page.setViewportSize({width:420,height:380});
       await load('surface=popover');
       await capture('popover-ready');
+      assert.equal(await page.getByRole('button', { name: 'Review', exact: true }).count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight),true);
       const picker = page.getByRole('button', { name: /^Microphone:/ });
       const box = await picker.boundingBox();
@@ -318,6 +360,33 @@ try {
       await settings.press('Escape');
       assert.equal(await page.getByRole('tooltip').count(), 0);
       results.push({ engine: name, check: 'compact popover, microphone target, focus tooltip and Escape', passed: true });
+
+      // While words wait in Review, the header offers it beside Settings.
+      await load('surface=popover&review=waiting');
+      const kept = page.getByRole('button', { name: 'Review', exact: true });
+      await kept.waitFor();
+      await capture('popover-review');
+      const actions = () => page.locator('.voco-panel__hero-actions').evaluate(el => ({ fits: el.parentElement.scrollWidth <= el.parentElement.clientWidth,
+        buttons: [...el.querySelectorAll('button')].map(button => { const { left, right, top, bottom } = button.getBoundingClientRect();
+          return { label: button.getAttribute('aria-label') ?? button.textContent, left, right, middle: Math.round((top + bottom) / 2) }; }) }));
+      const sideBySide = ({ fits, buttons: [first, second] }, width) => fits && first.left > 0 && first.right < second.left &&
+        Math.abs(first.middle - second.middle) <= 1 && second.right <= width;
+      const popover = await actions();
+      assert.deepEqual(popover.buttons.map(button => button.label), ['Review', 'Settings']);
+      assert.ok(sideBySide(popover, 420), JSON.stringify(popover));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
+      await kept.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('html').getAttribute('data-review'), 'true');
+      // Until setup is finished it opens instead of the popover, so its header offers Review too.
+      await page.setViewportSize({width:760,height:560});
+      await load('surface=onboarding&review=waiting');
+      await kept.waitFor();
+      await capture('onboarding-review');
+      const header = await actions();
+      assert.deepEqual(header.buttons.map(button => button.label), ['Review', 'Hide to tray']);
+      assert.ok(sideBySide(header, 760), JSON.stringify(header));
+      results.push({ engine: name, check: 'popover and unfinished setup offer Review while it holds something, inside their windows', passed: true });
 
       await page.goto(`${origin}tests/brand-motion.html?surface=review`);
       const recovered = page.getByRole('textbox', {name:'Recovered transcript'});

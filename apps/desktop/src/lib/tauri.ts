@@ -11,8 +11,10 @@ import type {
 import { invoke } from "@tauri-apps/api/core";
 import type { PasteCorrelation } from "./dictationStream";
 
-export async function getConfig(): Promise<ConfigSnapshot> {
-  return invoke<ConfigSnapshot>("get_config");
+/** The settings in the file. A shortcut VOCO can't use there is an error, but
+ * not for a window that reads them `toChange` another one. */
+export async function getConfig(toChange = false): Promise<ConfigSnapshot> {
+  return invoke<ConfigSnapshot>("get_config", { toChange });
 }
 
 export async function reloadConfigFromDisk(): Promise<ConfigSnapshot> {
@@ -54,6 +56,12 @@ export interface MicrophoneAccess {
 /** Refused only in the snap, until its audio-record plug is connected. */
 export async function microphoneAccess(): Promise<MicrophoneAccess> {
   return invoke<MicrophoneAccess>("microphone_access");
+}
+
+/** As `microphoneAccess`, and refused in the snap while it can't see the screen
+ *  lock, which closes every microphone it opens. */
+export async function recordingAccess(): Promise<MicrophoneAccess> {
+  return invoke<MicrophoneAccess>("recording_access");
 }
 
 /** Why the speech runtime can't run on this processor, or null when it can. */
@@ -150,6 +158,10 @@ export interface InsertionError {
   outcome: "no-mutation" | "uncertain" | "rejected";
   message: string;
   clipboardChanged: boolean;
+  /** Why VOCO sent no keys though it could have; "unread" while no app has
+   * read the paste before, "shell" while GNOME Shell has the keyboard, and
+   * "no-app" while no app has it on X11. */
+  heldBack?: "replaced" | "unread" | "shell" | "no-app";
 }
 
 export interface DesktopPasteMetrics {
@@ -177,9 +189,19 @@ export async function pasteDesktopText(text: string, correlation?: PasteCorrelat
   return invoke("paste_desktop_text", { text, correlation });
 }
 
-/** Sets CLIPBOARD and PRIMARY without sending keys; rejects with an InsertionError. */
-export async function copyDesktopText(text: string): Promise<void> {
-  await invoke("copy_desktop_text", { text });
+/** Sets CLIPBOARD and PRIMARY without sending keys; rejects with an
+ * InsertionError. `session` names a dictation's stream: its last paste goes in
+ * front of the text while no app has read it, since a busy one still may.
+ * Resolves with whether it did. */
+export async function copyDesktopText(text: string, session?: string): Promise<boolean> {
+  return invoke<boolean>("copy_desktop_text", { text, session });
+}
+
+/** Whether no app has taken the last paste of a dictation's stream, which is
+ * then still on the clipboard. A busy app gets a few seconds; false where VOCO
+ * can't tell. */
+export async function desktopPasteUnread(session: string): Promise<boolean> {
+  return invoke<boolean>("desktop_paste_unread", { session });
 }
 
 /** The label of the system's default microphone, or null where the sound
@@ -188,8 +210,9 @@ export async function defaultMicrophoneLabel(): Promise<string | null> {
   return invoke<string | null>("default_microphone_label");
 }
 
-export async function refreshShortcutHeartbeat(ready: boolean): Promise<void> {
-  return invoke<void>("refresh_shortcut_heartbeat", { ready });
+/** Answers how many milliseconds to wait before saying so again. */
+export async function refreshShortcutHeartbeat(ready: boolean): Promise<number> {
+  return invoke<number>("refresh_shortcut_heartbeat", { ready });
 }
 
 export async function startBrowserField(sessionId: number, triggerId: string): Promise<BrowserFieldStatus> {

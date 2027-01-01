@@ -104,7 +104,8 @@ from `@fontsource`. Every VOCO window and control has rounded corners:
 
 Surfaces are smoked glass: a translucent tint, a thin silver edge and, where
 WebKitGTK supports it, a backdrop blur of 18 px on the settings sidebar and 14 px
-elsewhere. The blur samples VOCO's own window, not the desktop behind it. Behind
+elsewhere. The blur samples VOCO's own window, not the desktop behind it, and
+isn't drawn on a computer without a graphics card (`graphics.rs`). Behind
 the glass, `apps/desktop/public/textures/settings-studio.webp` (1040 × 760) fills
 Settings and `microphone-mesh.webp` the other windows. Their sources and prompts
 are in `assets/brand-sources/`.
@@ -164,8 +165,16 @@ misheard part highlighted like the spelling sample. Last, "Your voice, ready.",
 the shortcut and Done; while the focused app also gets the shortcut, VOCO's note
 saying so and its fix come before the shortcut. When desktop input needs work,
 "One more step." and Check desktop setup come first, and only verified readiness
-shows Done. Four short marks beside Setup show the step, the current
-one longest. Each later phase moves keyboard focus to its main action.
+shows Done. When a dictation fails before Done, the voice test comes back with
+the reason, Test again and Change microphone. When Done can't save, the reason
+stands above it. Four short marks beside Setup show the step, the current
+one longest. Hide to tray sits at the top right. Each later phase moves keyboard
+focus to its main action.
+
+While text waits in Review, a ghost **Review** button sits at the top right of
+each of these: beside the popover's Settings button, or beside Hide to tray. The
+top stays in view at any text size, when the popover's footer needs scrolling.
+The panel for settings VOCO can't read has it as its last action.
 
 ## Status
 
@@ -255,7 +264,9 @@ Before it draws the card, the installer asks the terminal whether it shows
 images through the kitty graphics protocol, and how big its cells are. It reads
 the answers from `/dev/tty` with echo off and gives the terminal its settings
 back. It stops at the answer to DA1, which terminals send last, or after
-200 ms. It only asks from the foreground, and never over SSH or inside tmux or
+200 ms. Then echo stays off until it has taken a late answer, before APT or DNF
+starts and before the installer ends, so that none of it is typed into a prompt
+or the shell. It only asks from the foreground, and never over SSH or inside tmux or
 screen, which answer for the terminal themselves.
 
 | The terminal | The microphone |

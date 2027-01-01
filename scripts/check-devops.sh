@@ -60,6 +60,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-install-presentation.py
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-install-performance.py
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-install-launch.py
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-install-journey.py
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-install-recovery.py
 
 # Every tracked Node script; node --check reads only its first argument.
 git ls-files -z -- '*.mjs' '*.cjs' | xargs -0 -n1 node --check --

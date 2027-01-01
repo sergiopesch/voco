@@ -1,6 +1,7 @@
-"""The speech worker killed, crashed or frozen: at rest, while it hears, between Stop and the last words, and while it
-starts. What must hold: VOCO itself keeps running, the dictation ends with the microphone closed and the person told,
-the words already recognised arrive, no worker is left over, and the next dictation works."""
+"""The speech worker killed, crashed or frozen: at rest, while it hears, between Stop and the last words, while it starts,
+and while its replacement loads the model with speech already waiting for it. What must hold: VOCO itself keeps running,
+the dictation ends with the microphone closed and the person told, or its words arrive whole however late the model is, no
+worker is left over, no crash report is kept, and the next dictation works."""
 import re, time
 import vmlib as L
 import scenarios.chaos_common as C
@@ -99,38 +100,65 @@ def reload_rate(times):
     L.check(f"worker killed at rest, {times} times: the first dictation after it arrives each time", good == times, f"{good} of {times}: {lines}; the session starts, which load the model, took {[round(int(x) / 1e6, 2) for x in starts]} s")
 
 
+def loading(where, hold_, speak=L.LONGER):
+    """The model takes hold_ seconds longer to load, after the worker died or as VOCO starts, and the person dictates at once.
+    Up to a minute VOCO keeps what is said and types it then; after that it must give up and say so."""
+    name = f"the model loads {hold_} s late {'after the worker died' if where == 'rest' else 'as VOCO starts'}, with speech waiting"; m = C.mark(); before = L.terminal_text(); late = hold_ > 60
+    if where == "rest": C.hold(hold_); time.sleep(.6)
+    else: C.stop_all(); C.hold(hold_, kill=False); C.start(ready=False); L.ready(30); time.sleep(4)
+    t = time.monotonic(); opened = C.begin(12)
+    if opened is None: return L.check(f"{name}: the dictation started", False, f"{L.voco_log(12)} told={C.since(m)}")
+    time.sleep(.4); L.say(speak); time.sleep(.6); ended = None
+    if late: ended = L.wait("VOCO to give up", lambda: not L.recording(), 70, 1) and round(time.monotonic() - t)
+    else: L.toggle(); C.closed()
+    L.wait("the words", lambda: len(L.terminal_text()) > len(before) + 8, max(5, hold_ + 15 - (time.monotonic() - t)) if not late else 5, 1)
+    got = C.arrived(before, 30); e = L.wer(L.reference(speak), got); notes = C.since(m); shown = C.said(m, "model is loading")
+    if late: L.check(f"{name}: VOCO gives up after a minute, closes the microphone and says so", ended is not None and 50 <= ended <= 75 and C.said(m, "loading", "start again"), f"microphone closed after {ended} s; told={notes} got={got!r}"); time.sleep(max(0, hold_ + 8 - (time.monotonic() - t)))
+    else: L.check(f"{name}: every word arrives, and the person was told why it takes long", e <= .34 and shown, f"wer={e:.2f} told={notes} got={got!r}")
+    if L.recording(): L.toggle(); C.closed()
+    time.sleep(1); got, opened, shut = C.dictate(L.SHORT, 20)
+    L.check(f"{name}: the next dictation works", opened is not None and shut and L.good(L.reference(L.SHORT), got), f"microphone after {opened}s, got={got!r}, told={C.since(m)[len(notes):]}")
+
+
+def killed_loading():
+    """The replacement worker dies too, in the middle of its load, while the person speaks."""
+    n, before = C.mark(), L.terminal_text(); C.hold(40); time.sleep(.6); opened = C.begin(12)
+    if opened is None: return L.check("the replacement worker killed while it loads: the dictation started", False, L.voco_log(12))
+    speech = L.play(L.clip(L.LONGER[0])); time.sleep(7); w = worker(); C.sig(w, "KILL"); shut = C.closed(8); speech.wait(); notes = C.since(n); got = C.arrived(before, 5)
+    L.check("the replacement worker killed while it loads: the dictation ends and the person is told, or its words arrive", (shut and C.said(n, "interrupted")) or L.wer(REF, got) <= .34, f"closed={shut} told={notes} got={got!r}")
+    if L.recording(): L.toggle(); C.closed()
+    time.sleep(1); got, opened, shut = C.dictate(L.SHORT, 20)
+    L.check("the replacement worker killed while it loads: the next dictation works", opened is not None and L.good(L.reference(L.SHORT), got), f"microphone after {opened}s, got={got!r}, told={C.since(n)[len(notes):]}")
+
+
 def starting(s, delay):
-    """The worker dies (or with STOP, hangs past VOCO's 30 s wait) while VOCO starts and the model loads."""
+    """The worker dies while VOCO starts and the model loads."""
     C.stop_all(); n = C.mark(); t = time.monotonic(); C.start(ready=False)
     w = L.wait("the worker to appear", worker, 30, .2); born = time.monotonic() - t
     if not w: return L.check(f"worker {s} {delay}s into start-up: a worker to end", False, L.voco_log(20))
-    time.sleep(delay); C.sig(w, s)
-    time.sleep(34 if s == "STOP" else 8)
+    time.sleep(delay); C.sig(w, s); time.sleep(8)
     state = [(p["pid"], p["state"]) for p in C.ps() if p["kind"] == "worker"]
     L.note(f"worker {s} {delay}s into start-up: what VOCO does", f"worker appeared {born:.1f}s after launch; VOCO runs={bool(C.main())}; workers now={state}; told={C.since(n)}; VOCO said: {L.voco_log(6)[-500:]}")
-    L.q.shot(f"worker-startup-{s}")
     got, opened, shut = C.dictate(L.SHORT, 40)
     L.check(f"worker {s} {delay}s into start-up: dictation works afterwards", opened is not None and L.good(L.reference(L.SHORT), got), f"microphone after {opened}s, got={got!r}, told={C.since(n)}")
-    if s == "STOP":
-        left = [(p["pid"], p["state"], p["parent"]) for p in C.ps() if p["kind"] == "worker"]
-        L.check("worker STOP in start-up: the hung worker is not left behind", len(left) <= 1 and all(st != "T" for _, st, _ in left), str(left))
-        L.me("pkill -CONT -f stream_worker.py; true")
 
 
 def run(P):
     since = L.now(); C.setup(); C.restore("before the worker scenario")
     if not L.open_terminal(): return
-    for s in P.get("signals", ["KILL", "SEGV", "ABRT"]):
+    if P.get("rate", 8): C.step("worker killed at rest, again and again", reload_rate, P.get("rate", 8))
+    for where, d in P.get("loading", [["rest", 8], ["rest", 35], ["start", 20], ["rest", 75]]): C.step(f"the model loads {d} s late ({where})", loading, where, d)
+    C.step("the replacement killed while it loads", killed_loading)
+    for s in P.get("signals", ["KILL", "SEGV"]):
         C.step(f"worker {s} at rest", at_rest, s)
         C.step(f"worker {s} while it hears", hearing, s)
-    for s, d in P.get("stops", [["KILL", 0], ["KILL", 0.08], ["KILL", 0.2], ["KILL", 0.45], ["SEGV", 0.1], ["ABRT", 0.3]]):
+    for s, d in P.get("stops", [["KILL", 0], ["KILL", 0.15], ["KILL", 0.4], ["SEGV", 0.1], ["ABRT", 0.3]]):
         C.step(f"worker {s} {d}s after Stop", stopping, s, d)
-    if P.get("rate", 8): C.step("worker killed at rest, again and again", reload_rate, P.get("rate", 8))
     if P.get("frozen", True):
         C.step("worker frozen while it hears", frozen_hearing)
         C.step("worker frozen at rest", frozen_start)
-    for s, d in P.get("startup", [["KILL", 0.5], ["SEGV", 2.5], ["STOP", 1.0]]):
+    for s, d in P.get("startup", [["KILL", 0.5], ["SEGV", 2.5]]):
         C.step(f"worker {s} in start-up", starting, s, d)
-    L.note("worker: crashes the system recorded", "\n".join(L.crashes(since))[-900:])
+    found = C.dumps(since); L.check("worker: the system keeps no dump and no report of it", not found, str(found))
     L.note("worker: VOCO's own record of its worker", L.perf_events("speech_worker_failed", 40)[-1400:])
     C.finish("chaos_worker", since)

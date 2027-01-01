@@ -45,7 +45,7 @@ try {
         // The Snap Store's VOCO, whose last screen always shows GNOME's setup.
         if (new URLSearchParams(location.search).get('store') === '1') window.nativeHandlers.storeUpdates = () => true;
         window.nativeHandlers.getDesktopInputStatus = () => ({ available: true, detail: '' });
-        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'other-desktop', detail: 'Use the VOCO tray menu for status and Stop.', canEnable: false });
+        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'other-desktop', detail: "VOCO's live panel is only for GNOME. You don't need it on this desktop.", canEnable: false });
         window.nativeHandlers.saveConfigPatch = ([patch]) => {
             if (window.failNextSave) {
                 window.failNextSave = false;
@@ -196,8 +196,8 @@ try {
     const streams = () => page.evaluate(() => window.streamRequests || 0);
     const before = await streams();
     await page.evaluate(() => {
-        const held = new Promise(resolve => { window.releaseMicrophoneAccess = resolve; });
-        window.nativeHandlers.microphoneAccess = async () => { await held; return { allowed: true }; };
+        const held = new Promise(resolve => { window.releaseRecordingAccess = resolve; });
+        window.nativeHandlers.recordingAccess = async () => { await held; return { allowed: true }; };
     });
     await page.locator('.voco-words-name').getByRole('button', { name: /^Say it/ }).click();
     await page.waitForFunction(() => window.store.getState().status === 'starting');
@@ -205,7 +205,7 @@ try {
     await page.waitForTimeout(150);
     await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } }));
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await page.evaluate(() => { window.releaseMicrophoneAccess(); delete window.nativeHandlers.microphoneAccess; });
+    await page.evaluate(() => { window.releaseRecordingAccess(); delete window.nativeHandlers.recordingAccess; });
     await page.waitForFunction(() => window.store.getState().status === 'idle');
     assert.equal(await streams(), before, 'A lock as the check starts opened the microphone');
     await result().getByText('VOCO didn’t hear anything.').waitFor();
@@ -272,6 +272,16 @@ try {
     assert.doesNotMatch(await handoffCopy(), /by itself|from your app launcher/);
     await shot('setup-ready-start-by-hand');
     results.push({ case: 'the-handoff-gives-sway-its-startup-line', passed: true });
+
+    // A panel check that fails, on a GNOME that may show no tray icons: the
+    // line names only what always works.
+    await load();
+    await page.evaluate(() => { window.nativeHandlers.getPanelSetupStatus = () => { throw new Error('Panel status is unavailable'); }; });
+    await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    const failedCheck = await page.locator('.voco-panel-setup').getByText('Panel status is unavailable.').innerText();
+    assert.equal(failedCheck, 'Panel status is unavailable. The shortcut that starts a dictation also stops it, and VOCO opens from the app menu.');
+    results.push({ case: 'a-failed-panel-check-names-no-tray-menu', passed: true });
 
     // A failed save while teaching keeps setup able to finish: Continue saves
     // again before it hands over.

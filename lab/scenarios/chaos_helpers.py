@@ -62,10 +62,11 @@ def companion_hearing(at_paste):
     if opened is None: return L.check(f"{name}: the dictation started", False, L.voco_log(15))
     speech = L.play(L.clip(L.LONGER[0]))
     if at_paste:
-        r = C.strike("term", 0, "ext-off", 25); time.sleep(.8); letter = C.typed_letter()
-        L.check(f"{name}: the keyboard still types lower case", letter == "a", f"{letter!r} probe={r}")
+        r = C.strike("term", 0, "ext-off", 25); L.log("the companion went off", r)
     else: time.sleep(6); L.me(f"gnome-extensions disable {C.UUID}")
     speech.wait(); time.sleep(.7); by = stop_somehow(); got = C.arrived(before, 10)
+    # Only now, with VOCO's own words all there, does a letter of the person's stand by itself.
+    letter = C.typed_letter(); L.check(f"{name}: the keyboard types lower case", letter == "a", repr(letter))
     notes = C.since(n); e = L.wer(REF, got)
     L.check(f"{name}: the dictation can be stopped and the microphone closes", not L.recording(), f"stopped by {by}")
     L.check(f"{name}: the words arrive, or the person is told where they are", e <= .34 or bool(notes), f"wer={e:.2f} told={notes} got={got!r}")
@@ -96,15 +97,15 @@ def bystander(kind, label, when):
 def shell(when):
     """GNOME Shell starts again under an X11 session (Alt+F2, r), as a person does when it misbehaves: windows stay.
     Killing it instead makes GNOME show "Oh no! Something has gone wrong", which only a new login ends."""
-    name = f"gnome-shell started again {'at rest' if when == 'rest' else 'in mid-sentence'}"
+    name = f"gnome-shell started again {'at rest' if when == 'rest' else 'while VOCO listens'}"
     before, n = L.terminal_text(), C.mark()
     if when != "rest":
         if C.begin() is None: return L.check(f"{name}: the dictation started", False, L.voco_log(15))
-        speech = L.play(L.clip(L.LONGER[0])); time.sleep(6)
+        speech = L.play(L.clip(L.LONGER[0])); speech.wait(); C.arrived(before, 6)   # it listens on in silence, so no word goes into the Shell's own dialog
     began = L.now(); L.q.chord("alt+f2"); time.sleep(1.2); L.q.type("r"); time.sleep(.3); L.q.chord("ret")
     again = L.wait("gnome-shell to come back", lambda: L.sh(f"journalctl --since=@{began} --no-pager -o cat | grep -cE 'GNOME Shell started|Running GNOME Shell'")[1].strip() not in ("0", ""), 30, 1); time.sleep(8)
     if when != "rest":
-        speech.wait(); time.sleep(.5); by = stop_somehow(); got = C.arrived(before, 10); e = L.wer(REF, got)
+        L.q.click(640, 420); time.sleep(1); by = stop_somehow(); got = C.arrived(before, 10); e = L.wer(REF, got)
         L.check(f"{name}: the dictation can be stopped, and the words arrive or the person is told", not L.recording() and (e <= .34 or bool(C.since(n))), f"stopped by {by} wer={e:.2f} told={C.since(n)} got={got!r}")
     L.q.shot(f"shell-{when}"); L.q.click(640, 420); time.sleep(1); C.target()
     got, opened, shut = C.dictate(L.SHORT, 12)
@@ -129,5 +130,5 @@ def run(P):
     elif L.DE == "gnome": L.note("companion", f"not loaded here, so nothing to disable: {panel()}")
     if P.get("shell") and L.DE == "gnome" and L.SESSION == "x11":
         C.step("gnome-shell started again at rest", shell, "rest")
-        C.step("gnome-shell started again in mid-sentence", shell, "hearing")
+        C.step("gnome-shell started again while VOCO listens", shell, "hearing")
     C.finish("chaos_helpers", since)

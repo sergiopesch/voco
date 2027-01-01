@@ -33,10 +33,10 @@ export function admitsDictationTrigger(
   action?: DictationTriggerAction,
 ): boolean {
   if (action === undefined) return true;
-  // The app's own Stop controls, and the screen lock, apply to its current
-  // recording regardless of start origin. They never admit Start or turn a
-  // delayed Stop into a toggle.
-  if (triggerId === "tray:stop" || triggerId === "session:locked") {
+  // The app's own Stop controls, GNOME closing the snap's typing session, and
+  // the screen lock, apply to its current recording regardless of start origin.
+  // They never admit Start or turn a delayed Stop into a toggle.
+  if (triggerId === "tray:stop" || triggerId === "typing:closed" || triggerId === "session:locked") {
     return action === "stop" && (phase === "starting" || phase === "recording");
   }
   if (!isLocalTrigger(triggerId) && !isBrowserTrigger(triggerId)) return false;
@@ -48,3 +48,17 @@ export function admitsDictationTrigger(
  *  the lock's Stop brings a `detail` of its own (`stop_detail` in
  *  desktop_session.rs). */
 export const STOPPED_AT_LOCK = "VOCO stopped listening when the screen locked.";
+
+/** GNOME closes the snap's typing session as the screen locks, before it tells
+ *  logind, which the snap reads once a second. A lock seen this soon after such
+ *  a close is what ended the dictation; a close without one is the Stop of
+ *  GNOME's orange icon. */
+export const LOCK_AFTER_CLOSE_MS = 5_000;
+
+/** What VOCO says to a press that came as, or just after, a dictation ended by itself
+ * (`consumeLateStop`). lib.rs says the same when VOCO's window took the
+ * dictation with it. */
+export const ALREADY_STOPPED = {
+  title: "Dictation had already stopped",
+  body: "VOCO took your press as the stop, so it isn't listening. Press the shortcut again to start.",
+};

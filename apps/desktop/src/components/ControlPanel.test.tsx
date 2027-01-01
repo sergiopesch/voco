@@ -74,6 +74,7 @@ function renderPanel(
       onOpenReleasePage={asyncNoop}
       onRefreshRuntimeDiagnostics={asyncNoop}
       onOpenSettings={asyncNoop}
+      onOpenReview={vi.fn()}
       {...overrides}
     />,
   );
@@ -274,12 +275,35 @@ describe("ControlPanel", () => {
     });
     expect(settingsMarkup).toContain("VOCO pastes into whichever app has keyboard focus, including terminals and browsers.");
     expect(settingsMarkup).toContain("copies the rest of your words to the clipboard when you stop");
-    expect(settingsMarkup).toContain("If the copy fails too, or VOCO closes while you dictate, choose Review in VOCO’s menu to get your words back.");
+    expect(settingsMarkup).toContain("If the copy fails too, or VOCO closes while you dictate, open Review to get your words back.");
+    expect(settingsMarkup).toContain(">Open Review</button>");
     expect(settingsMarkup).toContain("IBus shortcut (optional)");
 
     const onboardingMarkup = renderPanel({ surface: "onboarding" });
     expect(onboardingMarkup).not.toContain(">Done</button>");
     expect(onboardingMarkup).toContain("this test only displays words here");
+  });
+});
+
+describe("Review in VOCO's own window", () => {
+  const REVIEW = />\s*Review\s*<\/button>/;
+
+  it("offers it on each page a launcher opens, only while words wait there", () => {
+    for (const surface of ["popover", "onboarding", "settings"] as const) {
+      expect(renderPanel({ surface })).not.toMatch(REVIEW);
+      expect(renderPanel({ surface, reviewWaiting: true })).toMatch(REVIEW);
+    }
+    // Help names it where words are missing, so it opens it at any time.
+    expect(renderPanel({ surface: "settings", requestedSection: "Advanced" })).toContain(">Open Review</button>");
+  });
+
+  it("waits for a dictation to end, as Review in VOCO's menus does", () => {
+    for (const surface of ["popover", "onboarding", "settings"] as const) {
+      const button = (dictationStatus: "idle" | "recording") => renderPanel({ surface, reviewWaiting: true, dictationStatus })
+        .match(/<button[^>]*>\s*Review\s*<\/button>/)?.[0];
+      expect(button("idle")).not.toContain("disabled");
+      expect(button("recording")).toContain("disabled");
+    }
   });
 });
 

@@ -1,12 +1,14 @@
 #define _POSIX_C_SOURCE 200809L
 #include "native_capture_pulse.h"
 #include <pulse/pulseaudio.h>
+#include <errno.h>
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 struct vc_slot  {
     uint8_t bytes[VC_BLOCK_BYTES];
     size_t length;
@@ -14,6 +16,7 @@ struct vc_slot  {
 };
 struct vc_pulse  {
     pa_mainloop *loop;
+    pa_io_event *wake;
     pa_context *context;
     pa_stream *stream;
     pa_operation *operations[32];
@@ -425,7 +428,7 @@ int vc_default_name(const char*socket_path,char*out,size_t size) {
         if(pa_context_connect(context,socket_path,PA_CONTEXT_NOAUTOSPAWN,NULL)>=0) {
             uint64_t until=now_ms()+VC_LOOKUP_MS;
             for(uint64_t now=now_ms(); !l.done&&!l.failed&&now<until; now=now_ms()) {
-                if(pa_mainloop_prepare(loop,(int)(until-now))<0||pa_mainloop_poll(loop)<0||pa_mainloop_dispatch(loop)<0)break;
+                if(pa_mainloop_prepare(loop,(int)(until-now)*1000)<0||pa_mainloop_poll(loop)<0||pa_mainloop_dispatch(loop)<0)break;
             }
         }
         if(l.done&&copy_text(out,size,l.name))found=0;
@@ -505,6 +508,25 @@ void vc_tick(vc_pulse*p) {
         p->status.stopped=1;
     }
     if(p->status.stopped&&p->stream)detach_stream(p);
+}
+/* A read empties an eventfd, so one wake-up ends one wait. */
+static void woken(pa_mainloop_api*api,pa_io_event*event,int fd,pa_io_event_flags_t events,void*data) {
+    (void)api;
+    (void)event;
+    (void)events;
+    (void)data;
+    uint64_t wakes;
+    while(read(fd,&wakes,sizeof wakes)<0&&errno==EINTR);
+}
+/* pa_mainloop_prepare counts in microseconds. */
+int vc_wait(vc_pulse*p,int wake_fd,int limit_ms) {
+    if(!p->wake) {
+        pa_mainloop_api*api=pa_mainloop_get_api(p->loop);
+        p->wake=api->io_new(api,wake_fd,PA_IO_EVENT_INPUT,woken,NULL);
+        if(!p->wake)return -1;
+    }
+    if(pa_mainloop_prepare(p->loop,limit_ms<0?-1:limit_ms*1000)<0)return -1;
+    return pa_mainloop_poll(p->loop)<0||pa_mainloop_dispatch(p->loop)<0?-1:0;
 }
 int vc_enumerate(vc_pulse*p,vc_catalog*out) {
     if(p->active)return -1;

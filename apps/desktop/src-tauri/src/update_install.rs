@@ -12,9 +12,7 @@ use crate::update_verify::{self, PackageKind, VerifyError, Version};
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
-#[cfg(test)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -329,18 +327,6 @@ pub(crate) fn from_the_package(executable: Option<&Path>) -> bool {
         .is_some_and(|path| path.strip_suffix(" (deleted)").unwrap_or(path) == INSTALLED_APP)
 }
 
-/// The guided installer's choice, as the helper makes it.
-pub fn package_kind() -> Option<PackageKind> {
-    let present = |path: &str| Path::new(path).is_file();
-    if present("/usr/bin/apt-get") && present("/usr/bin/dpkg-query") {
-        Some(PackageKind::Deb)
-    } else if present("/usr/bin/dnf") && present("/usr/bin/rpm") {
-        Some(PackageKind::Rpm)
-    } else {
-        None
-    }
-}
-
 /// Only a newer release than this one is ever downloaded.
 pub fn target_version(requested: &str, current: &str) -> Result<Version, &'static str> {
     let version = Version::parse(requested).ok_or("That isn't a VOCO release version.")?;
@@ -360,14 +346,15 @@ pub struct Availability {
     pub reason: Option<&'static str>,
 }
 
-/// Whether Settings offers Install update on this installation.
-#[tauri::command]
+/// Whether Settings offers Install update on this installation. Off the GTK
+/// main thread: `of_this_system` can ask two package databases.
+#[tauri::command(async)]
 pub fn update_install_availability() -> Availability {
     let executable = std::env::current_exe().ok();
     let reason = unavailable_reason(
         crate::confinement::is_snap(),
         executable.as_deref(),
-        package_kind(),
+        PackageKind::of_this_system(),
     );
     Availability {
         available: reason.is_none(),
@@ -375,11 +362,14 @@ pub fn update_install_availability() -> Availability {
     }
 }
 
-/// Start installing `version`. Returns at once; events report the rest.
+/// Start installing `version`; events report the rest. It runs on the GTK main
+/// thread, as `cancel_update_install` does, although `of_this_system` can ask
+/// two package databases: off it, a Cancel chosen right after could be answered
+/// before the install began, and be lost.
 #[tauri::command]
 pub fn install_update(app: tauri::AppHandle, version: String) -> Result<(), String> {
     let executable = std::env::current_exe().ok();
-    let kind = package_kind();
+    let kind = PackageKind::of_this_system();
     if let Some(reason) =
         unavailable_reason(crate::confinement::is_snap(), executable.as_deref(), kind)
     {
@@ -480,15 +470,10 @@ fn run(app: &tauri::AppHandle, kind: PackageKind, version: Version, cancel: &Can
         version: name.clone(),
         message: format!("{message} Nothing was installed. {MANUAL}"),
     };
-    let folder = match update_download::folder(&crate::xdg_state_home())
-        .and_then(|folder| update_download::clear(&folder).map(|()| folder))
-    {
+    let folder = match empty_folder(&crate::xdg_state_home()) {
         Ok(folder) => folder,
-        Err(error) => {
-            emit(
-                app,
-                failed(format!("VOCO couldn't prepare its update folder: {error}.")),
-            );
+        Err(message) => {
+            emit(app, failed(message));
             with_gate(Gate::abandon);
             return false;
         }
@@ -605,6 +590,16 @@ fn program_replaced(running: &Path, installed: &Path) -> bool {
     })
 }
 
+/// The download's private folder with nothing in it, or why there is none.
+fn empty_folder(state_home: &Path) -> Result<PathBuf, String> {
+    update_download::folder(state_home)
+        .and_then(|folder| update_download::clear(&folder).map(|()| folder))
+        .map_err(|error| {
+            let why = crate::config::why_unusable(&state_home.join("voco/update"), &error);
+            format!("VOCO couldn't prepare its update folder: {why}")
+        })
+}
+
 enum Stop {
     Cancelled,
     Failed(String),
@@ -644,7 +639,10 @@ fn download_and_verify(
         )
         .map_err(|error| match error {
             DownloadError::Cancelled => Stop::Cancelled,
-            error => Stop::Failed(error.to_string()),
+            error => {
+                log::warn!("Install update's download failed: {error:?}");
+                Stop::Failed(error.to_string())
+            }
         })?;
     }
     if cancel.is_cancelled() {
@@ -852,6 +850,31 @@ mod tests {
             assert!(unavailable_reason(false, build, Some(PackageKind::Deb)).is_some());
         }
         assert!(unavailable_reason(false, installed, None).is_some());
+    }
+
+    #[test]
+    fn an_update_folder_voco_cannot_use_says_which_and_what_to_do() {
+        let state = std::env::temp_dir().join(format!("voco-no-update-{}", std::process::id()));
+        let folder = state.join("voco/update");
+        std::fs::create_dir_all(state.join("voco")).unwrap();
+        let link = |target: &Path| std::os::unix::fs::symlink(target, &folder).unwrap();
+        let told = |why: &str| {
+            assert_eq!(
+                empty_folder(&state).unwrap_err(),
+                format!(
+                    "VOCO couldn't prepare its update folder: {} {why}, then try again.",
+                    folder.display()
+                )
+            );
+            std::fs::remove_file(&folder).unwrap();
+        };
+        std::fs::write(&folder, "").unwrap();
+        told("isn't a folder. Move it somewhere else");
+        link(&state.join("gone"));
+        told("is a symbolic link to a folder that isn't there. Put the folder back, or delete the link");
+        link(&state);
+        told("is a symbolic link or belongs to another user. Delete it");
+        std::fs::remove_dir_all(&state).unwrap();
     }
 
     #[test]
@@ -1311,7 +1334,7 @@ mod tests {
         let state = PathBuf::from(std::env::var("VOCO_UPDATE_E2E_FOLDER").unwrap());
         let folder = update_download::folder(&state).unwrap();
         update_download::clear(&folder).unwrap();
-        let kind = package_kind().expect("APT or DNF");
+        let kind = PackageKind::of_this_system().expect("APT or DNF");
         let mut stages = Vec::new();
         let mut last = None;
         let result = download_and_verify(

@@ -1,7 +1,7 @@
 """VOCO itself killed, crashed or frozen: while it hears, at rest, between Stop and the last words, at the instant it
 holds Shift for a paste, and while it starts; then thirty kills in a row at random moments. What must hold: nothing of
-it stays behind (worker, window, keyboard, an open microphone, a held Shift), the next start is clean and offers the
-words in Review, and the state folder stays bounded."""
+it stays behind (worker, window, keyboard, an open microphone, a held Shift), the next start is clean, has the words in
+Review and says so, and the state folder stays bounded."""
 import random, time
 import vmlib as L
 import scenarios.chaos_common as C
@@ -23,12 +23,8 @@ def hearing(s, linger=False):
     if linger:
         L.q.shot(f"voco-dead-{s}"); time.sleep(15); back = bool(C.main()); mid = L.terminal_text(); L.toggle(); time.sleep(2.5)
         L.note("after VOCO died: does it come back by itself, and what the shortcut does", f"came back in 20 s={back}; told={C.since(n)}; microphone after the shortcut={L.recording()}; the app got {L.terminal_text()[len(mid):]!r}")
-    n2 = C.mark(); C.start(); kept = C.kept_since(rev)
-    if s == "TERM":
-        L.note("voco TERM while it hears (a sign-out or shutdown does this): where the words are", f"typed before={typed!r}; Review={kept!r}; journal={C.journal().get('files')}; told={C.since(n)}")
-    else:
-        L.check(f"voco {s} while it hears: the next start has the words in Review", bool(kept) and C.head(REF, kept) <= .34 and len(L.words(kept)) >= len(L.words(typed)) - 3,
-                f"typed before={typed!r}; Review={kept!r}; told at the next start={C.since(n2)}")
+    n2 = C.mark(); C.start(); L.wait("word of the kept dictation", lambda: C.saved(n2), 8, 1); kept = C.kept_since(rev)
+    L.check(f"voco {s} while it hears: the next start has the words in Review and says so once", C.covers(kept, typed, REF) and C.saved(n2) == 1, f"typed before={typed!r}; Review={kept!r}; told at the next start={C.since(n2)}")
     time.sleep(1); got, opened, shut = C.dictate(L.SHORT, 20); j = C.journal()
     L.check(f"voco {s} while it hears: the next start is clean and a dictation works", opened is not None and L.good(L.reference(L.SHORT), got) and len(C.probe("vkbd") or []) <= 1 and j.get("active.json") is None,
             f"microphone after {opened}s got={got!r} keyboards={C.probe('vkbd')} journal={j.get('files')} Review entries={len(C.review())}")
@@ -48,9 +44,10 @@ def stopping(delay):
     time.sleep(.4); L.say(L.LONGER); time.sleep(.4); pid = C.main()
     L.me(f"voco --toggle; sleep {delay}; kill -KILL {pid}"); t0 = time.monotonic(); left = C.left_behind(2); typed = C.arrived(before, 6)
     orphan = L.wait("the speech worker to end too", lambda: not C.others("worker"), 40, .5); took = round(time.monotonic() - t0, 1); letter = C.typed_letter(); said = C.reports()
-    C.start(); kept = C.kept_since(rev); a, b = L.wer(REF, typed), L.wer(REF, kept)
+    n = C.mark(); C.start(); L.wait("word of the kept dictation", lambda: C.saved(n), 4, 1); kept = C.kept_since(rev); a, b = L.wer(REF, typed), L.wer(REF, kept)
     L.check(f"voco KILL {delay}s after Stop: the words arrived or are in Review", min(a, b) <= .34 and C.head(REF, typed) <= .34,
             f"typed wer={a:.2f} ({len(L.words(typed))} words) Review wer={b:.2f} ({len(L.words(kept))} words) of {len(L.words(REF))}; typed={typed!r}; Review={kept!r}")
+    L.check(f"voco KILL {delay}s after Stop: the next start speaks of Review if, and only if, it holds words", C.saved(n) == int(bool(kept)), f"Review={kept!r}; told={C.since(n)}")
     L.check(f"voco KILL {delay}s after Stop: lower case typing, no keyboard and no microphone left", letter == "a" and not left["voco"] and not left["keyboard"] and not left["microphone"], f"{letter!r} {left}")
     L.check(f"voco KILL {delay}s after Stop: its worker ends by itself within 5 s, without a crash report", bool(orphan) and (not left["worker"] or took <= 5) and not said, f"2 s after the kill: {left['worker']}; seen gone after {took} s at the latest; crash reports={said}")
 
@@ -138,7 +135,7 @@ def thirty(count):
     L.check(f"{count} kills in a row: what VOCO keeps stays bounded", len(texts) <= 5 and s1["state"]["bytes"] < 64e6 and s1["runtime"]["files"] <= s0["runtime"]["files"] + 80 and s1["tray"]["files"] <= s0["tray"]["files"] + 4,
             f"{sizes}; Review entries={len(texts)} (was {len(rev)}); runtime names={s1['runtime_names']}; crash-recovery={C.journal().get('files')}; helpers={left['clipboard helpers']}")
     L.note(f"{count} kills in a row: the state folder", str(s1["state"]["list"])[:1200])
-    L.note(f"{count} kills in a row: crashes the system recorded", f"{len(L.crashes(since))}")
+    found = C.dumps(since); L.check(f"{count} kills in a row: no crash report names VOCO or its worker", not found, str(found)[:900])
     got, opened, shut = C.dictate(L.SHORT, 20)
     L.check(f"{count} kills in a row: the next start is clean and dictates", opened is not None and L.good(L.reference(L.SHORT), got) and len(C.probe("vkbd") or []) <= 1 and len(C.kids("worker")) == 1,
             f"microphone after {opened}s got={got!r} keyboards={C.probe('vkbd')} workers={C.kids('worker')}")

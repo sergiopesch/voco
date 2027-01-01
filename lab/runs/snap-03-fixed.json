@@ -1,0 +1,23 @@
+{
+ "about": "The snap, third round, on the build with the fixes. Each fault of round 2 asked again with a rate: two presses of the shortcut at every distance, the missing microphone permission's message, the log at rest, every way of ending VOCO with a refresh right after it. What no fix covered yet: the lock with the session permission taken away in the middle of a dictation, snapd stopped and restarting, a refresh put in under the running VOCO, and why a screen reader finds no control in the snap's window. What the lab spoiled in round 2, on GNOME X11 with settings VOCO can read. And new ground: the snap on Debian 13's GNOME 48, on Plasma and Xfce under X11, the refusal on real Cinnamon and Plasma Wayland desktops, removals without the lab's own log, and the launcher and the first press after a start.",
+ "defaults": {"package": "snap-branch", "session": "wayland"},
+ "vms": [
+  {"name": "Snap, Ubuntu 24.04: Wayland, then GNOME X11, Plasma X11, Xfce", "distro": "ubuntu2404", "minutes": 190, "disk": "40G",
+   "scenarios": ["snap_ready", "snap_twice", "snap_setup", "snap_plugs", "snap_quiet", "snap_end", "snap_click", "snap_keys", "snap_denials", "snap_next"],
+   "params": {"snap_plugs": {"lock": false, "choice": true}, "snap_quiet": {"watcher": false, "reader": false, "seconds": 120}, "snap_keys": {"repeats": false},
+    "snap_next": {"steps": [
+     {"desktop": "gnome", "session": "x11", "parts": ["dictates", "presses", "lock", "plugs", "snapd", "end", "changed", "rude", "sleep", "first", "many"]},
+     {"desktop": "kde", "session": "x11", "parts": ["dictates", "presses", "end"], "end": {"rest": 1, "middle": 2}},
+     {"desktop": "xfce", "session": "x11", "parts": ["dictates", "presses", "end"], "end": {"rest": 1, "middle": 2}}]}}},
+  {"name": "Snap, Ubuntu 26.04: Wayland, removal, then Cinnamon and Plasma", "distro": "ubuntu2604", "minutes": 195, "disk": "40G",
+   "scenarios": ["snap_ready", "snap_twice", "snap_plugs", "snap_quiet", "snap_stall", "snap_end", "snap_refresh", "snap_click", "snap_first", "snap_rude", "snap_reader", "snap_panel", "snap_lock", "snap_denials", "snap_remove", "snap_next"],
+   "params": {"snap_plugs": {"lock": false, "choice": true}, "snap_quiet": {"watcher": false, "reader": false, "seconds": 120}, "snap_stall": {"frozen": [], "gone": false}, "snap_click": {"running": 5, "cold": 3},
+    "snap_rude": {"ended": 1, "killed": 2, "console": false, "sleep": true}, "snap_lock": {"panel": true},
+    "snap_next": {"steps": [{"desktop": "cinnamon-wayland", "session": "wayland"}, {"desktop": "kde", "session": "wayland"}]}}},
+  {"name": "Snap, Debian 13: GNOME Wayland, then X11", "distro": "debian13", "minutes": 155, "packages": "snapd && snap install snapd",
+   "scenarios": ["snap_ready", "snap_facts", "snap_twice", "snap_portal", "snap_plugs", "snap_quiet", "snap_end", "snap_lock", "snap_refresh", "snap_rude", "snap_first", "snap_many", "snap_denials", "snap_next"],
+   "params": {"snap_twice": {"times": 2, "busy": false, "just_past": 1, "quick_repeat": false, "impatient": 0}, "snap_plugs": {"lock": false}, "snap_quiet": {"watcher": false, "seconds": 60}, "snap_end": {"rest": 1, "middle": 2}, "snap_lock": {"without": 1},
+    "snap_refresh": {"times": 1}, "snap_rude": {"ended": 1, "killed": 1, "sleep": true}, "snap_first": {"times": 1}, "snap_many": {"quick": 40, "spoken": 15},
+    "snap_next": {"steps": [{"desktop": "gnome", "session": "x11", "parts": ["dictates", "presses", "lock", "end", "plugs"], "locks": 1, "end": {"rest": 1, "middle": 1}}]}}}
+ ]
+}

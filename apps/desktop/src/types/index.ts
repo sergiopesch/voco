@@ -23,6 +23,10 @@ export interface AppConfig {
   myWordsHeard: HeardVersion[];
 }
 
+/** The settings to save, or how to make them from the settings as they are
+ * saved then, for a value that is saved whole. */
+export type ConfigPatch = Partial<AppConfig> | ((saved: AppConfig) => Partial<AppConfig>);
+
 /** What the recognizer wrote when the user said an entry, and the entry, or
  * the one word of it, dictation writes instead. */
 export interface HeardVersion {
@@ -119,6 +123,8 @@ export interface DesktopPasteStatus {
   available: boolean;
   streamingEnabled: boolean;
   detail: string;
+  /** The snap was updated under this VOCO, and only a restart helps. */
+  updated?: boolean;
 }
 
 export interface RuntimeDiagnostics {
@@ -174,6 +180,7 @@ export interface RuntimeStatusSnapshot {
   nativeMicrophoneReady?: boolean | null;
   dictationStatus: DictationStatus;
   dictationSessionId?: number;
+  soundCheckOpen: boolean;
   cursorDelivery: CursorDeliveryState;
   cursorRequired: boolean;
   cursorSetupState: CursorSetupState;

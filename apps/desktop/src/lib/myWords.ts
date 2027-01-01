@@ -102,6 +102,38 @@ export function withoutEntry(words: readonly string[], heard: readonly HeardVers
   };
 }
 
+/** `list` without `items`, each taken out once. */
+function without<T extends string | HeardVersion>(list: readonly T[], items: readonly T[]): T[] {
+  const left = new Map<string, number>();
+  for (const item of items) left.set(itemKey(item), (left.get(itemKey(item)) ?? 0) + 1);
+  return list.filter(item => {
+    const count = left.get(itemKey(item)) ?? 0;
+    if (count) left.set(itemKey(item), count - 1);
+    return !count;
+  });
+}
+
+function itemKey(item: string | HeardVersion): string {
+  return typeof item === "string" ? item : `${item.heard}\n${item.writes}`;
+}
+
+/** The change from `shown` to `wanted`, made to `saved`. */
+function changed<T extends string | HeardVersion>(shown: readonly T[], wanted: readonly T[], saved: readonly T[]): T[] {
+  if (saved.length === shown.length && saved.every((item, at) => itemKey(item) === itemKey(shown[at]!))) return [...wanted];
+  return [...without(saved, without(shown, wanted)), ...without(wanted, shown)];
+}
+
+interface WordList { words: readonly string[]; heard: readonly HeardVersion[] }
+
+/** The saved list with the change the person made to the one a page showed. The
+ * settings file may have changed since, as by hand, and keeps what it gained. */
+export function withChange(shown: WordList, wanted: WordList, saved: WordList) {
+  const words = changed(shown.words, wanted.words, saved.words);
+  const heard = changed(shown.heard, wanted.heard, saved.heard);
+  // An entry that goes takes every version of it, the page's or not.
+  return { words, heard: without(shown.words, wanted.words).length ? keptVersions(words, heard) : heard };
+}
+
 /** What the recognizer wrote, as a version VOCO could learn: `shown` without
  * the punctuation around it, and `text` without a pause's comma inside as well,
  * which the worker never joins words across, nor the full stops when the entry
@@ -165,12 +197,15 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   const allEveryday = (text: string) => termWords(text).every(word => everyday(plainWord(word)));
   // A version never spans a pause or a full stop: the worker wouldn't join it
   // there. So with a stop heard, only the one misheard word can be taught, even
-  // an everyday one, but never an initial, which would change that letter
-  // everywhere.
+  // an everyday one. Never a single letter, nor a word the entry has a stop
+  // after, an initial or a title: that would write "C" for every "see" and "Dr"
+  // for every "Mr".
   const unbroken = (text: string) => shown.includes(text);
   const misheard = mishearing(entry, version);
+  const teachable = misheard && (shown.includes(".")
+    ? misheard.heard.length > 1 && !entry.includes(`${misheard.writes}.`) : !allEveryday(misheard.heard));
   let teaching: Teaching;
-  if (misheard && unbroken(misheard.heard) && (shown.includes(".") ? misheard.heard.length > 1 : !allEveryday(misheard.heard))) {
+  if (misheard && teachable && unbroken(misheard.heard)) {
     teaching = { ...misheard, everyday: allEveryday(misheard.heard) };
   }
   // Taught whole, a part of a longer entry would add the words VOCO missed.

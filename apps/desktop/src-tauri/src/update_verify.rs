@@ -1,6 +1,7 @@
-//! Verification shared by Install update and its root helper (AGENTS.md,
-//! Installer and packages). It uses only the standard library and sha2, so the
-//! helper that runs as root links nothing else from VOCO.
+//! Shared by Install update and its root helper (AGENTS.md, Installer and
+//! packages): which package this installation takes, and its verification. It
+//! uses only the standard library and sha2, so the helper that runs as root
+//! links nothing else from VOCO.
 //!
 //! A release is trusted only as the guided installer trusts it: `gpgv` checks
 //! `voco_checksums.txt` against the release key VOCO carries and must report a
@@ -25,10 +26,13 @@ pub const MAX_PACKAGE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// The signed manifest lists about fifteen files.
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const GPGV: &str = "/usr/bin/gpgv";
-const GPGV_DEADLINE: Duration = Duration::from_secs(30);
+pub const DPKG_QUERY: &str = "/usr/bin/dpkg-query";
+pub const RPM: &str = "/usr/bin/rpm";
+/// For gpgv, and for a package manager to say what its database lists.
+const ANSWER_DEADLINE: Duration = Duration::from_secs(30);
 
-/// Which package this installation takes: the guided installer's choice,
-/// the `.deb` where APT is, otherwise the RPM.
+/// Which package this installation takes: the `.deb` with APT, or the RPM with
+/// DNF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PackageKind {
     Deb,
@@ -36,6 +40,37 @@ pub enum PackageKind {
 }
 
 impl PackageKind {
+    /// The guided installer's choice (`voco_detect_package_manager`): what the
+    /// system has the tools for. One can have the other's too, as Fedora has
+    /// with its `apt` package, but only the database that installed the system
+    /// lists its own. Where rpm's doesn't, a system with both takes the `.deb`.
+    pub fn of_this_system() -> Option<Self> {
+        let present = |path: &str| Path::new(path).is_file();
+        let lists = |program: &str, arguments: [&str; 2]| {
+            answer(Command::new(program).args(arguments)).is_some()
+        };
+        Self::choose(
+            present("/usr/bin/apt-get") && present(DPKG_QUERY),
+            present("/usr/bin/dnf") && present(RPM),
+            || lists(DPKG_QUERY, ["--show", "dpkg"]),
+            || lists(RPM, ["--query", "rpm"]),
+        )
+    }
+
+    fn choose(
+        apt: bool,
+        dnf: bool,
+        dpkg_listed: impl FnOnce() -> bool,
+        rpm_listed: impl FnOnce() -> bool,
+    ) -> Option<Self> {
+        match (apt, dnf) {
+            (true, true) if !dpkg_listed() && rpm_listed() => Some(Self::Rpm),
+            (true, _) => Some(Self::Deb),
+            (false, true) => Some(Self::Rpm),
+            (false, false) => None,
+        }
+    }
+
     /// The release asset's exact name for `version`.
     pub fn asset_name(self, version: &Version) -> String {
         match self {
@@ -134,14 +169,22 @@ pub fn verify_signature(
 }
 
 fn run_gpgv(keyring: &Path, signature: &Path, data: &Path) -> Option<String> {
-    let mut child = Command::new(GPGV)
-        .arg("--status-fd")
-        .arg("1")
-        .arg("--keyring")
-        .arg(keyring)
-        .arg("--")
-        .arg(signature)
-        .arg(data)
+    answer(
+        Command::new(GPGV)
+            .arg("--status-fd")
+            .arg("1")
+            .arg("--keyring")
+            .arg(keyring)
+            .arg("--")
+            .arg(signature)
+            .arg(data),
+    )
+}
+
+/// What a program of the system's prints when it succeeds. It gets neither
+/// VOCO's environment nor its input, and no longer than ANSWER_DEADLINE.
+pub fn answer(command: &mut Command) -> Option<String> {
+    let mut child = command
         .env_clear()
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
@@ -155,7 +198,7 @@ fn run_gpgv(keyring: &Path, signature: &Path, data: &Path) -> Option<String> {
         let _ = stdout.by_ref().take(64 * 1024).read_to_end(&mut output);
         output
     });
-    let deadline = Instant::now() + GPGV_DEADLINE;
+    let deadline = Instant::now() + ANSWER_DEADLINE;
     let exit = loop {
         match child.try_wait() {
             Ok(Some(exit)) => break exit,
@@ -287,7 +330,7 @@ pub fn verify_identity(
             format!("voco {version} amd64"),
         ),
         PackageKind::Rpm => (
-            "/usr/bin/rpm",
+            RPM,
             vec![
                 "--query".as_ref(),
                 "--package".as_ref(),
@@ -356,6 +399,23 @@ mod tests {
         ] {
             assert_eq!(Version::parse(refused), None, "{refused:?}");
         }
+    }
+
+    #[test]
+    fn a_system_with_both_package_managers_takes_its_own() {
+        let choose = |apt, dnf, dpkg_listed: bool, rpm_listed: bool| {
+            PackageKind::choose(apt, dnf, || dpkg_listed, || rpm_listed)
+        };
+        // Fedora with its apt package, Debian with dnf, and neither listed.
+        assert_eq!(choose(true, true, false, true), Some(PackageKind::Rpm));
+        assert_eq!(choose(true, true, true, false), Some(PackageKind::Deb));
+        assert_eq!(choose(true, true, true, true), Some(PackageKind::Deb));
+        assert_eq!(choose(true, true, false, false), Some(PackageKind::Deb));
+        // With one of them there is nothing to ask.
+        let only = |apt, dnf| PackageKind::choose(apt, dnf, || unreachable!(), || unreachable!());
+        assert_eq!(only(true, false), Some(PackageKind::Deb));
+        assert_eq!(only(false, true), Some(PackageKind::Rpm));
+        assert_eq!(only(false, false), None);
     }
 
     #[test]

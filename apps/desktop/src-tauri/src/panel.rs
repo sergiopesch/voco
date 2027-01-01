@@ -25,6 +25,7 @@ const XML: &str = r#"<node><interface name="com.sergiopesch.voco.Panel1">
 <method name="PasteDone"><arg type="u" direction="in"/><arg type="t" direction="in"/></method>
 <method name="PasteRefused"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
 <method name="ModifiersState"><arg type="u" direction="in"/><arg type="b" direction="in"/></method>
+<method name="ShellHasKeyboard"><arg type="u" direction="in"/></method>
 <method name="CompanionAsking"><arg type="b" direction="out"/></method>
 <method name="Toggle"/>
 </interface></node>"#;
@@ -35,6 +36,8 @@ const UNKNOWN_METHOD: &str = "com.sergiopesch.voco.UnknownMethod";
 /// ReserveShortcut: the companion holds its grab at every status and renews it about
 /// once a second.
 const SHORTCUT_LEASE: Duration = Duration::from_millis(2500);
+/// How long the indicator stays the companion's without a GetState from it.
+const PANEL_LEASE: Duration = Duration::from_secs(5);
 static OWNER: Mutex<Option<String>> = Mutex::new(None);
 static LEVEL: Mutex<Option<(u64, f64, Instant)>> = Mutex::new(None);
 // The attached Shell's latest proven grab: a ReserveShortcut accelerator.
@@ -140,6 +143,21 @@ pub(crate) fn paste_modifiers_clear() -> Result<bool, String> {
     }
 }
 
+/// Whether GNOME Shell itself has the keyboard, as it has with a menu, a dialog
+/// or the overview open, so that no app would get a paste's keys. A companion
+/// from before version 26 can't tell, and answers only about the modifiers.
+pub(crate) fn shell_has_keyboard() -> Option<bool> {
+    if !companion_asks_for_work() {
+        return None;
+    }
+    let id = next_request_id();
+    match ask(Request::Modifiers(id), id, MODIFIERS_TIMEOUT) {
+        Ok(Report::ShellHasKeyboard) => Some(true),
+        Ok(Report::Modifiers(_)) => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether the attached Shell's companion asks VOCO for work, so it takes the
 /// paste keys: from its first NextRequest in this attachment.
 pub(crate) fn companion_asks_for_work() -> bool {
@@ -205,6 +223,8 @@ enum Report {
     Pasted(u64),
     Refused(String),
     Modifiers(bool),
+    /// In place of the modifiers: the Shell would take the keys itself.
+    ShellHasKeyboard,
 }
 
 /// The one request VOCO waits on, and where its report goes: pastes are
@@ -379,7 +399,7 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
     match reply {
         Ok(Report::Pasted(insert_us)) => Ok(instant_at(insert_us, now, now_us)),
         Ok(Report::Refused(reason)) => Err(refusal(&reason)),
-        Ok(Report::Modifiers(_)) | Err(Unanswered::NoReport) => Err(
+        Ok(Report::Modifiers(_) | Report::ShellHasKeyboard) | Err(Unanswered::NoReport) => Err(
             CompanionPasteError::Uncertain("The GNOME panel's paste may not have finished.".into()),
         ),
         Err(Unanswered::NeverTaken) => Err(CompanionPasteError::NoMutation(
@@ -389,8 +409,8 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
 }
 
 /// A refusal sent no Insert: it comes before any key, or with a modifier down
-/// under the gesture's Shift, which then came back up alone. A gesture cut
-/// short by disabling may have typed.
+/// or a menu opened under the gesture's Shift, which then came back up alone. A
+/// gesture cut short by disabling may have typed.
 fn refusal(reason: &str) -> CompanionPasteError {
     match reason {
         "Disabled" => CompanionPasteError::Uncertain(
@@ -398,6 +418,10 @@ fn refusal(reason: &str) -> CompanionPasteError {
         ),
         "ModifiersHeld" => CompanionPasteError::NoMutation(
             "A keyboard modifier is held; the GNOME panel sent no Insert.".into(),
+        ),
+        "ShellHasKeyboard" => CompanionPasteError::NoMutation(
+            "GNOME's own menu, dialog or overview has the keyboard; the GNOME panel sent no Insert."
+                .into(),
         ),
         "Busy" => CompanionPasteError::NoMutation(
             "Another paste is in flight; no paste keys were sent.".into(),
@@ -417,7 +441,18 @@ fn instant_at(at_us: u64, now: Instant, now_us: i64) -> Instant {
     now.checked_sub(Duration::from_micros(ago)).unwrap_or(now)
 }
 
-pub fn clear_shortcut() {
+/// VOCO applied `current` as its shortcut, in place of `previous`. The lease
+/// names the keys the Shell holds, so only other keys end it. Retry and Reset
+/// apply the shortcut VOCO already had: the Shell keeps its grab then and
+/// proves it again only within a second, and until it did every press was
+/// refused, reaching neither VOCO nor the focused app.
+pub fn shortcut_applied(previous: &str, current: &str) {
+    if previous != current {
+        clear_shortcut();
+    }
+}
+
+fn clear_shortcut() {
     if let Ok(mut until) = SHORTCUT_UNTIL.lock() {
         *until = None;
     }
@@ -439,21 +474,24 @@ pub fn publish() {
     }
 }
 
-pub fn update_level(app: &tauri::AppHandle, epoch: u64, value: f64) {
+/// The meter's level. The window's recorder names the page it is of; VOCO's own
+/// sends none with a read, which only the page that records can make.
+pub fn update_level(app: &tauri::AppHandle, epoch: Option<u64>, value: f64) {
     let Some(state) = app.try_state::<crate::tray::TrayMutex>() else {
         return;
     };
     let Ok(state) = state.lock() else {
         return;
     };
-    if state.runtime.epoch != epoch
+    let current = state.runtime.epoch;
+    if epoch.is_some_and(|epoch| epoch != current)
         || state.runtime.dictation_status != crate::tray::DictationStatus::Recording
     {
         return;
     }
     if let Ok(mut level) = LEVEL.lock() {
         *level = Some((
-            epoch,
+            current,
             if value.is_finite() {
                 value.clamp(0.0, 1.0)
             } else {
@@ -487,12 +525,43 @@ struct Lease {
     sender: String,
     seen: Option<Instant>,
     last_stop: String,
+    /// A `watch` runs. It outlives a lease given back until its next look.
+    watched: bool,
 }
 
 impl Lease {
     fn admits(&self, sender: &str) -> bool {
         self.seen.is_some() && self.sender == sender
     }
+
+    /// What is left of the lease at each look: None without one, and once it
+    /// ends here because nothing is.
+    fn look(&mut self, host: &impl Host) -> Option<Duration> {
+        let left = self
+            .seen
+            .map(|seen| PANEL_LEASE.saturating_sub(seen.elapsed()));
+        if left == Some(Duration::ZERO) {
+            release(host, self);
+        }
+        let left = left.filter(|left| !left.is_zero());
+        self.watched = left.is_some();
+        left
+    }
+}
+
+/// Ends a lease that Shell stopped renewing, which brings back GNOME's tray
+/// icon. Runs only beside a lease, and looks when it could have run out.
+fn watch<H: Host + Send + 'static>(host: H, lease: Arc<Mutex<Lease>>, left: Duration) {
+    // A timer counts whole milliseconds: one more, so that it can't look early.
+    glib::timeout_add_once(left + Duration::from_millis(1), move || {
+        let left = lease
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .look(&host);
+        if let Some(left) = left {
+            watch(host, lease, left);
+        }
+    });
 }
 
 /// The application behind the bridge; tests substitute a recording double.
@@ -542,7 +611,10 @@ impl Host for tauri::AppHandle {
 
 /// Forget the Shell connection: nothing stays reserved and the native tray returns.
 fn release(host: &impl Host, lease: &mut Lease) {
-    *lease = Lease::default();
+    *lease = Lease {
+        watched: lease.watched,
+        ..Lease::default()
+    };
     clear_shortcut();
     set_owner(None);
     host.show_tray(true);
@@ -638,6 +710,10 @@ fn handle(
             let (id, clear) = parameters.get::<(u32, bool)>().unwrap_or_default();
             return report_for(id, Report::Modifiers(clear));
         }
+        "ShellHasKeyboard" => {
+            let (id,) = parameters.get::<(u32,)>().unwrap_or_default();
+            return report_for(id, Report::ShellHasKeyboard);
+        }
         _ => return Err((UNKNOWN_METHOD, "Unknown panel method")),
     };
     Ok(Some((accepted,).to_variant()))
@@ -722,19 +798,6 @@ fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
         *context = Some(glib::MainContext::ref_thread_default());
     }
     let lease = Arc::new(Mutex::new(Lease::default()));
-    let expiry_app = app.clone();
-    let expiry_lease = lease.clone();
-    glib::timeout_add_seconds(1, move || {
-        if let Ok(mut lease) = expiry_lease.lock() {
-            if lease
-                .seen
-                .is_some_and(|seen| seen.elapsed() > Duration::from_secs(5))
-            {
-                release(&expiry_app, &mut lease);
-            }
-        }
-        glib::ControlFlow::Continue
-    });
     let lost_app = app.clone();
     gio::bus_own_name(
         gio::BusType::Session,
@@ -744,12 +807,12 @@ fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
             let info = gio::DBusNodeInfo::for_xml(XML).expect("static panel interface");
             let interface = info.lookup_interface(INTERFACE).expect("panel interface");
             let app = app.clone();
-            let lease = lease.clone();
+            let shared = lease.clone();
             let result = register(
                 &connection,
                 &interface,
                 Box::new(move |connection, sender, method, parameters, invocation| {
-                    let Ok(mut lease) = lease.lock() else {
+                    let Ok(mut lease) = shared.lock() else {
                         invocation.return_dbus_error(UNAVAILABLE, "Panel unavailable");
                         return;
                     };
@@ -778,6 +841,9 @@ fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
                             clear_shortcut();
                             set_owner(Some(sender.to_owned()));
                             app.show_tray(false);
+                            if !std::mem::replace(&mut lease.watched, true) {
+                                watch(app.clone(), shared.clone(), PANEL_LEASE);
+                            }
                         }
                         invocation.return_value(Some(&(allowed,).to_variant()));
                         return;
@@ -1192,6 +1258,60 @@ mod tests {
     }
 
     #[test]
+    fn only_a_change_of_shortcut_ends_the_lease() {
+        let _serial = serial();
+        let host = fake(idle(Some("<Super>x")));
+        let mut lease = attach(":1.5");
+        let press = |lease: &mut Lease| call(&host, lease, ":1.5", "Action", shortcut_call());
+        assert_eq!(
+            call(
+                &host,
+                &mut lease,
+                ":1.5",
+                "ReserveShortcut",
+                reserve_call("<Super>x")
+            ),
+            Ok(true)
+        );
+        // Retry and Reset apply the shortcut VOCO already had. The Shell still
+        // holds its keys, so the next press is VOCO's.
+        shortcut_applied("Super+X", "Super+X");
+        assert_eq!(press(&mut lease), Ok(true));
+        // Other keys: the Shell proves its grab of them itself.
+        shortcut_applied("Super+X", "Alt+D");
+        assert_eq!(press(&mut lease), Ok(false));
+        assert_eq!(host.toggles.get(), 1);
+        set_owner(None);
+    }
+
+    #[test]
+    fn a_lease_is_watched_until_it_ends_and_no_longer() {
+        let _serial = serial();
+        let host = fake(idle(None));
+        let mut lease = attach(":1.5");
+        lease.watched = true;
+        // Renewed a second ago: the next look is when it could have run out.
+        lease.seen = Some(Instant::now() - Duration::from_secs(1));
+        let left = lease.look(&host).unwrap();
+        assert!(left <= PANEL_LEASE - Duration::from_secs(1));
+        assert!(left > PANEL_LEASE - Duration::from_secs(2));
+        assert!(lease.watched && lease.admits(":1.5"));
+        // Given back: one look more, unless Shell attaches again before it.
+        release(&host, &mut lease);
+        assert!(lease.watched);
+        assert_eq!(lease.look(&host), None);
+        assert!(!lease.watched);
+        // Not renewed for the whole lease: it ends at that look.
+        let mut lease = attach(":1.5");
+        lease.watched = true;
+        host.tray.set(None);
+        lease.seen = Some(Instant::now() - PANEL_LEASE);
+        assert_eq!(lease.look(&host), None);
+        assert!(!lease.watched && !lease.admits(":1.5"));
+        assert_eq!(host.tray.get(), Some(true));
+    }
+
+    #[test]
     fn released_or_expired_reservation_does_not_suppress_passive_start() {
         let _serial = serial();
         *SHORTCUT_UNTIL.lock().unwrap() =
@@ -1269,7 +1389,7 @@ mod tests {
 
     #[test]
     fn refusals_typed_nothing_and_a_cut_gesture_may_have() {
-        for reason in ["ModifiersHeld", "Busy", "Unfamiliar"] {
+        for reason in ["ModifiersHeld", "ShellHasKeyboard", "Busy", "Unfamiliar"] {
             assert!(
                 matches!(refusal(reason), CompanionPasteError::NoMutation(_)),
                 "{reason}"
@@ -1279,6 +1399,41 @@ mod tests {
             refusal("Disabled"),
             CompanionPasteError::Uncertain(_)
         ));
+    }
+
+    #[test]
+    fn the_companion_says_when_the_shell_has_the_keyboard() {
+        let _serial = serial();
+        let mut lease = attach(":1.5");
+        // No companion that asks for work, so nobody can tell.
+        assert_eq!(shell_has_keyboard(), None);
+        *ASKING.lock().unwrap() = Some(":1.5".into());
+        let mut answered = |method: &str, clear: Option<bool>| {
+            std::thread::scope(|threads| {
+                let asked = threads.spawn(shell_has_keyboard);
+                let id = loop {
+                    if let Some(open) = OPEN.lock().unwrap().as_ref() {
+                        break open.id;
+                    }
+                    std::thread::yield_now();
+                };
+                let parameters = match clear {
+                    Some(clear) => (id, clear).to_variant(),
+                    None => (id,).to_variant(),
+                };
+                let host = FakeHost::default();
+                assert!(call(&host, &mut lease, ":1.5", method, parameters).is_ok());
+                asked.join().unwrap()
+            })
+        };
+        assert_eq!(answered("ShellHasKeyboard", None), Some(true));
+        // An app has it, and a modifier is another matter.
+        assert_eq!(answered("ModifiersState", Some(true)), Some(false));
+        assert_eq!(answered("ModifiersState", Some(false)), Some(false));
+        set_owner(None);
+        let info = gio::DBusNodeInfo::for_xml(XML).unwrap();
+        let interface = info.lookup_interface(INTERFACE).unwrap();
+        assert!(interface.lookup_method("ShellHasKeyboard").is_some());
     }
 
     #[test]

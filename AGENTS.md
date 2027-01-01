@@ -16,7 +16,8 @@ setup and pull requests.
   rules, before any code.
 - No account, subscription, telemetry or cloud transcription. Update checks read
   GitHub's public releases API and download nothing. The automatic check at
-  startup has an off switch. Only **Install update**, which the user chooses,
+  startup, asked again only until it gets an answer, has an off switch. Only
+  **Install update**, which the user chooses,
   downloads: the newer release's package for this installation and its signed
   checksums, from that release on GitHub. VOCO installs it only after the
   signature verifies with its release key and the package's SHA-256 matches,
@@ -68,9 +69,18 @@ setup and pull requests.
   now and then started VOCO in the tray. A start from a terminal or a login autostart stays in
   the tray, and so does a click in a menu that gives VOCO neither sign, such as
   Xfce's: a second click opens the popover. On X11 the popover closes when it loses focus, as when the person
-  clicks elsewhere, but not within 600 ms of being shown: X11 can report focus
-  gained and lost again while a just-shown window settles, which closed a
-  launcher start's popover about 70 ms after it opened. On X11 VOCO presents
+  clicks elsewhere, unless the focus is back within 150 ms: X11 can report focus
+  gained, lost and gained again while a just-shown window settles, which closed a
+  launcher start's popover about 70 ms after it opened. Never tell the two apart by
+  the time since VOCO asked for the window: a busy computer took more than a second
+  to show it, and a click elsewhere just after it showed is the only loss X11
+  reports. The shortcut pressed while a VOCO window is open hides that window,
+  starts nothing and says so: VOCO can't know which app the person wants the
+  text in. The popover on X11 is the exception. A grabbed key takes the keyboard
+  from it, whether VOCO or the desktop grabbed it, so the press closes the
+  popover and starts, and the text goes to the app that was in front. A short
+  press gives the focus back within those 150 ms and finds the popover still
+  open, so the start closes it itself. On X11 VOCO presents
   a window with the X server's current time (`window_focus.rs`): the click
   that asked for it, on the launcher or a menu, never reaches VOCO as an X
   event, and GTK left to itself sends the time of the last click in a VOCO
@@ -124,14 +134,21 @@ record the actual count. The native threads spin while they wait for one another
 so beside programs that hold the processors more threads are far slower and one
 keeps up: `worker_threads.rs` looks at the free processors when a session starts
 or a worker is missing, starts one with a single thread when they are taken, and
-gives the usual count back between sessions once they are free. Every worker's
+gives the usual count back between sessions once three looks in a row, ten
+seconds apart, find them free. Every worker's
 recognizing threads also get RealtimeKit's nice level -11
 (`worker_priority.rs`): beside other apps of the session all of them keep up
 then, also when an app gets busy during a dictation. A nice level counts for
 nothing against a cgroup with a processor share of its own, as the system's
-services have, so keep both. Ask only for threads that have run, once the model
-is warm: RealtimeKit grants a user 25 requests in 20 seconds, PipeWire's
-included. The `lock` case covers the requests.
+services have, so keep both. Where the apps of the session have such shares, as on
+Fedora with GNOME or KDE Plasma, the worker asks the user's systemd for a unit of
+its own, `voco-speech-<pid>.scope`, with ten times an app's; never where apps have
+none, since that one unit would give each of them one. Ask RealtimeKit only for
+threads that have run, once the model is warm: RealtimeKit grants a user 25
+requests in 20 seconds, PipeWire's included. The strict snap can't reach it and
+asks the desktop portal, which passes a snap's request on from xdg-desktop-portal
+1.20, so not on Ubuntu 24.04. The `lock` case covers the packages' requests and the
+portal suite the snap's.
 Desktop and Chromium exact-field dictation share this
 recognizer; browser field ownership is a delivery concern.
 
@@ -185,26 +202,61 @@ window that asks for no keyboard: when it has the keyboard as it hides, and
 when the keyboard arrives while it is hidden. GTK writes that zero only when
 focus-on-map changes and a present leaves its own time there, so VOCO writes
 it before each map, and asks for the hidden place again, since a window
-mapped again is placed anew. It does so every time the keyboard arrives:
-Mutter puts the hidden window next in line behind the window in front, and
-gives it the keyboard whenever that one closes. Never during a dictation,
-which needs the window mapped: a keyboard that arrived then is given back when
-the dictation ends (`dictation_ended`), since no event says so again. A window
-manager that focuses every window it maps would give the keyboard straight
-back for ever, so each hand-back is remembered for two seconds, one after
-another, and with three remembered the window is left alone (`step`). Once
-mapped again, the window asks again to be left out of the taskbar and the
-pager: Mutter clears the state of a window that is unmapped, and GNOME would
-announce "VOCO is ready" and list the hidden window in Alt+Tab and the
-overview. It asks on the GDK window, since GtkWindow asks for nothing it
-believes is set. Never refuse the keyboard instead (`accept_focus`): KWin
-counts a window it asked to take the keyboard as the last one activated and
-ignores that window's own request after it, so a popover opened next got no
-keyboard and never closed when the person turned away. The full-app
-`launcher` case covers the hand-back at Escape and at the arrivals after it,
-and what the window asks for once mapped, where no window manager runs and
-the X server passes the keyboard on, and `held-command` the one after a
-dictation.
+mapped again is placed anew. The first map is one of them: Tauri maps a
+visible window as it creates it, so on X11 setup creates VOCO's unmapped and
+maps it once it has said so (`before_first_map`). Mapped by Tauri, it took the
+keyboard for 90 to 460 ms at every start under xfwm4, Marco, Muffin, Metacity,
+KWin, Openbox and Mutter alike, and what the person typed meanwhile was lost.
+The window gives the keyboard back every time it arrives: Mutter puts the
+hidden window next in line behind the window in front, and gives it the
+keyboard whenever that one closes. It does so during a dictation too, unless
+the window itself records, which needs it mapped (`window_may_record`): a
+keyboard that arrived then is given back when the dictation ends
+(`dictation_ended`), since no event says so again. A window manager that
+focuses every window it maps would give the keyboard straight back for ever, so
+each hand-back is remembered for two seconds, one after another, and with three
+remembered the window is left alone (`step`). Four windows closed one right
+after another, as by an app that quits, look the same, and the keyboard would
+stay with the hidden window, so a window left alone looks once more two and a
+half seconds later, and only once until every hand-back is forgotten. As long as
+the hidden window has the keyboard, for whichever reason, no paste goes out: the
+text would go into VOCO's own window and count as typed. VOCO waits up to 3 s
+before the copy (`wait_for_app`). Then the paste is `no-mutation` with
+`heldBack` `no-app`, VOCO notifies that it waits, and every later try looks
+once. It looks again with the lock, before the copy and just before the keys
+(`check_app`). The same holds while no app's window has the keyboard, as before
+the first one opens or once the only one has closed, whether or not VOCO's had
+it in between: hidden on another workspace, it never does. Mutter then keeps the
+keyboard in a window of its own off the screen, where a desktop shows icons the
+window manager gives it to their window, which has EWMH's desktop type, and dwm,
+bspwm and others leave it at the screen itself, whose keys go to the window
+under the pointer or to none (`Keyboard::Nobody`). The text would be lost in all
+three. It waits for the next window that gets the keyboard, and Stop copies what
+still waits, as does a failed microphone. A text box on the desktop, as a note's
+or a file's new name, looks the same to the X server, so its words wait too:
+Stop's copy keeps them, and a paste among the icons would lose them. So do words
+for a launcher that only grabs the keys, as rofi and
+dmenu do, while no window is open. Whether someone holds a grab can't decide
+it: GNOME's overview holds one too, and before anything is typed there a paste
+is lost. Once mapped again, the window asks again to be left out of the
+taskbar and the pager: Mutter clears the state of a window that is unmapped, and
+GNOME would announce "VOCO is ready" and list the hidden window in Alt+Tab and
+the overview. It asks on the GDK window, since
+GtkWindow asks for nothing it believes is set. The window counts as shown from
+the renderer's first step (`setWindowClickThrough(false)`), not only once it is
+presented: it takes its place before that, and where the keyboard follows the
+pointer it got the keyboard there, was taken for the hidden window and was
+unmapped up to three times while it opened. Never refuse the keyboard instead
+(`accept_focus`): KWin counts a window it asked to take the keyboard as the
+last one activated and ignores that window's own request after it, so a popover
+opened next got no keyboard and never closed when the person turned away. The
+full-app `launcher` case covers the hand-back at Escape and at the arrivals
+after it, what the window asks for once mapped and that an opening popover stays
+mapped, where no window manager runs and the X server passes the keyboard on,
+`autostart` the first map, `held-command` the hand-back during a dictation and
+the words that wait while no app's window has the keyboard, after it, from a
+dictation's start and at the desktop's icons, and `default-microphone` the
+pastes that wait while the window records and the hand-back after it.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
@@ -233,6 +285,15 @@ scale of the monitor it was last on, while GTK names the monitor at the
 layout's origin for it. With a 100% monitor there and VOCO on a 200% one, the
 popover opened at half its size and Settings at its minimum; the other way
 round both could open at twice their size.
+
+Without a graphics card, as in most virtual machines, WebKit's OpenGL runs on
+the processor, and the first picture of each window came seconds late, at the
+size the window had before. VOCO turns WebKit's OpenGL off there
+(`graphics.rs`), with `WEBKIT_DISABLE_COMPOSITING_MODE` before GTK starts:
+changing WebKit's setting on the running view crashed its web process. To see
+VOCO in a virtual machine as a graphics card draws it, start it with that
+variable set to 0. The blur behind the glass needs OpenGL; nothing else on a
+page may.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain
@@ -311,9 +372,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   three seconds further behind. After Stop, what waited has as long as it took to
   say, so VOCO never types on for minutes.
 - Native Pulse ticks drain ready transport events within bounded work and time.
+  Between ticks the capture worker waits in Pulse's own poll, which a command
+  ends through an eventfd written after the command is sent; don't give it a
+  timer back. A live session's wait is at most 100 ms, and ends with its lease.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;
   healthy local ACKs alone don't prove source continuity.
+- The renderer's poll waits in the capture worker for its 50 ms of audio, since
+  each answer wakes the page, its processes and the main thread. Half of a
+  speech packet, counted from the recording's start: a packet is then complete
+  the moment its last poll is answered. What ends, fails or repeats is answered
+  at once, every other command ends the wait, and the lease runs from when the
+  renderer asked.
 - Rust records from its answer to Begin on, and only the identity in that
   answer cancels the capture. The renderer cancels one whose answer it refuses
   before it says the microphone didn't start, and one whose answer comes too
@@ -359,9 +429,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   "in a" and "us a" as they are said, also with Isa, Ina and USA boosted, so a
   word of `SENTENCE_WORDS` in `mywords.py`, or a run of `NAME_WORDS` alone,
   makes no term that isn't listed or taught with it, unless it is spelled out or
-  has a capital its place in the sentence doesn't give it. Prepositions belong
-  in `NAME_WORDS`: the recognizer splits names there, as in "proton up" for
-  ProtonUp.
+  has a capital its place in the sentence doesn't give it. Prepositions and
+  "my", "our" and "your" belong in `NAME_WORDS`: the recognizer splits names
+  there even when they are listed, as in "proton up" for ProtonUp and "my
+  chart" for MyChart, and nobody can teach it a version with the same letters.
 - Generate `everyday-words.txt` only with `scripts/generate-everyday-words.py`
   from the pinned 12dicts files, and keep its notices and those in
   `vendor/THIRD-PARTY-NOTICES.txt`.
@@ -383,7 +454,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   sends a change of it to no connection that exists while another client is
   connecting. The worker's connection then named the earlier default until
   the default changed again, and every dictation recorded that microphone.
-  Its answer stands only where no other connection opens. A
+  Its answer stands only where no other connection opens. A sound service that
+  stops and starts again drops VOCO's connection, then names no default for a
+  moment. So a start asks again until two seconds after the first list that
+  failed or named none, and no refresh of the microphone list takes over from
+  it meanwhile. Nothing shows the person that VOCO waits: a microphone gone for
+  longer is answered at once, and so is a second press. A
   microphone the person chose stays until VOCO quits or it disappears. Where the window captures, a shortcut pressed while VOCO launches
   opens the microphone stream ahead of its start: a start that fails before
   its capture closes that stream, and one that no start took within 5 s is
@@ -421,8 +497,11 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Delivery
 
 - Each chunk pastes into whatever has keyboard focus when it is ready. There is no
-  destination token, focus probe, terminal detection or per-app route. Desktop
-  setup checks the paste prerequisites, never a caret or an app.
+  destination token, focus probe, terminal detection or per-app route. A paste
+  waits because of where the keyboard is only while no text field can have it:
+  on X11 at VOCO's own hidden window or at no app's window, the desktop's icons
+  included (`wait_for_app`), and with GNOME Shell itself (below).
+  Desktop setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
   and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
   paste CLIPBOARD and terminals paste PRIMARY. Spaces travel inside pasted
@@ -471,25 +550,109 @@ and the update check. [The snap](#the-snap) lists its rules.
   Cinnamon a read never lets the next copy go early: it waits until 300 ms
   after the press all the same, or an app that reads later than the history
   would paste the next copy's text and lose this one.
-  Otherwise, and with wl-copy, the next copy waits until 150 ms after the keys.
-  On X11 the copies run the same foreground xclip, CLIPBOARD first, but nothing
+  Otherwise, and where nothing tells of a read, as with `wl-copy`, the next copy
+  waits until 150 ms after the keys.
+  On X11 the copies run the same foreground xclip, CLIPBOARD first. There VOCO
+  asks the X server itself who owns both selections, before the copy and after
+  it, and the keys wait until both owners have changed: usually under a
+  millisecond, at most 500 ms, after which they go anyway. A helper that has
+  answered a request or lost its selection counts as changed, since a clipboard
+  manager can take each copy back. Nothing
   there reads each new CLIPBOARD once, so a clipboard manager's read can't be
   told from the app's and a read only ever lengthens the wait: the next copy
   waits 150 ms after the keys and then for the first request a helper answers
   since the keys were started, at most 300 ms after that. An app that reads
-  later than 150 ms would otherwise paste the next copy's text. Helpers that
-  lost their selection hold back nothing. A read is not proof of insertion,
-  and never changes a paste's outcome. All of that is xclip 0.13 as released,
+  later than 150 ms would otherwise paste the next copy's text. An app that
+  starts to read only then, on X11 or GNOME, gets another 150 ms from there:
+  GTK 3's text view asks for its own format and then for the text, and after a
+  stall the second question got the next copy's text. Helpers that
+  lost their selection add no wait here. A read is not proof of insertion,
+  and never changes its paste's outcome. All of that is xclip 0.13 as released,
   which Ubuntu and Debian ship. Fedora builds xclip from later source, which
-  never says it waits for request number 1, the line 0.13 prints before any
-  request arrives, and counts TARGETS queries as answered requests. So a
-  helper owns its selection once it says it waits for selection requests, as
-  both do, and only one that then names request 1 tells of reads. Another's
-  answers still prove the X server has the new owner, but none is taken for
-  a read: each of its pastes is followed by the 150 ms wait alone, on GNOME
-  Wayland and on X11. Waiting for request 1 from an xclip that never names it
-  timed out every copy after 5 s, and nothing was typed on Fedora.
-- Wayland paste keys are raw key events, so wait at most 1.5 s for the shortcut's
+  with `-verbose` never says it waits for request number 1, the line 0.13
+  prints before any request arrives, and counts TARGETS queries as answered
+  requests. But it has `-debug`, which names what each request asks for, so VOCO
+  counts the requests for the text alone and the same rules hold on Fedora. GTK
+  3's request for its own format is no read there either; 0.13 counts it, so on
+  Ubuntu and Debian a text view that stops between its two questions, which is
+  rare, still loses that phrase. It
+  asks each xclip once for its help, which needs no X server, and starts one
+  that lists the option with it (`report_option`): never tell an xclip by the
+  distribution's name, and 0.13 takes `-debug` for a file to copy. Those lines
+  also name the window that asked by its title, so never log what a helper
+  reports. A helper owns its selection once it says it waits for selection
+  requests, as all do, and only one that names request 1 or what it is asked for
+  tells of reads. Another's answers still prove the X server has the new owner,
+  but none is taken for a read: each of its pastes is followed by the 150 ms wait
+  alone. Waiting for request 1 from an xclip that never names it timed out every
+  copy after 5 s, and nothing was typed on Fedora.
+- On Wayland, where the compositor lets a program set the selections without a
+  window (`ext_data_control_v1`, else `zwlr_data_control_v1`: KDE Plasma, Sway,
+  Hyprland), VOCO holds each copy itself (`wayland_selection.rs`), because
+  `wl-copy` tells of no read and a busy app lost words there. Each copy has a
+  connection and a thread of its own, which sees every request for the text and
+  the loss of either selection, and so the rules for X11 above and below hold
+  there. It hands out the text without blocking: a reader that stops halfway
+  holds up no other reader and no paste, and its request counts as a read only
+  once it has all of the text. Programs that read each copy by themselves
+  (Klipper and other clipboard managers) get up to 100 ms before the
+  keys, so their read isn't taken for the app's (`Readers`). Klipper is part of
+  Plasma's panel, so it is looked for by its name on the session bus and its one
+  read isn't a manager's, as Mutter's isn't. The others show in the first 50 ms
+  of a dictation's first copy, all of which VOCO waits, as CopyQ reads each copy
+  three times. The text must outlive VOCO, so every clean exit gives what VOCO
+  still holds to `wl-copy` (`insertion::hand_over_copy`), and so does a paste
+  that turns out unread at Stop. After a crash only a clipboard manager still
+  has it. What the person copies with VOCO goes through `wl-copy` from the
+  start, and so does each paste where the compositor offers neither protocol or
+  refuses VOCO's copy. An answer that comes too late is `uncertain`: the
+  compositor may still take the copy. The snap never holds a copy: it types on
+  Wayland only on GNOME, which has neither protocol.
+- Keep at most one paste of a dictation unread (`Delivery::hold`). A busy app
+  pastes whatever the clipboard holds when it gets to the keys, so copying on
+  lost one paste's words and typed the next one's twice; with nothing that takes
+  text focused, every paste counted as typed and the dictation was gone. While
+  the helpers say that nobody has read the last paste, the next one waits until
+  3 s after its keys and is then refused, `no-mutation` with `heldBack`
+  `unread`; every later try looks once, without a wait, and the words go out
+  once somebody has read it. Never send the unread paste again: a busy app would
+  paste it twice. Nor tell the person to paste where the app hangs, which does
+  the same: the notice says to wait there, and to paste only where no text field
+  had the keyboard. It shows once for each wait, and not after Stop, which says
+  itself where the words went. A helper counts its reads to the end, so when
+  somebody copies something else during the wait, the text is known to be in no
+  app and never forgotten: nobody can take it any more, and the next words wait
+  for Stop, which copies them all. VOCO doesn't take the clipboard back before
+  that, as the person may be working elsewhere until the app responds. A copy
+  less than 300 ms after the keys (`Held::due`) isn't that: an app that wasn't
+  busy pasted it in place of the words, so the next ones go out. The
+  compositor's own read of a copy on GNOME and Cinnamon
+  isn't an app's. When only a program that reads copies by itself, such as a
+  clipboard manager, read one before its keys, the app may have it from there:
+  VOCO waits only if an earlier paste of the dictation was read both before its
+  keys and after them, which shows the app beside the manager, and only once, so
+  no manager stalls every paste. After a manager's read since the keys, beside a
+  manager that takes over each copy, as wl-clip-persist does, and with
+  `wl-copy`, nothing tells, and the next paste goes out as
+  above: a busy app can still lose words there, as can one that stops between
+  asking for the text and taking it. With nothing that takes text focused, a
+  whole dictation is still lost there without a word, and beside a manager too,
+  whose read of each copy hides that no app took one.
+- Never paste what somebody else copied. The person's Ctrl+C while VOCO typed
+  replaced VOCO's copy, and Shift+Insert then pasted theirs in place of the
+  words. So the wait for modifiers (below) comes before the copy too, since a
+  Control that is down means a copy on its way, and an xclip helper that lost its
+  selection by the keys, or by the look that XTEST takes just before them and the
+  virtual keyboard just before Insert, gets no Insert: VOCO copies again, once
+  (`COPIES`). The
+  second time the keys go out regardless, as some clipboard managers take over
+  every copy with the same text. A copy VOCO holds itself tells of its loss in the
+  same way. `wl-copy` tells of none, so there VOCO copies
+  again when a modifier was down after the copy. A copy made after that look,
+  before the app reads, still lands in place of the words. With the companion
+  the earlier wait costs one more of its answers, about 5 ms a paste.
+- Wayland paste keys are raw key events, so wait at most 1.5 s, before and after
+  the copy together, for the shortcut's
   modifiers to be released (evdev, else the companion's modifier check, else
   KWin's, below). Unknown
   state doesn't block; a timeout sends no keys. Outside the snap, where neither
@@ -520,7 +683,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   plus 400 ms when it is longer, after the last one, its repeats included. An
   X11 paste also waits, at most 1.5 s, while the X server's
   pointer state holds Shift, Control, Alt, Super or AltGr: VOCO's Shift under a
-  shortcut being pressed makes it another chord.
+  shortcut being pressed makes it another chord. No modifier down isn't enough
+  there: a window manager keeps the keyboard for itself for 8 to 77 ms after Alt
+  comes up to end an Alt+Tab, measured with xfwm4, and swallowed a paste sent
+  then. So within the same 1.5 s the paste waits until no other program has
+  the keyboard (`x11_keyboard::keyboard_taken`). Only GrabKeyboard tells: VOCO
+  asks for a window it never shows, so the server never grants it. A program that
+  keeps the keyboard for longer, as a remote desktop viewer does while it has the
+  focus, is where the keys belong, so they then go out, and no later paste waits
+  until the keyboard has been free.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a
   version that asks VOCO for work, the companion types the paste keys. VOCO never
   calls the Shell, because a confined VOCO can't: snapd's `dbus` slot lets a snap
@@ -537,7 +708,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   modifiers once more just before Insert, as the portal's keyboard does: one
   that went down under its Shift would make the paste another chord that types
   nothing while VOCO counted the words as typed. Shift then comes back up
-  alone and the paste is refused. VOCO accepts a report only from the
+  alone and the paste is refused. From version 26 it also refuses, at both
+  moments, while the Shell has the keyboard itself (`shellHasKeyboard`): with a
+  menu, a dialog or the overview open, or a window or text being dragged, no app
+  got the keys and the words were lost. Ask who takes the keys, as Mutter does:
+  an actor with the key focus, or with none a modal grab or a drag. Neither
+  `Main.modalCount` nor the stage's grab tells alone: a top bar used from the
+  keyboard isn't modal, and an app's own popup has such a grab and gets the keys.
+  The Shell's own text fields, its search, Alt+F2 and the password prompts, take a
+  paste as an app's do. VOCO asks before the copy, in X11 sessions too, where the
+  Shell's grab took XTEST's keys, and waits up to 3 s (`wait_for_shell`). Then the
+  paste is `no-mutation` with `heldBack` `shell`, the notice says to close what is
+  open, and every later try looks once until the words can go out. The
+  companion answers `modifiers` with `ShellHasKeyboard` then, or, to a VOCO
+  without that method, with a held modifier. VOCO accepts a report only from the
   attached Shell and only for its open request. A refusal, a companion that isn't
   attached, or one without a pending request, sent no Insert: `no-mutation`
   though the clipboard changed, its text pending like any other. No
@@ -553,7 +737,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   paste and space, at a lock, when the renderer is replaced and at quit; it never
   holds one while idle. GNOME shows its orange remote-access icon while a session
   exists, at least 5 s, and its Stop closes the session: VOCO then stops the
-  dictation as Stop does, copying the rest. On GNOME 48 and later, which VOCO
+  dictation as Stop does, copying the rest. GNOME closes it as the screen locks
+  too, before logind says so, so a lock read within 5 s of such a close still
+  says that it stopped the dictation. On GNOME 48 and later, which VOCO
   tells by the GlobalShortcuts portal that came with it and binds nothing
   through, the session asks for GNOME's keyboard connection with
   `ConnectToEIS` (`portal_eis.rs`, libei's protocol through
@@ -572,7 +758,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   typed. Shift then comes back up alone, and the paste is `no-mutation`
   though the clipboard changed, its text pending like any other. A
   paste before the session has started, a session that failed to start, or one
-  GNOME closed, typed nothing: `no-mutation`. A key that fails after Shift went
+  GNOME closed, typed nothing: `no-mutation`. So did one whose Shift press the
+  portal refused or didn't answer within 1 s. An unanswered press still goes out
+  once the portal runs again, so VOCO sends Shift's release too, and once more
+  when that is answered, since the portal takes calls that waited together in
+  any order. When a release gets no answer either, the session's next paste
+  sends it again and presses nothing until the portal answers it: one that still
+  waited there could take Shift from under Insert, which then types nothing
+  while VOCO counts the words as typed. A key that fails after Shift went
   out is uncertain, and VOCO then releases Shift. Only setup's and Settings'
   explicit button starts a session without a restore token, which shows GNOME's
   dialog; dictation without a token is refused with that remedy. Each Start's new
@@ -605,8 +798,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   with a slow input method or on a busy computer an earlier release made it a
   plain Insert, `^[[2~` in a terminal, that VOCO counted as typed. The 60 ms are
   for a read that is another program's, such as a clipboard history's, before
-  the app has the keys, and for a copy that can't tell of reads, as with
-  Fedora's xclip. Never hold Shift longer than that needs: a shortcut pressed
+  the app has the keys, and for a copy that can't tell of reads. Never hold Shift longer than that needs: a shortcut pressed
   under it is another chord, which
   toggles nothing and can type its letter into the app.
   It reads the
@@ -640,7 +832,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   pressed under a modifier held across a paste arrives without it until that
   modifier is pressed again: accepted, since no paste is lost to it. Sway has
   no such effect. The Wayland client is VOCO's own (`wayland_wire.rs`), with
-  no crate; CI's Rust job types with it in Ubuntu's Sway
+  no crate; CI's Rust job types and copies with it in Ubuntu's Sway
   (`scripts/test-sway-keyboard.sh`).
 - On KDE Plasma from 6.3, KWin says which modifiers are held, never a key,
   through `org_kde_kwin_keystate` version 5 (`kwin_keystate.rs`). Before 6.6
@@ -662,8 +854,21 @@ and the update check. [The snap](#the-snap) lists its rules.
   unasked of each change of the keyboard in use, and the connection would keep
   every such event for good. Never a helper program, which costs a
   program start for each paste and can read nothing between its keys. Each
-  paste sends Shift, Insert and their releases, each answered by the server,
-  12 ms apart, never another key. The XTEST keyboard's keymap says which keys
+  paste sends Shift, Insert and their releases in one write, which the server
+  works through at once, never another key. With each key answered and 12 ms
+  after the last, as it was, two of every five keys the person typed as words
+  went out arrived under VOCO's Shift, and GNOME Shell and Cinnamon froze the
+  keyboard at a Super pressed there with Num Lock or Caps Lock on: the rest of
+  Super+X reached nobody, and Stop was lost. Never wait for an answer between these keys.
+  Chromium needs something after them, though: it can leave a key, or the text it
+  asked the clipboard's owner for, unread on its connection until the server
+  sends it more, and VOCO then replaced the copy under it. The next keys woke it
+  while they came one by one; with all at once one paste in forty stayed empty in
+  Chrome, or came seconds late. So once the app has read the paste, or 60 ms after
+  the keys, VOCO clears its note on the root window twice, 12 ms apart, which the
+  server tells every program that watches that window, as Chromium does
+  (`x11_keyboard::wake_apps`). It does so again after a late read and, while it
+  waits for one, every 50 ms. The XTEST keyboard's keymap says which keys
   those are, at each paste and check: the first that holds Shift and nothing
   else under the locks that are on, since a layout option can make a Shift key
   switch layouts or turn Caps Lock off, and one that types Insert under Shift.
@@ -671,20 +876,26 @@ and the update check. [The snap](#the-snap) lists its rules.
   last typed on until VOCO's own Shift gives it the XTEST keyboard's, and an
   option can be on the physical ones alone. With no such Shift key the check
   refuses with the words the virtual keyboard uses on Cinnamon, and no key goes
-  out. It reads the server's modifiers once more
-  just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
-  down under its Shift would make the paste another chord, so Shift comes back
-  up alone and the paste is `no-mutation`, its text pending. A modifier that
-  lands after that read, in the one round trip before Insert, still loses that
-  paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
-  nothing: `no-mutation`, and the paste check, which sends no key, refuses
-  Start there. A key that fails after Shift went out is uncertain, and VOCO
-  then releases Shift and drops the connection.
+  out. It reads the server's modifiers once more just before the keys, with the
+  shortcut's grab: one that is down would make the paste another chord, or come
+  up with VOCO's Shift, so no key goes out and the paste is `no-mutation`, its
+  text pending. Nor does VOCO look between Shift and
+  Insert, as the answer would leave a gap under Shift again. The same write asks
+  for the modifiers under Insert: one that lands after the read, within some
+  hundredths of a millisecond, makes the paste uncertain. So does a Shift the
+  server didn't count as down: another program that was killed can leave its own
+  down on the XTEST keyboard, which then takes no press of it, and Insert alone
+  pastes nothing. VOCO's release ends that. A server that doesn't
+  answer, or has no XTEST or no Insert key, typed nothing: `no-mutation`, and the paste check, which sends no key, refuses
+  Start there. Keys the server doesn't confirm are uncertain, and VOCO then drops
+  the connection.
 - The X server keeps an XTEST key down after the program that pressed it ends:
   VOCO's Shift would hold back every later paste, and its Insert would paste over
-  and over. So every exit, the app's and the signal thread's, calls
-  `x11_keyboard::end`, which lets a paste end, for 500 ms at most, and none begin
-  after it. Each paste notes its keycodes in the root window's
+  and over. The server can turn to other work between two keys of one write,
+  though it hardly ever does. So every exit, the app's and the signal thread's,
+  calls `x11_keyboard::end`, which lets a paste end, for 500 ms at most, and
+  none begin after it; one that a stalled server holds up for longer still goes
+  out whole or not at all. Each paste notes its keycodes in the root window's
   `_VOCO_PASTE_KEYS_DOWN` property, and the app, as it starts on X11, releases
   those a killed VOCO left there. Only the app does that, since
   `voco --check-desktop-input` may run beside a paste.
@@ -699,7 +910,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   bound passes. A paste answered with a modifier held, while another is in flight,
   in the `unlock-dialog` session mode or after the companion is disabled sends
   no key. A modifier pressed under the companion's Shift gets no Insert and a
-  refusal, never a paste reported done that typed nothing. A paste lands after the menu was opened, an item chosen and VOCO's
+  refusal, never a paste reported done that typed nothing. Nor does a paste with
+  VOCO's menu, the calendar, quick settings or the overview open, the top bar
+  focused or the app's text being dragged, and it lands once that is over; the
+  search, Alt+F2 and an app with its own menu open still get one. A paste lands after the menu was opened, an item chosen and VOCO's
   state changed, with the Shell's keyboard focus left on the stage. The application job's GNOME Wayland delivery runs through the
   companion as well as through uinput. CI's snap probe proves the confinement
   the protocol relies on: a strict snap with a session `dbus` slot answers an
@@ -758,7 +972,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   for the renderer is dropped, and the change to locked stops a running one
   and cancels one still starting where it stands, even before the renderer
   shows "starting", so no typing session or microphone opens behind the lock,
-  the voice test's and Say it's included.
+  the voice test's and Say it's included. It also closes the microphone that
+  Settings' microphone test holds open (`soundCheckStops`), in every package.
   A Stop of the person's own asked of a start in flight is queued and runs the
   moment the microphone is live. An origin that isn't active is behind a
   greeter, as light-locker's lock leaves it without setting the hint, behind
@@ -797,11 +1012,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   person may sit at another desktop, a refused start says why in a
   notification (`UNSURE_DETAIL`), once for a press: a shortcut asks for the
   lock last, when the lease and the debounce have dropped another route's copy
-  (`admit_press`). A stop there says so too (`stop_detail`): the screen in front
+  (`admit_press`). The voice test, Say it and the microphone test are chosen in
+  the window there, so `recording_access` refuses them with the same words: with
+  one login locked, the lock of the one in front would stop nothing more. A stop there says so too (`stop_detail`): the screen in front
   of the person may not have locked. A `closing` login is never followed here,
   however VOCO found it: it has no desktop any more. A followed login that VOCO
   isn't bound to and that leaves logind takes its lock with it, and with the
   last one gone VOCO looks again: nothing would ever say that it is unlocked.
+  The snap's read each second sees that too: no signal tells a snap whose
+  `login-session-observe` is disconnected as the login ends.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event
@@ -828,9 +1047,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   alone. The Xfce, Cinnamon and MATE screensavers empty the
   clipboard when they show their password field, so the remainder a lock's Stop copied
   is gone after unlocking there. A screensaver takes the keyboard before it
-  emits `ActiveChanged`, about 0.7 s before when Cinnamon's has to start first,
-  and a paste sent in between reaches the lock screen: VOCO has no earlier
-  signal. The
+  emits `ActiveChanged`, about 0.7 s before when Cinnamon's has to start first.
+  On X11 a paste waits up to 1.5 s while another program has the keyboard, and
+  then checks for the lock again, so it sends no keys there; on Wayland VOCO has
+  no earlier signal, and a paste sent in between reaches the lock screen. The
   full-app `screensaver` case covers the Xfce name, with a stand-in that
   starts after VOCO, already active, and is killed while active.
 - The lockers that tell neither logind nor a bus run only while they cover
@@ -859,9 +1079,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   starts, signals or reads anything else of one. One look takes about 2 ms
   where some 470 processes run,
   so VOCO looks only when the answer is needed: once a second while a
-  dictation runs or starts (`watch_lockers`, a thread that ends with the
-  dictation), for each shortcut, and before a paste's copy and its keys, where
-  a look younger than 100 ms answers again. While a dictation is watched the
+  dictation runs or starts or Settings' microphone test is open, which the
+  renderer's status says (`watch_lockers`, a thread that ends with them), for
+  each shortcut, and before a paste's copy and its keys, where a look younger
+  than 100 ms answers again. While a dictation is watched the
   locker's process is one of `Lockers`, so its start stops the dictation as
   any lock does, at the next look: about a second, during which the
   microphone stays open, or at the next paste, which types nothing. Only a
@@ -894,11 +1115,18 @@ and the update check. [The snap](#the-snap) lists its rules.
 - Start is refused while paste is unavailable, and when `VOCO_DESKTOP_PASTE=0` or
   `VOCO_DESKTOP_STREAM=0` is set.
 - Only a `no-mutation` failure, which typed nothing, keeps its text pending for the
-  next chunk, a quiet release, or Stop's bounded retries (three, 250 ms apart). A rejected or
+  next chunk, a quiet release, tried again after each quiet stretch, or Stop's
+  bounded retries (three, 250 ms apart). A rejected or
   uncertain paste stops automatic delivery; recognition keeps running until Stop.
   A paste rejection keeps microphone readiness; only a capture failure clears it.
 - Stop copies the undelivered remainder, what waited included, with
-  `copy_desktop_text`, then notifies. It never replays that text as keys. If the
+  `copy_desktop_text`, then notifies. It never replays that text as keys. While
+  no app has read the dictation's last paste, that text goes in front of the
+  copy, since a busy app may still paste what the clipboard holds. With
+  nothing left to copy, Stop waits for the last paste's read as the next paste
+  would (`desktop_paste_unread`); without one it says that the words are on the
+  clipboard, puts them back there if something else was copied since, and pastes
+  no closing space over them. If the
   copy fails too, `keep_crash_journal` moves the text into Review; only if the
   journal can't keep it does Stop report an interruption. A Chromium exact-field
   session whose field stopped taking text ends the same way.
@@ -909,6 +1137,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   copied, or kept in Review, as above. Words recognition revised are the
   exception: they stay untyped and uncopied. An answer that arrives after the
   failure adds no words.
+- A failed microphone ends the dictation without a Stop, and the words it hadn't
+  typed are dropped, as a rule the last letter. But words that wait for an app
+  (`DictationStream.waiting`), to take the last paste, to get the keyboard back
+  from GNOME Shell or, on X11, to have it at all, can be the whole dictation, and
+  VOCO said that a Stop copies them, so they are copied, or kept in Review, as at
+  Stop.
 - When a desktop dictation's whole final text went out, with no cancel or
   failed or uncertain paste, and it ends a sentence (`endsSentence`: . ? ! or …,
   perhaps before closing quotes or brackets), Stop pastes one space on its own
@@ -918,16 +1152,19 @@ and the update check. [The snap](#the-snap) lists its rules.
   `dictation_desktop_stop_space_dispatched` or `_failed` traces it. A failed
   space loses no words, so Stop says nothing and copies nothing.
 - Closing or navigating an enabled browser tab, or losing its native connection,
-  stops that tab's recording. A change of address within the page, or a frame
-  that navigates, doesn't: `tabs.onUpdated` reports both as it reports a new
-  page, so `background.js` asks the page and stops unless it answers, within a
-  second, that it is still there and enabled. Field focus loss revokes
-  delivery but keeps the session's explicit Stop; stale tokens can't stop a
-  newer session. VOCO stops waiting for an append's receipt when its field is
-  revoked or after 2 s, and reports that delivery uncertain. The browser may
-  still answer it: that one late receipt is expected and changes nothing, for
-  each of up to eight such requests at once, where any other receipt without a
-  request ends the connection.
+  stops that tab's recording. `tabs.onUpdated` reports a change of address
+  within the page, or a frame that navigates, as it reports a new page, so
+  `background.js` asks the page and stops unless it answers, within a second,
+  that it is still there and enabled. A frame doesn't stop the recording. A new
+  address does when the field can no longer take text, as after a link in a web
+  app, or is still empty: the app may use one text box for every conversation,
+  and words must not reach the next one. Field focus loss revokes delivery but
+  keeps the session's explicit Stop; stale tokens can't stop a newer session.
+  VOCO stops waiting for an append's receipt when its field is revoked or after
+  2 s, and reports that delivery uncertain. The browser may still answer it:
+  that one late receipt is expected and changes nothing, for each of up to eight
+  such requests at once, where any other receipt without a request ends the
+  connection.
 
 ### Shortcut
 
@@ -948,7 +1185,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   in virtual machines, and what was said after a press within that time was lost
   whole. While VOCO ends a recording by itself (`ending`: its limit, a failure,
   a cancel), the first press is the Stop the person didn't know was over, and
-  starts nothing. The screen lock drops a start that waits, and says nothing. So
+  starts nothing. So is the first press within 1.5 s after such an end
+  (`LATE_STOP_MS`, `consumeLateStop`): the person decided on it while VOCO still
+  listened, and taken for a start it opened the microphone they thought they had
+  closed. Either may have been meant as a start all the same, so VOCO notifies
+  "Dictation had already stopped", and the next press starts. Count the 1.5 s
+  from the session's end, when the notice of a failure comes: a frozen sound
+  server took 3 s to that, and a press just after it was still a Stop. Keep the
+  same rule in Rust for a dictation that VOCO's window took with it when it crashed
+  (`takes_late_stop`), where a press would otherwise wait for the next window
+  and start there. That goes only for one that listened: while the last words go
+  out the status doesn't tell VOCO's own end from the person's Stop, whose next
+  press starts. Start dictation in the tray's menu (`tray:start`) is always a
+  start. A start that failed never showed Listening, so the press after it is a
+  new start. The screen lock drops a start that waits, and says nothing. So
   does a Stop that still arrives then: neither menu offers one while VOCO
   finishes, but one may have been chosen just before, and in the snap GNOME's
   remote-access icon has its own. A Stop that ends in a notification refuses it,
@@ -1146,6 +1396,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   fresh, passive evdev ignores the chord and the action toggles through the
   `gnome_panel` backend; otherwise the action is refused and evdev toggles. Release the grab on rejection, disconnect or
   disable; late replies about an earlier grab never act on a newer one.
+  End the lease only with the attachment or when the saved keys change, never
+  because VOCO's window loads: the Shell keeps its grab then and renews the
+  lease up to a second later, and until it did a press at a start, after a
+  window crash or behind Retry reached neither VOCO nor the app.
+- Before GNOME 48 the Shell shows each key to the input method ahead of its own
+  grabs, and IBus types Super with a letter's key into the focused field where
+  the layout has no Latin letter there. The companion therefore overrides
+  `vfunc_filter_key_event` on GNOME 46 alone, through the Shell's
+  `InjectionManager`, so that IBus is told of a Latin X, which it leaves alone,
+  when the X key goes down under Super there while the companion holds Super+X.
+  Never let a key pass by the input method instead: it overtakes the Insert of
+  a paste that IBus still holds, the app pastes nothing, and VOCO counted the
+  words as typed. GNOME's own Super shortcuts stay as GNOME has them. Only a
+  headless Shell shows either fault; a nested one reads its keys another way.
 - On X11 the shortcut is grabbed on the root window and on every child of it,
   and the actor follows windows as they become children of the root or leave
   it for a frame. A window manager that keeps a modifier key, as Mutter keeps
@@ -1153,22 +1417,42 @@ and the update check. [The snap](#the-snap) lists its rules.
   delivers a replayed key ignoring grabs on the root: with the root grab alone,
   Super+X did nothing in GNOME's X11 session and its x reached the app. Only
   the root grab decides whether a registration succeeded; the others' errors
-  are ignored, and unregistering removes them all. The full-app `super-key`
-  case covers it with a stand-in that keeps Super the same way.
+  are ignored, and unregistering removes them all. The X server ends a grab with
+  its window: when VOCO's own popover closed under Super+X, nobody heard the
+  release, and the press did nothing. So the actor remembers the window a press
+  came through, and asks for the key itself once that window has gone (`Held`).
+  The full-app `super-key` case covers both with a stand-in that keeps Super the
+  same way.
 - That grab names a key by its number, so on X11 the shortcut follows the
   keyboard: it is the key that types its letter or symbol in the layout in use
-  (`layout.rs` in the vendored global-hotkey), and of two such keys the one that
-  needs fewer modifiers: British types [ with AltGr+8 too. Where the layout in
+  (`layout.rs` in the vendored global-hotkey). Where the layout in
   use has no such key, as Russian has no X, it is the key of the keymap's first
   layout that has one, and where none has, as with Russian alone, the letter's
   or digit's place on a US keyboard, which is also the name Settings' recorder
-  gives it. Never look a letter up by its capital: a letter is the key that
-  types it without Shift, since a Turkish keyboard has I on its ı key, not its i
-  key, and Mongolian has X on its minus key too. A digit that takes AltGr
-  doesn't count either. Settings refuses ı, whose capital the parser would read
-  as the i key; with Shift it types I, and no key event tells it from the i key
-  of a US keyboard. Never take the first key that has the symbol anywhere in the
-  keymap: with US and French that was Q for Super+A.
+  gives it: refused there, no letter could be a shortcut. Never look a letter up
+  by its capital on any level: it is the key that types it without Shift, or
+  with Shift where the shortcut has Shift. Mongolian has X on its minus key too,
+  and a Turkish keyboard has i on one key and I, with Shift, on another, the ı
+  key. So there Ctrl+Alt+I is the i key and Ctrl+Shift+I the ı key, which
+  Settings records by those names: no key event tells the ı key with Shift from
+  the i key of a US keyboard. The chord VOCO adds for its own Shift during a
+  dictation stays on the shortcut's own key (`typed_keysym`), or a press to stop
+  would be lost. Settings refuses ı and İ, which the parser can't tell from I,
+  and every other accented letter: a layout that has é on the key marked W on a
+  US keyboard, as BÉPO does, has w on another key, which the shortcut would be.
+  On the number row it names the key by its digit, as French has é and 2 on one
+  key, except for Hungarian ö, whose 0 is elsewhere. A digit is the key in its
+  US place wherever that types it at all, else one that types it without AltGr.
+  Of two keys that type any other symbol it is the one that needs fewer
+  modifiers: British types [ with AltGr+8 too, Neo has the arrows on letters,
+  and Russian has / by itself beside the left Shift, and with Shift on its
+  backslash key. With Shift in the shortcut the order of those last two doesn't
+  hold: Settings names a key's Shift symbol by the symbol that key types alone. A
+  number pad key records by its place, such as Numpad7, since Num Lock and the
+  layout change what it types, and X11's grab and the IBus engine take it by that
+  place; recorded as 7 or Home, it was a main key's shortcut and did nothing. The
+  snap's GNOME shortcut refuses it. Never take the first key that has the symbol
+  anywhere in the keymap: with US and French that was Q for Super+A.
 - The actor moves the shortcut at each change of layout or keymap
   (`follow_layout`), which it hears of through XKB alone: the server sends no
   MappingNotify to a client that uses XKB. Found once, when VOCO started, the
@@ -1176,12 +1460,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   afterwards, as a desktop's settings daemon does at login, its own key did
   nothing and typed its letter into the app. The actor takes the new key before
   it gives up the old one: where another program holds the new one, for good or
-  until it has followed the change too, the shortcut stays on the old key, a
+  until it has followed the change too, as a desktop moves its own shortcuts on
+  the same events, the shortcut stays on the old key, a
   line in the log says so, and VOCO asks again after 250 ms and then twice as
-  long each time, up to a minute. Only then does the actor wake without an
-  event. Flush the moved grabs before it waits again: left in its buffer, the
-  windows kept the key of the layout before while the root had the new one, and
-  in GNOME, which delivers through the windows, neither key worked. The layout
+  long each time, up to a minute. The actor wakes without an event only for that
+  and for a release nobody reports (`Held`). Flush the moved grabs before it
+  waits again: left in its buffer, the windows kept the key of the layout before
+  while the root had the new one, and in GNOME, which delivers through the
+  windows, neither key worked. The layout
   is that of the keyboard the person last typed on (`typed_on`), never of the
   XTEST keyboard, where VOCO's own paste keys come from: where the physical
   keyboards alone had the layout, each paste moved the shortcut to its US key,
@@ -1194,7 +1480,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   posts fallback arbitration only when the config revision or the decision changes,
   otherwise once a second, and the main-thread closure re-checks its inputs. It
   logs a failure once until it changes (`FallbackFailure`): another program that
-  holds the shortcut on X11 fails every pass alike.
+  holds the shortcut on X11 fails every pass alike. The snap ships no engine to
+  listen to, so on X11 it makes these passes alone (`shortcut_passes`).
+- The page's shortcut heartbeat costs some 30 wake-ups, in both of WebKit's
+  processes and VOCO's. Once a second at rest it was most of what VOCO woke the
+  processor for, so `heartbeat_pace` names 30 s while nothing acts on it. Only
+  arming the IBus engine and admitting a Chromium start do, and both keep their
+  3 s. Whatever else comes to act on it belongs in the listener's `needed`, or it
+  sees a heartbeat half a minute old. The listener looks only twice a second, and
+  a tab's first press can come before it has: a start asks the page itself
+  (`page_takes_start`).
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll
@@ -1249,7 +1544,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shell's `EnableExtension` where Shell has found the companion, and never
   reports `restart`, which no sign-in would end. Where a policy locks the list
   with the companion on it, setup changes neither list and reports `blocked`,
-  since the Extensions app can't turn it on either. The snap can't
+  since the Extensions app can't turn it on either. Setup never changes GNOME's
+  switch for the extensions a person added (`disable-user-extensions`) either,
+  but GNOME sets it by itself when Shell crashes within a minute after sign-in,
+  and VOCO's shortcut is then dead from the next sign-in. So that `blocked` names
+  the `gsettings` command that undoes it, beside the Extensions app, which Ubuntu
+  doesn't install. It never says that all extensions are off: Ubuntu's own, such
+  as its dock, stay on. The snap can't
   enable extensions, since GNOME's Extensions interface is out of its reach. For
   the snap the companion is optional: setup never asks for it, and Settings offers
   its page on extensions.gnome.org, opened through the portal, as a top-bar meter
@@ -1292,15 +1593,27 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shell a primary click on the pill stops or opens Settings, and other buttons,
   Menu and Shift+F10 open the menu: from GNOME 50, the panel's click gesture must
   leave primary presses and touches to the pill.
-- Only the tray's menu offers Start dictation, so a text sends the person
-  there only where that menu can be opened: not while the companion is
-  attached, not without a StatusNotifier host, and never in Sway, whose own
-  bar shows the icon without its menu. Rust decides it (`tray_starts` in
-  `shortcut_readiness.rs`) and `shortcutPresentation.ts` alone words it; no
-  shortcut detail from Rust names the tray. Without a tray the texts give the
-  `voco --toggle` binding, or first the sign-in the shortcut waits for, and
-  Hide to tray says nothing while the shortcut still waits: the notice that it
-  can't reach VOCO yet says what for.
+- Only the tray's menu offers Start dictation, so a text sends the person there
+  only where that menu can be opened: not while the companion is attached, not
+  where nothing shows tray icons, and never in Sway, whose own bar shows the
+  icon without its menu. A StatusNotifier host shows them. In an X11 session
+  without one the tray library shows an X11 icon with the same menu, so VOCO
+  asks the X server whether anything owns the screen's tray selection
+  (`_NET_SYSTEM_TRAY_S0` on the first): i3's bar does, and nothing does in
+  GNOME without an extension or in i3 without a bar. Rust decides it
+  (`tray_starts` and `tray_shown` in `shortcut_readiness.rs`) and
+  `shortcutPresentation.ts` alone words it; no shortcut detail from Rust names
+  the tray, and the panel's line in Help (`other_desktop` in `panel_setup.rs`)
+  names no key and no menu. Without a tray the texts give the `voco --toggle`
+  binding, or first the sign-in the shortcut waits for, and Hide to tray says
+  nothing while the shortcut still waits: setup's last screen or, for someone
+  who hasn't seen it since the start, the notice that it can't reach VOCO yet
+  says what for. While Rust is asked again, as when a window opens or the
+  shortcut changes, the last answer about the tray holds (`unknownShortcut`),
+  and Hide to tray says nothing, which leaves its one notice for when VOCO
+  knows. A text that can't go by that answer, as when the panel check itself
+  fails, names what works everywhere: the shortcut that starts a dictation also
+  stops it, VOCO opens from the app menu, and signing out quits it.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns
@@ -1318,16 +1631,29 @@ and the update check. [The snap](#the-snap) lists its rules.
 - On GNOME the fallback tray needs an AppIndicator extension. Ubuntu turns one
   on; Debian 13 and Fedora 44 don't, so there the companion is VOCO's only
   top-bar presence. When 20 s after startup neither the companion is attached nor
-  a StatusNotifier host owns its name, VOCO notifies once with what the panel
+  anything shows tray icons (`tray_shown`), VOCO notifies once with what the panel
   still needs (`missing_top_bar_detail`): after a fresh install, where the
   installer has enabled it, only the sign-in that loads it. Where the same
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
   stays silent: two notices at the same moment asked for one sign-in.
+- Where the companion is attached but GNOME still runs the one from before an
+  upgrade, VOCO says at the same moment that its update waits for a sign-in
+  (`PANEL_UPDATE_WAITS`): only the panel's check told them apart, so after
+  Install update or an upgrade by hand nobody learned it. Once for each release:
+  a note in the runtime folder holds it, and `voco --setup-panel`, which the
+  guided installer runs before it opens VOCO, writes the note too.
+- The notices of a start wait while setup is open (`setup_window.rs`): they
+  came down over its voice test and said what its last screen says in place.
+  Setup finished since the start, the shortcut's is dropped, the panel's update
+  counts as said, and the top bar's comes only where that screen left it unsaid.
+  Setup put away unfinished, they come then. None comes once VOCO has given up on
+  its window, where nobody could do what they say: the next start says it, so the
+  panel's update isn't noted as said then.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
-  AppIndicator reports no clicks); Settings and Review are explicit menu
-  destinations.
+  AppIndicator reports no clicks); Settings and Review are explicit
+  destinations, in the menus and in VOCO's own window.
 - VOCO's own layout never moves the microphone when dictation starts or stops: the
   companion's meter opens on its left, and the fallback tray shows no label at
   Ready or while dictating. Only startup and setup labels add width.
@@ -1376,27 +1702,42 @@ and the update check. [The snap](#the-snap) lists its rules.
   keys, setup says what, offers the same keys again and VOCO's other presets,
   and only then lets the person finish without a shortcut.
 - Setup's last step names the shortcut to press and, for a Super chord, says
-  Super is the key with the Windows or logo symbol. Where VOCO will start at
+  Super is the key with the Windows or logo symbol. On X11, while something else
+  holds the shortcut, it says so instead (`shortcutHeld`). Where VOCO will start at
   login, it says first that VOCO is running now: "starts when you sign in" on
   its own reads as a request to sign in again.
 - Finish must flush capture and recognition successfully. Check the desktop input
   prerequisites without sending keys or changing the clipboard; only then save
-  completion. A Say it or a dictation after the passed voice test never takes its
-  result back: the last screen names the shortcut, so people press it before
-  Done. Done returns straight to the hidden tray surface without presenting
-  or focusing a Ready window.
-- No screen of setup is left without a way on. A microphone that fails after the
-  test passed, as at a start from the shortcut, brings back the test and the
-  choice of microphone, and a test that passes returns to where setup was. When
-  Done's own save fails, setup says why and Done saves again.
+  completion. After the passed voice test, a Say it, a dictation that finishes
+  and a start VOCO refuses because it can't type yet leave its result alone: the
+  last screen names the shortcut, so people press it before Done. Done returns
+  straight to the hidden tray surface without presenting or focusing a Ready
+  window.
+- No screen of setup is left without a way on. A dictation whose microphone or
+  recognition fails after the test passed, and a microphone list VOCO can't
+  read, bring back the test and the choice of microphone. A test that passes
+  returns to where setup was. The choice of microphone is open only while its
+  row, which leads back to the test, shows. When Done's own save fails, setup
+  says why and Done saves again.
 
 ### Review and the crash journal
 
 - Normal completion and handled failures clear text and audio and delete the
   active checkpoint; they never expose a saved transcript.
-- Only an earlier exit during a dictation, a replaced renderer, or a Stop or a
-  recognition failure that could neither paste nor copy its remainder, puts
-  text into Review. Review never opens, pastes or retries by itself.
+- Only an earlier exit during a dictation, a replaced renderer, or a Stop, a
+  recognition failure or a failed microphone whose words could be neither pasted
+  nor copied, puts text into Review. Review never opens, pastes or retries by itself.
+- Some desktops show no menu of VOCO's: GNOME without the companion or an
+  AppIndicator extension, Hyprland without a tray, and Sway, whose own bar shows
+  the icon alone. While VOCO runs and no dictation does, a launcher click or
+  `voco` opens its window on all of them, so every page it can open on (the
+  popover, setup, Settings and `ConfigRecoveryPanel`) offers Review while
+  something waits there, and only then, and Help always does. All of them, the
+  tray's menu and the panel's open it through `openReview` in `App.tsx`, never
+  while a dictation runs. No notice, Help
+  text or doc names a menu as the only way to Review: notices say "Open VOCO and
+  choose Review". The window asks only whether something waits
+  (`has_crash_recovery`), never for the text, until the person opens Review.
 - An orderly exit (Quit VOCO, SIGTERM, SIGINT) keeps a running dictation as a
   crash does: words the app hasn't taken are nowhere else, and a sign-out ends
   VOCO by a signal or by its display going away, whichever comes first.
@@ -1405,26 +1746,38 @@ and the update check. [The snap](#the-snap) lists its rules.
   the exit waits for the keys of an X11 paste (`x11_keyboard::end`) and before
   the microphone stops, and nothing changes the journal after it: stopping the
   microphone interrupts the dictation, and an interruption deletes its entry.
-  An exit asked for while VOCO still starts leaves the journal unopened: only a
-  start that goes on can say that it moved a dictation to Review.
+  An exit asked for while VOCO still starts leaves the journal unopened, and so
+  does a start that can't write its tray icons or make its window's folder: only
+  a start that goes on can say that it moved a dictation to Review.
 - A start that moves a dictation to Review says so once, "Dictation saved in
   Review", without any of its words. Never leave words waiting there unannounced:
   the notice waits for a notification service, which a login can start after
   VOCO. Text that couldn't move there, as on a full disk, moves at the next
   dictation, which says so. While it can't, that dictation has no checkpoint:
   its entry would replace the text. A Stop that keeps words there notifies too. A
-  crashed window's words move there at once (`window_died`), and only that move
-  makes its notice name Review.
+  crashed window's words move there at once (`window_died`), and the notice of a
+  window that loads again names Review only for that move.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
   in five minutes. `renderer_replaced` runs on every main page load and on a
   refused reload: toggles wait for the next renderer, the active entry moves to
   Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
-  window loads. After a refused reload, which no full-app case reaches, no
-  renderer comes: the tray's status is `WindowClosed`, whose label and status line
+  window loads. After a refused reload, which that case ends with, no
+  renderer comes, so Rust unmaps the window (`put_window_away`): the last
+  picture of setup, Settings or the popover stayed over the person's apps, and on
+  X11 the hidden window kept the keyboard it got during a dictation. The tray's
+  status is `WindowClosed`, whose label and status line
   say to quit VOCO and open it again, and the shortcut and a second start repeat
-  the notification. Each time it names Review if that crash left words there: the
-  next VOCO doesn't announce them again.
+  the notification. Each time it names Review if words wait there, also from an
+  earlier crash than the last: the next VOCO doesn't announce them again.
+- The journal never holds up a dictation, or a slow disk would take its first
+  words. The microphone opens while the journal still does, and words recognized
+  before then wait in memory, where a quit or a crash loses them. Stop gives the
+  disk half a second to delete the checkpoint; then the next dictation can start,
+  also one a press during Stop asked for. The deletion goes on by itself and
+  notifies if it fails, and the next journal opens after it.
+  The journal's commands wait for the disk outside the async runtime: with one
+  processor, one thread there answers every command of the window.
 - The journal is owner-only, bounded, local and text only, never audio. Keep
   earlier entries until the user discards them: at most five, the oldest evicted
   by a sixth. Without a checkpoint dictation continues and notifies. The state
@@ -1468,19 +1821,60 @@ and the update check. [The snap](#the-snap) lists its rules.
   Every `apt-get install` it runs waits up to two minutes for another program's
   lock (`DPkg::Lock::Timeout`), as the update helper's does: `apt-get` alone
   fails at once, and the verified download is lost. Behind the progress display
-  APT waits without a word, so the installer first says that it waits, and APT
-  and dpkg write English (`LC_ALL=C.UTF-8`): the display knows their routine
-  lines by that text, and any other line ends it.
-  The person may go back to an earlier release (`--allow-downgrades`), and the
-  installer says so before the download.
+  APT waits without a word and never names the program that holds the lock, so
+  the installer first says that it waits, and for which program. APT and dpkg
+  write English there (`LC_ALL=C.UTF-8`): the display knows their routine lines
+  by that text, and any other line ends it.
+  On Fedora rpm waits for another program's transaction without a word and without
+  end wherever its stdin is a terminal, `rpm -q` too, and fails at once anywhere
+  else. DNF's own lock covers only another DNF. So the installer waits for rpm's
+  lock itself before DNF starts, for two minutes and saying so in the same words,
+  and gives no `rpm` it runs the terminal. Then it starts DNF whatever holds the
+  lock, which goes on waiting at a terminal: a long update never costs the
+  verified download, and `/proc/locks` can't tell two btrfs subvolumes' files
+  apart. The update helper waits as long, and once more where DNF failed because
+  another program took the lock just before its transaction.
+  The person may go back to an earlier release (`--allow-downgrades`; DNF needs
+  no option), and the installer says so before the download.
+  An error of the package manager doesn't say that VOCO isn't installed: APT also
+  fails for another package that was left half configured, after it installed
+  VOCO. Ask the package database whether this run installed exactly this release,
+  and where it did, go on and say that something else failed.
+  Ctrl+C ends the installer with 130 there too, as its page says, and it says
+  whether VOCO is installed. APT and DNF end then as at any error, or finish as if
+  nothing had happened, and sudo can keep the press from the installer, so a fixed
+  root wrapper notes it in every run, with the progress display or without. Where
+  sudo-rs runs APT for a pipe, as behind the display, only APT itself gets the
+  press, so it stays without the wrapper, and the installer hears the press itself.
+  A sudo policy that permits only APT or DNF keeps the plain command.
+  Ask for a password (`sudo -v`) only where sudo wants one for what runs next: `-v`
+  asks an account that one of its rules lets in without, as a cloud image's has,
+  if another of its rules wants one.
+  Over the same release the package is installed again, which repairs it:
+  `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
+  reinstall a release that is unpacked but not configured, as after a package's
+  script failed, and `dnf reinstall` installs nothing where that release isn't
+  installed. Where rpm lists this release beside an earlier one, as after a DNF
+  that was stopped at its very end, only `dnf reinstall` leaves one. Decide again
+  before APT's second run under sudo-rs.
+- What would make an installation pointless stops the installer before the
+  download: a tool the installer needs (it names every one that is missing, and
+  the command that installs them), a system VOCO can't run on, an account that
+  isn't allowed to use `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
+  text console) it ends after the installation, with status 0. It never ends a
+  VOCO that still runs from the replaced program: each of its endings says to
+  quit it. Run by `sh`, it continues in bash.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
-  `/usr/bin/voco`, not an earlier PATH entry.
+  `/usr/bin/voco`, not an earlier PATH entry. It moves the VOCO it starts out of
+  the terminal's systemd unit into one of VOCO's own
+  ([When memory runs out](docs/linux-packaging.md#when-memory-runs-out)), or VOCO
+  and the terminal's shell would end together.
 - **Install update** follows the installer's verification, in VOCO's own code:
   download the release's `voco_checksums.txt`, its signature and the one
-  package for this system (the `.deb` where `apt-get` and `dpkg-query` exist,
-  otherwise the RPM), only from that release's GitHub assets, into an
+  package for this system, by the installer's rule above
+  (`PackageKind::of_this_system`), only from that release's GitHub assets, into an
   owner-only folder; check the signature with `gpgv` against the release key
   VOCO carries and its fingerprint, then the package's SHA-256 and its name,
   version and architecture. A failure installs nothing, deletes the download
@@ -1491,9 +1885,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   folder, owned by the user who asked, and the release version, copies the
   three files the version names where VOCO's user can no longer change them,
   checks the signature and checksum again, refuses a release not newer than the
-  installed one, and runs exactly `apt-get install` or `dnf install` on that
-  copy, with no other argument from VOCO. The package
-  manager must then report exactly that release. Cancel counts until the
+  installed one, or while another update runs (a lock its package manager keeps
+  too), and runs exactly `apt-get install` or `dnf install` on that copy, with
+  no other argument from VOCO. An install that has begun outlives a VOCO that was
+  quit: the package manager and every script and hook it starts write to a pipe
+  of the helper's own, never to VOCO's, where a hook of APT's ended at its next
+  line and APT stopped before dpkg. The package
+  manager must then report exactly that release, and where it does, its error
+  over another package fails nothing. Cancel counts until the
   password prompt, the checks after the download and a wait for dictation
   included, and is refused from then on. After an install that succeeded, this
   VOCO starts no recognition and no other install, even when its restart
@@ -1521,13 +1920,26 @@ and the update check. [The snap](#the-snap) lists its rules.
   Every Debian dependency needs its Fedora name in `DEBIAN_TO_FEDORA`
   (`scripts/rpm_package.py`), and the spec requires exactly those. The RPM's
   only scriptlet is `packaging/rpm/post.sh`, the same best-effort rule
-  application as the Debian `postinst`. It owns only VOCO's folders and the
+  application as the Debian `postinst`, which also has the systemd of everyone
+  signed in read the drop-ins below; Fedora's systemd does that for every
+  package. It owns only VOCO's folders and the
   shared ones no dependency creates, declares no weak dependencies or
   configuration files, and keeps automatic requires and provides off for the
   private speech runtime. `check-devops.sh` checks the spec and the mapping, and
   `verify-rpm-package.sh` the built package. CI's Debian 13 and Fedora 44 jobs
   install the dependencies by those names (`scripts/distro-dependencies.py`) and
   run the speech runtime there; hosted CI never builds a package.
+- GNOME, KDE Plasma, Cinnamon from 6.8 and Fedora's Sway put VOCO in a systemd unit
+  of its own, and systemd's default for a user's units, `OOMPolicy=stop`, ends the whole
+  unit once Linux's memory killer takes one of its processes: VOCO was gone
+  without a word where it would have replaced a lost speech worker or window
+  itself. The packages carry drop-ins with `OOMPolicy=continue` for exactly those
+  units ([When memory runs out](docs/linux-packaging.md#when-memory-runs-out)).
+  systemd takes the setting only from a unit's creator or its files, never for a
+  unit that runs, and a scope VOCO made for itself would lose the name the
+  desktop and `activation.rs` know it by. Their names follow the names of
+  `VOCO.desktop`, `voco-login.desktop` and the program: rename any of them and
+  `scripts/unit_drop_ins.py` together.
 
 ### The snap
 
@@ -1565,11 +1977,38 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictation and closes any portal session when it reads the origin locked or
   no longer active. Until `login-session-observe` is
   connected, both checks reject (`no-mutation`), on X11 as on Wayland, and
-  Start is refused with the `snap connect` remedy. AppArmor logs each read it
-  refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
-  every ten seconds, and at each check, whether the plug is back.
+  Start is refused with the `snap connect` remedy. The voice test, Say it and
+  the Settings microphone test open no microphone then either
+  (`confinement::recording_access`), since no lock could close it. AppArmor logs
+  each read it refuses, so the read each second stops at a refusal, and VOCO
+  asks `snapctl` every ten seconds, and at each check, whether the plug is
+  back. A refusal during a dictation stops it as a lock does and names the
+  permission: from then on no lock could stop it. In a snap that started
+  without the plug, the lock watch binds within about a second of logind
+  answering it, and doesn't wait out its up to 30 s, since a recording may
+  start from then on. Where
+  logind answers and VOCO's window is in no login it knows, as on a VNC desktop,
+  the tries stay up to 30 s apart, as everywhere else.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
+- A screen reader finds only the frame of the snap's window. Since 2.48,
+  WebKitGTK's web process puts the page in the accessibility tree only once it
+  owns a name on the accessibility bus
+  (`<application id>.Sandboxed.WebProcess-<UUID>`), WebKit's sandbox on or off.
+  Of snapd's interfaces only `desktop-legacy` and `unity7` have rules for that
+  bus, and neither allows RequestName; a `dbus` slot takes only the session or
+  system bus. So neither the recipe nor a store request can allow it. The docs
+  and the store listing send people who use a screen reader to the `.deb`; take
+  that back only once a screen reader reads the snap in a VM.
+- An update can go in under a running VOCO: snapd waits for it to quit for 14
+  days at most, and not at all when told to ignore it. The snap's profile then
+  lets only the new revision change its own folders, so the old process can
+  save no setting, checkpoint or typing permission. It knows by the `current`
+  link beside its revision (`confinement::replaced`), starts nothing any more
+  and says `VOCO was updated. Quit VOCO and open it again.` A dictation under way
+  isn't stopped for it and ends with that said in a notification. Promise
+  nothing about its last words: in a VM the end of one was lost, and why isn't
+  known.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left
   holding the selections (`confinement::end_clipboard_helpers`). snapd counts
   every process in the app's cgroup as the app still running and holds a
@@ -1658,6 +2097,7 @@ cargo clippy --locked --all-targets --all-features --manifest-path apps/desktop/
 python3 scripts/verify-glib-backport.py
 python3 scripts/test-glib-variant.py --output "$(mktemp -d)/voco-glib-check"
 cargo test --locked --all-targets --features update-helper --manifest-path apps/desktop/src-tauri/Cargo.toml
+python3 scripts/test-shortcut-actor.py
 npm run build
 ```
 

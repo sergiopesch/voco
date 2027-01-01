@@ -4,6 +4,34 @@ import { ackBrowserStop, refreshShortcutHeartbeat, releaseBrowserRecording, trac
 import { isBrowserTrigger, type DictationTriggerAction } from "@/lib/dictationTrigger";
 
 const TOGGLE_EVENT = "voco:toggle-dictation";
+const HEARTBEAT_EVENT = "voco:shortcut-heartbeat";
+const HEARTBEAT_MS = 1_000;
+
+/** Says that the page handles the shortcut: now, whenever `beat` is called, and
+ * again after the pause that each answer names, a second at least and without
+ * an answer. */
+export function keepShortcutHeartbeat(say: (ready: boolean) => Promise<number>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const next = (pause: number) => {
+    clearTimeout(timer);
+    if (!stopped) timer = setTimeout(beat, pause > HEARTBEAT_MS ? pause : HEARTBEAT_MS);
+  };
+  function beat() {
+    if (stopped) return;
+    next(HEARTBEAT_MS);
+    void say(true).then(next).catch(() => {});
+  }
+  beat();
+  return {
+    beat,
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      void say(false).catch(() => {});
+    },
+  };
+}
 
 export function shouldMarkHotkeyHandlerReady(
   dictationListenerRegistered: boolean,
@@ -100,12 +128,14 @@ export function useGlobalShortcut(
 
   useEffect(() => {
     if (!dictationListenerRegistered || !canHandleHotkey) return;
-    const refresh = () => { void refreshShortcutHeartbeat(true).catch(() => {}); };
-    refresh();
-    const timer = window.setInterval(refresh, 1_000);
+    const heartbeat = keepShortcutHeartbeat(refreshShortcutHeartbeat);
+    // Rust names a long pause while nothing acts on a heartbeat, and asks for
+    // one as soon as something does.
+    const asked = getCurrentWindow().listen(HEARTBEAT_EVENT, heartbeat.beat);
+    asked.catch((error) => console.warn("Failed to register shortcut heartbeat listener:", error));
     return () => {
-      window.clearInterval(timer);
-      void refreshShortcutHeartbeat(false).catch(() => {});
+      void asked.then((cleanup) => cleanup()).catch(() => {});
+      heartbeat.stop();
     };
   }, [canHandleHotkey, dictationListenerRegistered]);
 

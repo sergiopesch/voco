@@ -36,20 +36,22 @@ export function superKeyHint(hotkey: string): string | null {
     : null;
 }
 
-export function unknownShortcut(hotkey: string): ShortcutDiagnostics {
-  return { hotkey, route: null, state: "unknown", detail: "Shortcut availability has not been verified." };
+/** Until VOCO has an answer about these keys. What `last` said of the desktop
+ *  rather than of its keys still holds: a tray that isn't there, or Sway. */
+export function unknownShortcut(hotkey: string, last?: ShortcutDiagnostics | null): ShortcutDiagnostics {
+  return { hotkey, route: null, state: "unknown", detail: "Shortcut availability has not been verified.",
+    ...(last ? { byHand: last.byHand ?? null, trayStart: last.trayStart !== false } : null) };
 }
 
 export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagnostics | null, desktopInput?: DesktopInputStatus | null) {
-  const current = observation && observation.hotkey === hotkey ? observation : unknownShortcut(hotkey);
+  const current = observation && observation.hotkey === hotkey ? observation : unknownShortcut(hotkey, observation);
   const available = current.state === "available" && current.route !== null;
   // Where only a desktop binding reaches VOCO, the saved shortcut isn't the
   // keys the person presses, so nothing names it as theirs.
   const desktopBinding = current.route === "desktop-binding";
   const keys = desktopBinding ? null : hotkey;
   const byHand = current.byHand ?? null;
-  // About the desktop, not the keys: it holds for a shortcut only just saved.
-  const trayStart = observation?.trayStart !== false;
+  const trayStart = current.trayStart !== false;
   const waitsFor = desktopInput?.shortcutWaitsFor;
   const anyApp = !trayStart && waitsFor === "login"
     ? `${desktopInput?.detail} Until then, you can ${bindStep(byHand)}.`
@@ -70,9 +72,12 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
       : desktopBinding
       ? start
       : `Shortcut configured: ${hotkey}. ${start}`,
-    /** The notice after Hide to tray: what starts a dictation now. Null where
-     *  nothing does yet, which Rust's own notice says with what it waits for. */
+    /** The notice after Hide to tray: what starts a dictation now. Null while
+     *  VOCO doesn't know, and where nothing does yet: setup's last screen or, for
+     *  someone who hasn't seen it since the start, Rust's own notice says what it
+     *  waits for. */
     ready: available ? press(keys ?? BOUND_KEY)
+      : current.state === "unknown" ? null
       : trayStart ? "Click where you want the text, then choose Start dictation in the VOCO tray menu."
       : waitsFor ? null
       : press(BOUND_KEY),

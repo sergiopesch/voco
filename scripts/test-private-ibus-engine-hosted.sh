@@ -9,7 +9,6 @@ case "${1:-}" in
   --application-delivery) TEST_SCRIPT="test-application-delivery.sh"; export VOCO_DELIVERY_SUITE=applications ;;
   --browser-delivery) TEST_SCRIPT="test-application-delivery.sh"; export VOCO_DELIVERY_SUITE=browser ;;
   --gnome-panel)
-    : "${VOCO_NATIVE_DEPS:?Set the installed or extracted Xvfb root/usr}"
     : "${VOCO_PANEL_EVIDENCE_DIR:?Set a fresh directory for GNOME evidence}"
     TEST_SCRIPT="test-gnome-panel.sh"
     ;;

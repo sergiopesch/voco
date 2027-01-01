@@ -16,7 +16,9 @@ your computer. To set VOCO up, see [Install VOCO](install.md).
 You can also start and stop from the tray menu. The GNOME panel replaces the
 tray icon and can stop a dictation, but you start with the shortcut. If a VOCO
 window is open when you press the shortcut, VOCO hides it instead of starting.
-Click in your app and press the shortcut again.
+Click in your app and press the shortcut again. In an X11 session the small
+window that VOCO's launcher opens closes as you press the shortcut, so there
+VOCO starts at once and types in the app you used before.
 
 You can press the shortcut again while VOCO still types your last words. The
 next dictation starts as soon as they are in, so wait for **Listening** before
@@ -25,6 +27,11 @@ words went to the clipboard or to [Review](#review), that the dictation was
 interrupted or that it heard nothing, it doesn't start the next one: see to your
 words or your microphone, then press the shortcut again. Nor does it when the last words took more than 10 seconds, as
 they can while the speech model [still loads](#limits). A notification says so.
+
+When VOCO ends a dictation by itself, at its time limit or because something
+went wrong, a press while it still types your last words, or within a second and
+a half after them, counts as your stop. VOCO then starts nothing and shows
+**Dictation had already stopped**. Press the shortcut again to start.
 
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen
@@ -52,6 +59,18 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
 
 - Text follows focus. If you switch windows while you speak, the next phrase
   goes to the new window.
+- In a spreadsheet, open the cell for editing first, with F2 or a double-click.
+  In a cell that is only selected, each phrase replaces the one before it.
+- You can use the keyboard while VOCO types, but on Wayland a letter you type
+  just as a phrase arrives can come out as a capital, because VOCO holds Shift
+  for that moment.
+- In an X11 session your words wait while no app has the keyboard, as before the
+  first window opens or after the last one closes. After about 3 seconds VOCO
+  shows **VOCO is waiting to type**. The words go to the next window that gets the
+  keyboard. If you stop first, or your microphone fails, VOCO copies what still
+  waits. The desktop counts as no app, also a text box on it, such as a note or a
+  file's new name: stop, then press Shift+Insert or Ctrl+V there. With no window
+  open, a launcher such as rofi or dmenu gets no words either.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep
@@ -82,6 +101,39 @@ copies the words it didn't type to the clipboard and shows
 check it first, then press Shift+Insert or Ctrl+V. If the copy also fails,
 VOCO saves the text in [Review](#review) and shows **Dictation saved in Review**.
 
+If an app is busy, VOCO waits for it. When no app has taken a phrase after
+about 3 seconds, VOCO shows **VOCO is waiting to type** and holds back your next
+words until an app takes that phrase. What to do depends on why:
+
+- **The app hangs:** wait. The phrase appears once the app responds, and VOCO
+  types the rest after it. If you paste the phrase there yourself, it appears
+  twice.
+- **You weren't in a text field:** click in one and press Shift+Insert or Ctrl+V.
+  VOCO types the rest after the phrase. Clicking alone isn't enough, because
+  VOCO never types a phrase again by itself.
+
+If you stop first, or your microphone fails, VOCO copies the phrase and all the
+words after it to the clipboard and shows **Dictation copied to clipboard**. The
+same two rules apply.
+If you copy something else while VOCO waits, your words wait until you stop.
+Until you paste them they are only on the clipboard, so copying something else
+after you stop, or dictating again, replaces them, even if the app was only busy.
+
+On GNOME, a menu of the top bar, a dialog of GNOME's own or the overview takes
+the keyboard while it's open. With [VOCO's panel](install.md#gnome-panel) turned
+on, your words wait and go into your text field once you close it. After about 3
+seconds VOCO shows **VOCO is waiting to type** and says what to close. To stop,
+close a menu or dialog first: while it's open, neither your shortcut nor a click
+on the panel stops VOCO. If you stop while the overview is open, VOCO copies the
+words to the clipboard instead. Without the panel, words said then can be lost,
+so close the menu before you go on.
+
+With a clipboard manager running, and on a few less common Wayland desktops,
+VOCO often can't tell whether an app took a phrase. It may then go on typing and
+show nothing, so an app that hangs can miss words, and so can a dictation with
+no text field in use. Check that your words appear as you speak. Klipper, which
+comes with KDE Plasma, doesn't get in the way.
+
 ## Controls
 
 | Control | What it does |
@@ -90,7 +142,7 @@ VOCO saves the text in [Review](#review) and shows **Dictation saved in Review**
 | Tray menu | Open the tray icon's menu for **Open VOCO**, **Start dictation** or **Stop dictation**, **Settings**, **Review**, **Change shortcut** and **Quit VOCO**. |
 | GNOME panel | Seven bars move with your voice. Click to stop while you dictate, or to open Settings. |
 | GNOME panel menu | Right-click or middle-click the panel, or press Menu or Shift+F10 on it, for **Settings**, **Review**, **Stop dictation** and **Quit VOCO**. |
-| Popover | Shows VOCO's status, your shortcut and your microphone, with **Help** and **Hide to tray**. |
+| Popover | Shows VOCO's status, your shortcut and your microphone, with **Help** and **Hide to tray**, and **Review** while words wait there. |
 
 On GNOME the tray icon needs an AppIndicator extension. Ubuntu includes one;
 Debian 13 and Fedora 44 don't turn one on, so there the GNOME panel is VOCO's
@@ -102,7 +154,8 @@ Settings has five pages: **Settings** for your microphone, spelling and
 VOCO from your app menu shows the popover, even when VOCO wasn't running, except
 while you dictate. Started from a terminal or by your desktop's startup apps,
 VOCO stays in the tray. To quit, choose **Quit VOCO** in the tray or panel
-menu; the panel offers it only while you aren't dictating.
+menu; the panel offers it only while you aren't dictating. If your desktop shows
+neither, run `pkill -x voco`.
 
 ## Microphone
 
@@ -121,7 +174,8 @@ VOCO uses your system's default microphone unless you choose another on the
 - **X11 with PulseAudio itself:** VOCO's window records there, and Settings
   shows **Input device** instead. Until you choose, VOCO records from your
   system's default input, as long as the list offers it; virtual inputs
-  aren't offered. **Test microphone** opens a sound check with a live level.
+  aren't offered. **Test microphone** opens a sound check with a live level,
+  which closes when the screen locks.
   If the chosen microphone is missing, VOCO uses the system default and shows
   **Microphone changed**.
 
@@ -201,7 +255,7 @@ one, after the voice test; you can change it, add more, or skip it.
   list, "this is a test" keeps its "is a", and with WeWork, "we work from home"
   stays too. Other everyday words that spell an entry are written as listed,
   even when you mean the words: with OneNote on your list, "one note" becomes
-  OneNote.
+  OneNote, and with MyChart, "my chart" becomes MyChart.
 - Type an ordinary word in lower case, like "router", so it keeps its usual
   capitals. VOCO still capitalises it at the start of a sentence.
 - A word that sounds exactly like another, such as Stephen and Steven, can still
@@ -248,11 +302,16 @@ To type a shortcut instead, press Esc, type it and choose **Apply shortcut**;
 **Record keys** records again.
 Recording names the key you press rather than the symbol it types, so
 Ctrl+Shift+1 records as `Ctrl+Shift+1`, and a letter on a non-Latin layout as
-its Latin key. On a Turkish keyboard, `I` is the i key, and the ı key can't be
-part of a shortcut. Keys your desktop already uses for something else, such as
-Super+L, don't reach VOCO, so they can't be recorded. In an X11 session VOCO
-says when your desktop or another program holds the shortcut you typed, and
-keeps your earlier one.
+its Latin key. Accented letters such as Ü, and the Turkish ı and İ, can't be
+part of a shortcut, but one on a number key, such as the French é, records as
+the number. Some symbols record as the letter a US keyboard has on their key:
+French Ctrl+Shift+? becomes `Ctrl+Shift+M`, which is then your own M key, so
+choose another key instead. A number pad key records as itself, such as
+`Ctrl+Numpad7`, with Num Lock on or off; the snap on GNOME Wayland can't use one,
+and says so. Keys your desktop already uses for something else, such as Super+L,
+don't reach VOCO, so they can't be recorded. In an X11 session VOCO says when your
+desktop or another program holds the shortcut you typed, and keeps your earlier
+one.
 If your saved shortcut isn't valid, VOCO sets it back to `Super+X` and shows
 **Shortcut reset**. VOCO never changes a valid shortcut you saved.
 
@@ -276,7 +335,7 @@ their menu bar, which takes the pastes that follow. If you chose `Alt+D` or
 
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |
-| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. If none of your layouts has the letter, it is that letter's key on a US keyboard. |
+| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. If none of your layouts has the letter, it is that letter's key on a US keyboard. On a Turkish keyboard, `Ctrl+Alt+I` is the i key, and `Ctrl+Shift+I` the ı key, which types I with Shift. |
 | GNOME 46, 48, 50 or 51 on Wayland | The [VOCO panel](install.md#gnome-panel) handles a `Super+X`, `Alt+D` or `Alt+Shift+D` shortcut and keeps it from the app you are typing in. |
 | Other Wayland desktops | Bind a key to `voco --toggle`, as described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts). |
 
@@ -316,8 +375,14 @@ dictation because it crashed, or because you quit it, signed out or shut down
 before you stopped dictating. The next time it starts, it shows **Dictation
 saved in Review**.
 
-Choose **Review** in the tray menu or the GNOME panel menu. Each
-**Interrupted dictation** has **Copy transcript** and **Discard**, and some of
+While something waits there, VOCO's own window offers **Review** at the top. On
+every desktop, opening VOCO from your app menu shows that window, and so does
+`voco` in a terminal while VOCO runs. If no window opens, VOCO had only just
+started: open it once more. The tray menu and the GNOME panel menu have
+**Review** too, and so does **Help**, under **My words are not appearing**. VOCO
+shows none of your words until you choose it.
+
+Each **Interrupted dictation** has **Copy transcript** and **Discard**, and some of
 its words may already be in your app. VOCO keeps the five most recent entries
 until you discard them.
 
@@ -341,11 +406,15 @@ the packages' folders, and they never read its.
 
 Only your account can read VOCO's settings and recovery files. VOCO doesn't
 save audio in normal use. It also uses private sockets in your session's runtime
-folder, which your system clears when you sign out.
+folder, which your system clears when you sign out. The window's data goes there
+too when VOCO can't make its folder, as when your disk is full or
+`~/.local/share` belongs to another user.
 
 With the `.deb` or RPM, VOCO's only network request asks GitHub which releases
 exist. It runs when VOCO starts, reusing an answer for up to six hours, and
-when you choose **Check for updates**. To check only when you choose, open
+when you choose **Check for updates**. Where no answer comes, as before your
+network is up, it runs again every ten minutes until one does. To check only
+when you choose, open
 **Update settings** on the **Updates** page and set **Update checks** to
 **Only when I choose**. When a newer release exists, **Install update** on the
 **Updates** page downloads it from GitHub, checks it was signed with VOCO's

@@ -17,7 +17,7 @@ echo "$t|$i|$DESKTOP_STARTUP_ID|$XDG_ACTIVATION_TOKEN" >> /tmp/lab-press.log
 """
 
 
-def edges(gaps, times):
+def edges(gaps, times, how="at rest"):
     """Two presses, start then stop, and stop then start: the distance VOCO heard and whether the second counted."""
     rows, wrong = [], []
     for gap in gaps:
@@ -32,12 +32,12 @@ def edges(gaps, times):
                 on = L.recording(); right = on == (kind == "stop-start"); heard = S.toggles(2); ms = heard[-1][0] - heard[-2][0] if len(heard) == 2 else -1
                 rows.append((kind, round(t2 - t1, 3), ms, heard[-1][1] if heard else None, on, right))
                 if not right: wrong.append(ms)
-    L.group("two presses: kind, seconds between them, ms between them as VOCO heard, second counted, microphone open afterwards, right")
+    L.group(f"two presses {how}: kind, seconds between them, ms between them as VOCO heard, second counted, microphone open afterwards, right")
     for r in sorted(rows, key=lambda r: (r[0], r[2])): print(*r)
     L.end()
     for kind, want in (("start-stop", "closed"), ("stop-start", "open")):
         k = [r for r in rows if r[0] == kind]; lost = sorted(r[2] for r in k if not r[5]); kept = sorted(r[2] for r in k if r[5])
-        L.check(f"two presses, {kind}: the microphone is {want} afterwards at every distance", bool(k) and not lost, f"{len(kept)} of {len(k)} right; the second press did nothing at {lost} ms; it counted at {kept} ms, as VOCO heard them")
+        L.check(f"two presses, {kind}, {how}: the microphone is {want} afterwards at every distance", bool(k) and not lost, f"{len(kept)} of {len(k)} right; the second press did nothing at {lost} ms; it counted at {kept} ms, as VOCO heard them")
 
 
 def impatient(times):

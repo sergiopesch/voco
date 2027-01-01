@@ -40,7 +40,7 @@ import {
   writeCachedUpdateState,
 } from "@/lib/updates";
 import { DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, DiagnosticsRequestGate, sameJsonValue, shortcutPresentation, startLaunchDiagnostics, unknownShortcut, withTimeout } from "@/lib/shortcutPresentation";
-import { UpdateCheckCoordinator } from "@/lib/updateCheckCoordinator";
+import { UNANSWERED_CHECK_RETRY_MS, UpdateCheckCoordinator } from "@/lib/updateCheckCoordinator";
 import { createPanelLevelSender } from "@/lib/audioLevel";
 import { useGlobalShortcut } from "@/hooks/useGlobalShortcut";
 import { useDictation } from "@/hooks/useDictation";
@@ -58,8 +58,9 @@ import {
   deriveStatusLabel,
 } from "@/lib/dictationPresentation";
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
-import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { ALREADY_STOPPED, canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, LOCK_AFTER_CLOSE_MS, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
+import { hasCrashRecovery } from "@/lib/crashRecovery";
 import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
@@ -69,6 +70,7 @@ import {
 import type {
   AppConfig,
   AudioDeviceOption,
+  ConfigPatch,
   ConfigSnapshot,
   RuntimeDiagnostics,
 } from "@/types";
@@ -190,8 +192,16 @@ function ResizeHandles() {
   );
 }
 
-/** How long after the popover is shown an X11 focus loss doesn't close it. */
-const POPOVER_FOCUS_SETTLE_MS = 600;
+/** On X11, how long the popover stays open once the focus has left it, unless the focus comes back. */
+const POPOVER_FOCUS_RETURN_MS = 150;
+
+/** A start that is still looking for its microphone. A Stop or a second press
+ * cancels it; `stopped` is true of the Stop. */
+interface StartRequest {
+  cancelled: boolean;
+  stopped?: boolean;
+  triggerId?: string;
+}
 
 export function App() {
   const nativeMicrophone = useNativeCaptureSettings();
@@ -241,13 +251,14 @@ export function App() {
     cursorDeliveryState,
     dictationInProgress,
     takeQueuedStart,
+    takeLateStop,
     discardRecovery,
     finishOnboardingTest,
     toggle,
     onHotkeyPressed,
   } = useDictation({ getCaptureSelection });
   const [testPreparing, setTestPreparing] = useState(false);
-  const startRequestRef = useRef<{ cancelled: boolean; triggerId?: string } | null>(null);
+  const startRequestRef = useRef<StartRequest | null>(null);
   const [activationRequest, setActivationRequest] = useState(0);
   const onboardingHandoffRef = useRef(false);
   const [initComplete, setInitComplete] = useState(false);
@@ -275,10 +286,24 @@ export function App() {
     section: PanelSection;
     id: number;
   }>({ section: "General", id: 0 });
+  // Whether words wait in Review, so VOCO's window offers it where the desktop
+  // shows no menu of VOCO's. Asked as a window opens: only a dictation, which
+  // needs it hidden, and Review itself change the answer.
+  const [reviewWaiting, setReviewWaiting] = useState(false);
+  useEffect(() => {
+    if (surface === "hidden" || surface === "review") return;
+    let current = true;
+    void hasCrashRecovery().then(waiting => { if (current) setReviewWaiting(waiting === true); }, () => {});
+    return () => { current = false; };
+  }, [surface]);
   const [closeRequestId, setCloseRequestId] = useState(0);
+  const [soundCheckStops, setSoundCheckStops] = useState(0);
+  const [soundCheckOpen, setSoundCheckOpen] = useState(false);
   const draftsDirtyRef = useRef(false);
   const shortcutCaptureRef = useRef(false);
   const shortcutCaptureReleasedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** When GNOME last ended a dictation by closing the snap's typing session. */
+  const typingClosedAtRef = useRef(Number.NEGATIVE_INFINITY);
   const handleDraftStateChange = useCallback((dirty: boolean) => {
     draftsDirtyRef.current = dirty;
   }, []);
@@ -380,6 +405,8 @@ export function App() {
           stopSession !== `${runtimeStatusEpoch}:${dictationSessionId}`) return false;
       return toggle(triggerId, action, dictationSessionId);
     }
+    // The lock ends the sound check as it ends a recording.
+    if (triggerId === "session:locked") setSoundCheckStops((stops) => stops + 1);
     const rejectBrowserStart = () => {
       if (action === "start" && isBrowserTrigger(triggerId)) {
         void releaseBrowserRecording(triggerId).catch(() => {});
@@ -389,7 +416,7 @@ export function App() {
     // shortcuts. The session admission in toggle rejects every stale token.
     if (action === "stop" && isBrowserTrigger(triggerId)) {
       if (startRequestRef.current && cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
-        startRequestRef.current.cancelled = true;
+        startRequestRef.current.cancelled = startRequestRef.current.stopped = true;
       } else {
         toggle(triggerId, action);
       }
@@ -401,6 +428,7 @@ export function App() {
     // leave the original request in control.
     if (startRequestRef.current) {
       if (cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
+        startRequestRef.current.stopped = action === "stop";
         startRequestRef.current.cancelled = action === "stop" || !startRequestRef.current.cancelled;
       }
       rejectBrowserStart();
@@ -410,12 +438,16 @@ export function App() {
     // The lock's Stop keeps its own id: it cancels a start in flight, where a
     // person's waits for the microphone to open.
     const locked = triggerId === "session:locked";
+    const sayStopped = () => showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {});
+    // The window shows what the voice test or Say it heard. Where no locked
+    // screen says why it ended, the lock's own `detail` does.
     if (currentState.surface === "onboarding" && currentState.dictationPurpose === "onboarding" && isDictationActive(currentState.status)) {
       if (!canStopOnboardingTest(triggerId)) {
         rejectBrowserStart();
         return true;
       }
-      toggle(locked ? triggerId : "onboarding:test", "stop");
+      toggle(locked ? triggerId : "onboarding:test", "stop", undefined, detail);
+      if (detail) await sayStopped();
       return true;
     }
     // The shortcut ends a Say it check the way it ends dictation.
@@ -424,13 +456,28 @@ export function App() {
         rejectBrowserStart();
         return true;
       }
-      toggle(locked ? triggerId : "words:check", "stop");
+      toggle(locked ? triggerId : "words:check", "stop", undefined, detail);
+      if (detail) await sayStopped();
       return true;
     }
     const currentSurface = currentState.surface;
-    if (currentSurface !== "hidden" && action !== "stop") {
+    if (currentSurface === "popover" && action !== "stop" && !isWaylandSession(runtimeSessionTypeRef.current)) {
+      // On X11 whatever starts a dictation takes the focus from the popover: a
+      // grabbed key, its menu, a click in the browser. That closes it, so it
+      // isn't in the way, though the start comes while the popover still waits
+      // for its focus, or as a short press gives it back. Hidden first, the
+      // window returns the keyboard to the app in front.
+      dismissInteractiveSurface();
+      await hideStatusOverlay().catch(() => {});
+    } else if (currentSurface !== "hidden" && action !== "stop") {
       rejectBrowserStart();
-      if (!dismissInteractiveSurface()) return true;
+      if (!dismissInteractiveSurface()) {
+        // The window asks what to do with it, perhaps behind the app in front.
+        if (draftsDirtyRef.current) {
+          await showNotification("Unsaved shortcut", "Save or discard it in VOCO's window, then start dictation again.").catch(() => {});
+        }
+        return true;
+      }
       await hideStatusOverlay().catch(() => {});
       await showNotification(
         "VOCO hidden",
@@ -443,16 +490,32 @@ export function App() {
     // session has begun counts here too: a Stop that comes in that moment, as
     // the screen lock's does, is queued for it and never dropped.
     const dictationActive = isDictationActive(currentState.status) || dictationInProgress();
-    if (!dictationActive && action === "stop") return true;
+    // GNOME's lock closed the typing session first, which ended the dictation,
+    // so what is left for the lock is to say why.
+    const endedAtLock = triggerId === "session:locked" && performance.now() - typingClosedAtRef.current < LOCK_AFTER_CLOSE_MS;
+    if (triggerId === "session:locked") typingClosedAtRef.current = Number.NEGATIVE_INFINITY;
+    if (!dictationActive && action === "stop") {
+      if (endedAtLock) await sayStopped();
+      return true;
+    }
+    // Before VOCO looks for a microphone: finding none would answer a start.
+    // The tray's menu says Start dictation, and offers it once VOCO has stopped.
+    if (action !== "stop" && takeLateStop() && triggerId !== "tray:start") {
+      rejectBrowserStart();
+      await showNotification(ALREADY_STOPPED.title, ALREADY_STOPPED.body).catch(() => {});
+      return true;
+    }
     const captureState = useStore.getState();
     if (!dictationActive && captureState.captureBackendMode !== "webkit") {
-      const request = { cancelled: false, triggerId };
+      const request: StartRequest = { cancelled: false, triggerId };
       startRequestRef.current = request;
       try {
-        await nativeMicrophone.ensureDefault();
+        await nativeMicrophone.ensureDefault(false, () => request.cancelled);
       } catch (cause) {
         rejectBrowserStart();
-        if (request.cancelled) return true;
+        // A second press takes back a start that showed nothing, so it gets the
+        // reason too. A Stop, such as the lock's, wants none.
+        if (request.stopped) return true;
         const message = errorMessage(cause);
         setError(message);
         await showNotification("Microphone setup required", message).catch(() => {});
@@ -476,11 +539,10 @@ export function App() {
       return true;
     }
     const stopped = toggle(triggerId, action, undefined, detail);
-    if (triggerId === "session:locked" && stopped) {
-      await showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {});
-    }
+    if (triggerId === "typing:closed" && stopped) typingClosedAtRef.current = performance.now();
+    if (triggerId === "session:locked" && (stopped || endedAtLock)) await sayStopped();
     return true;
-  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle]);
+  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, takeLateStop, toggle]);
   const handleStartTest = useCallback(async () => {
     const state = useStore.getState();
     if (startRequestRef.current || isDictationActive(state.status) || state.surface !== "onboarding") return;
@@ -657,7 +719,7 @@ export function App() {
     if (diagnosticsExpiryRef.current !== null) clearTimeout(diagnosticsExpiryRef.current);
     setRuntimeDiagnostics((current) => {
       if (!current) return null;
-      const shortcut = unknownShortcut(useStore.getState().config?.hotkey ?? "");
+      const shortcut = unknownShortcut(useStore.getState().config?.hotkey ?? "", current.shortcut);
       return sameJsonValue(current.shortcut, shortcut) ? current : { ...current, shortcut };
     });
   }, []);
@@ -751,8 +813,8 @@ export function App() {
     );
   }, [configLoaded, settleLaunchDiagnostics]);
 
-  const refreshAuthoritativeConfig = useCallback(async () => {
-    const snapshot = await getConfig();
+  const refreshAuthoritativeConfig = useCallback(async (toChange = false) => {
+    const snapshot = await getConfig(toChange);
     applyAuthoritativeConfig(snapshot);
     return snapshot.config;
   }, [applyAuthoritativeConfig]);
@@ -816,14 +878,16 @@ export function App() {
   );
 
   const applyConfigPatch = useCallback(
-    (patch: Partial<AppConfig>): Promise<void> => {
+    (patch: ConfigPatch): Promise<void> => {
       const requestVersion = configSaveRequestVersionRef.current + 1;
       configSaveRequestVersionRef.current = requestVersion;
       invalidateShortcutDiagnostics();
       configSavePendingCountRef.current += 1;
       const operation = configSaveQueueRef.current.then(async () => {
         try {
-          const authoritativeSnapshot = await saveConfigPatch(patch);
+          // The file may have changed since this window read it, as by hand.
+          const changes = typeof patch === "function" ? patch(await refreshAuthoritativeConfig(true)) : patch;
+          const authoritativeSnapshot = await saveConfigPatch(changes);
           applyAuthoritativeConfig(authoritativeSnapshot);
           if (configSaveRequestVersionRef.current === requestVersion) {
             setSettingsError(null);
@@ -845,7 +909,7 @@ export function App() {
       configSaveQueueRef.current = operation.catch(() => {});
       return operation;
     },
-    [applyAuthoritativeConfig, invalidateShortcutDiagnostics],
+    [applyAuthoritativeConfig, invalidateShortcutDiagnostics, refreshAuthoritativeConfig],
   );
 
   const retryConfigLoad = useCallback(async () => {
@@ -967,10 +1031,25 @@ export function App() {
     void runUpdateCheck(config.updateChannel);
   }, [config?.automaticUpdateChecks, config?.updateChannel, initComplete, runUpdateCheck, updateCheckCoordinator, updatesByStore]);
 
+  // A check gets no answer where VOCO starts with the session and the network
+  // comes later. Left at that, VOCO said nothing of a new release until its
+  // next start, which fails alike.
+  useEffect(() => {
+    if (updateState.status !== "error" || updatesByStore !== false || !config?.updateChannel || !config.automaticUpdateChecks ||
+        updateCheckCoordinator.lastCheckedChannel !== null) {
+      return;
+    }
+    const channel = config.updateChannel;
+    const retry = setTimeout(() => { void runUpdateCheck(channel); }, UNANSWERED_CHECK_RETRY_MS);
+    return () => clearTimeout(retry);
+  }, [config?.automaticUpdateChecks, config?.updateChannel, runUpdateCheck, updateCheckCoordinator, updateState, updatesByStore]);
+
   useEffect(() => {
     if (runtimeStatusEpoch === null || status !== "recording") return;
     // Capture events drive the panel even when WebKit's hidden-window timers
-    // are throttled. Do not subscribe the whole App to audio frames.
+    // are throttled. Do not subscribe the whole App to audio frames. VOCO's own
+    // recorder takes the level with its reads (nativeCapture.ts).
+    if (useStore.getState().captureBackendMode === "native") return;
     const sendLevel = createPanelLevelSender((level) => syncPanelLevel(runtimeStatusEpoch, level));
     return useStore.subscribe((state) => {
       if (state.status === "recording") sendLevel(state.audioLevel);
@@ -992,6 +1071,7 @@ export function App() {
       nativeMicrophoneReady,
       dictationStatus: status,
       dictationSessionId,
+      soundCheckOpen,
       cursorDelivery: cursorDeliveryState,
       cursorRequired,
       cursorSetupState,
@@ -1009,6 +1089,7 @@ export function App() {
     nativeMicrophoneReady,
     runtimeConfigurationError,
     runtimeStatusEpoch,
+    soundCheckOpen,
     status,
   ]);
 
@@ -1184,18 +1265,18 @@ export function App() {
     );
   }, [openSettings]);
 
-  useEffect(() => {
-    return cleanupDeferredListener(
-      getCurrentWindow().listen("voco:open-review", () => {
-        const state = useStore.getState();
-        if (startRequestRef.current || isDictationActive(state.status) || dictationInProgress()) return;
-        if (!dismissInteractiveSurface()) return;
-        setSurface("review");
-        setActivationRequest(value => value + 1);
-      }),
-      "review event listener",
-    );
+  // From VOCO's menus and from its own window.
+  const openReview = useCallback(() => {
+    const state = useStore.getState();
+    if (startRequestRef.current || isDictationActive(state.status) || dictationInProgress()) return;
+    if (!dismissInteractiveSurface()) return;
+    setSurface("review");
+    setActivationRequest(value => value + 1);
   }, [dictationInProgress, dismissInteractiveSurface, setSurface]);
+
+  useEffect(() => {
+    return cleanupDeferredListener(getCurrentWindow().listen("voco:open-review", openReview), "review event listener");
+  }, [openReview]);
 
   useEffect(() => {
     if (!initComplete) return;
@@ -1208,6 +1289,8 @@ export function App() {
         return;
       }
       if (state.surface === "hidden") setSurface(state.config?.onboardingCompleted ? "popover" : "onboarding");
+      // A popover about to close because the click took its focus now stays.
+      surfaceSyncVersionRef.current += 1;
       setActivationRequest(value => value + 1);
       void traceHotkeyEvent("launcher_activation_presented").catch(() => {});
     };
@@ -1241,7 +1324,7 @@ export function App() {
     }
 
     const currentWindow = getCurrentWindow();
-    const shownAt = performance.now();
+    let closing: ReturnType<typeof setTimeout> | null = null;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         dismissInteractiveSurface();
@@ -1252,16 +1335,25 @@ export function App() {
       currentWindow.onFocusChanged(({ payload: focused }) => {
         void traceHotkeyEvent(focused ? "popover_focus_gained" : "popover_focus_lost").catch(() => {});
         if (!isWaylandSession(runtimeSessionTypeRef.current)) {
-          if (focused) return;
-          // X11 can report focus gained and lost again while a window that
-          // was just shown settles: a launcher start's popover closed about
-          // 70 ms after it opened (#204). A loss that soon closes nothing;
-          // a later one, as when the person clicks elsewhere, does.
-          if (performance.now() - shownAt < POPOVER_FOCUS_SETTLE_MS) {
-            void traceHotkeyEvent("popover_focus_loss_ignored").catch(() => {});
-            return;
+          // X11 can report the focus lost and gained again within some 25 ms
+          // while a window that was just shown settles: a launcher start's
+          // popover closed about 70 ms after it opened (#204). How long after
+          // the request that happens depends on how fast the computer shows
+          // the window, so what counts is whether the focus comes back. It
+          // doesn't when the person clicks elsewhere, however soon they do,
+          // and no other loss is reported after that one.
+          if (closing !== null) {
+            clearTimeout(closing);
+            closing = null;
+            if (focused) void traceHotkeyEvent("popover_focus_loss_ignored").catch(() => {});
           }
-          dismissInteractiveSurface();
+          if (focused) return;
+          const version = surfaceSyncVersionRef.current;
+          closing = setTimeout(() => {
+            closing = null;
+            // Asked for again meanwhile, VOCO is presenting the popover anew.
+            if (version === surfaceSyncVersionRef.current) dismissInteractiveSurface();
+          }, POPOVER_FOCUS_RETURN_MS);
           return;
         }
         const version = surfaceSyncVersionRef.current;
@@ -1275,6 +1367,7 @@ export function App() {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       cleanupFocusListener();
+      if (closing !== null) clearTimeout(closing);
     };
   }, [dismissInteractiveSurface, surface]);
 
@@ -1302,6 +1395,7 @@ export function App() {
             onRetry={retryConfigLoad}
             onOpenDirectory={openConfigDirectory}
             onReset={resetConfig}
+            onOpenReview={reviewWaiting ? openReview : undefined}
           />
           <ResizeHandles />
         </>
@@ -1339,6 +1433,8 @@ export function App() {
         onDraftStateChange={handleDraftStateChange}
         onShortcutCaptureChange={handleShortcutCaptureChange}
         closeRequestId={closeRequestId}
+        soundCheckStops={soundCheckStops}
+        onSoundCheckChange={setSoundCheckOpen}
         requestedSection={settingsRequest.section}
         requestedSectionRequestId={settingsRequest.id}
         selectedDeviceId={selectedDeviceId}
@@ -1355,6 +1451,8 @@ export function App() {
         onOpenReleasePage={(url) => openExternalUrl(url)}
         onRefreshRuntimeDiagnostics={refreshRuntimeDiagnostics}
         onOpenSettings={openSettings}
+        reviewWaiting={reviewWaiting}
+        onOpenReview={openReview}
       />
       {surface === "settings" || surface === "onboarding" ? <ResizeHandles /> : null}
     </>

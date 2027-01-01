@@ -303,13 +303,13 @@ def paste(field, text):
             'modifierWaitMs': metrics['modifierWaitMs']}
 
 
-def refused(field, text, detail, outcomes=('no-mutation',)):
+def refused(field, text, detail):
     """A paste that must type nothing and say why."""
     field.clear()
     mark = time.monotonic()
     answered = voco.ask('paste', text=text)
     error = answered.get('error') or {}
-    assert error.get('outcome') in outcomes and detail in error.get('message', ''), answered
+    assert error.get('outcome') == 'no-mutation' and detail in error.get('message', ''), answered
     time.sleep(.5)
     assert not field.seen('insert', mark) and field.text() == '', 'a refused paste sent keys'
     return {'outcome': error['outcome'], 'message': error['message'], 'clipboardChanged': error['clipboardChanged']}
@@ -501,10 +501,7 @@ try:
         probe('StopSharing')
         assert wait_for(lambda: voco.counts()['stops'] == stops + 1, 3), 'GNOME\'s Stop did not stop the dictation'
         assert voco.ask('session')['session'] is None
-        # The refusal comes after the copy, which paste_transaction reports as
-        # uncertain whatever the keyboard said; what matters here is that no
-        # key went out.
-        refusal = refused(field, 'afterstopx', CLOSED_BY_GNOME, outcomes=('no-mutation', 'uncertain'))
+        refusal = refused(field, 'afterstopx', CLOSED_BY_GNOME)
         assert not field.seen('insert', mark)
         assert session.rsplit('/', 1)[1] not in typing_sessions()
         voco.ask('end')
@@ -524,6 +521,15 @@ try:
             'an idle session stayed open'
         return {'closedAfterS': round(time.monotonic() - t0, 1)}
     check('idleGuard', idle_guard)
+
+    def priority():
+        # The portal must take the request for what it is. Here it can only
+        # refuse it, for want of RealtimeKit or of the snap's process, which
+        # its test hook leaves out: the grant itself needs a real snap.
+        refusal = voco.ask('raise-priority').get('error', '')
+        assert 'RealtimeKit was not found' in refusal or 'no pidfd provided' in refusal, refusal
+        return refusal
+    check('priority', priority)
 
     def shortcut():
         # Setup adds VOCO's shortcut to GNOME's keyboard shortcuts, which asks

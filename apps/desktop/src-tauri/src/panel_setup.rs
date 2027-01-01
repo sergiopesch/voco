@@ -2,6 +2,7 @@
 use crate::command_binding::{bind_sentence, bind_step};
 use crate::login_start::ByHand;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -41,6 +42,17 @@ pub struct PanelSetupStatus {
     pub url: Option<String>,
 }
 
+/// What a text about the shortcut may go by. A check that failed in the helper
+/// says as little as one that never ran, and its own line, which is for the
+/// panel's status, would add that the shortcut stops a dictation to a text that
+/// says it doesn't reach VOCO.
+fn answered(status: CheckResult) -> CheckResult {
+    status.and_then(|panel| match panel.status.as_str() {
+        "unavailable" => Err(panel.detail),
+        _ => Ok(panel),
+    })
+}
+
 /// On Wayland only the desktop can consume these chords: VOCO's GNOME panel,
 /// or elsewhere a desktop keybinding for `voco --toggle`. Passive evdev
 /// observation alone lets the focused application also act on them (Alt+D
@@ -52,7 +64,7 @@ pub fn stop_shortcut_setup_detail(
     attached: bool,
     compositor: Option<ByHand>,
 ) -> Option<String> {
-    let Ok(panel) = status else {
+    let Ok(panel) = answered(status) else {
         return Some(format!(
             "VOCO cannot confirm that GNOME keeps {hotkey} out of the app you are dictating into. Check the VOCO panel in Help."
         ));
@@ -76,7 +88,7 @@ pub fn unreachable_shortcut_detail(
     attached: bool,
     compositor: Option<ByHand>,
 ) -> Option<String> {
-    let remedy = match status {
+    let remedy = match answered(status) {
         status if only_a_binding_helps(&status) => bind_sentence(compositor, "a shortcut"),
         Ok(panel) => shortcut_remedy(panel, attached, compositor)?,
         // No panel can load on Sway or Hyprland, so there is none to check.
@@ -138,13 +150,72 @@ pub fn missing_top_bar_detail(status: Result<PanelSetupStatus, String>) -> Strin
         "disabled" => "Open VOCO from the app menu, choose Enable live panel in Help, then sign out and back in.".into(),
         "restart" => "The VOCO panel loads the next time you sign in. Save your work, then sign out and back in.".into(),
         "active" => PANEL_NOT_CONNECTED.into(),
-        "other-desktop" => "Your desktop shows no tray icons. Open VOCO from the app menu for Settings and Review.".into(),
-        "unsupported" => "The VOCO panel supports GNOME 46, 48, 50 and 51. Open VOCO from the app menu for Settings and Review.".into(),
+        "other-desktop" => "Your desktop shows no tray icons. Open VOCO from the app menu for Settings and Help.".into(),
+        "unsupported" => "The VOCO panel supports GNOME 46, 48, 50 and 51. Open VOCO from the app menu for Settings and Help.".into(),
         // Each names its own remedy: missing files, extensions turned off, a
         // copy in the way, a load error.
         "missing" | "blocked" | "error" => panel.detail,
         _ => TOP_BAR_UNKNOWN.into(),
     }
+}
+
+/// Whether setup's last screen says what the top bar waits for. It shows the
+/// panel's state where the person or a sign-in can still load the panel; a
+/// desktop without a panel or a tray, and the snap's optional one, it doesn't
+/// mention.
+fn last_screen_says(status: &Result<PanelSetupStatus, String>) -> bool {
+    matches!(status, Ok(panel) if matches!(panel.status.as_str(), "restart" | "disabled" | "missing" | "blocked" | "error"))
+}
+
+/// Whether something else tells the person what the top bar waits for. After
+/// setup that is its last screen alone, for which the shortcut's notice is
+/// dropped. Else it is that notice, due at the same moment where a chord,
+/// `unreachable`, reaches nothing: two notices asked for one sign-in.
+pub fn top_bar_said(
+    seen_last_screen: bool,
+    unreachable: Option<&str>,
+    status: &Result<PanelSetupStatus, String>,
+) -> bool {
+    if seen_last_screen {
+        return last_screen_says(status);
+    }
+    unreachable
+        .is_some_and(|hotkey| unreachable_shortcut_and_top_bar_detail(hotkey, status).is_some())
+}
+
+/// The notice where an upgrade replaced the panel on the disk and GNOME still
+/// runs the earlier one, attached and working: only the panel's check said that
+/// what the update brings waits for a sign-in, so nobody who hadn't used the
+/// guided installer learned it.
+pub const PANEL_UPDATE_WAITS: (&str, &str) = (
+    "VOCO's panel was updated",
+    "GNOME loads it the next time you sign in. Save your work, then sign out and back in.",
+);
+
+/// Whether a panel's update waits for a sign-in and that hasn't been said for
+/// this release yet, neither by this notice nor by the guided installer.
+#[cfg(target_os = "linux")]
+pub fn panel_update_is_news(status: &Result<PanelSetupStatus, String>) -> bool {
+    let waits = matches!(status, Ok(panel) if panel.status == "restart");
+    waits
+        && match crate::single_instance::runtime_directory() {
+            Ok(folder) => first_said(&folder.join("panel-update"), env!("CARGO_PKG_VERSION")),
+            Err(_) => true,
+        }
+}
+
+/// Whether `release` is new to `note`, which then holds it. The note lies with
+/// VOCO's tray icons, in the folder that goes with the login the earlier panel
+/// runs in. One that can't be written is no reason to say nothing.
+#[cfg(target_os = "linux")]
+fn first_said(note: &Path, release: &str) -> bool {
+    if std::fs::read(note).is_ok_and(|said| said == release.as_bytes()) {
+        return false;
+    }
+    if let Err(error) = std::fs::write(note, release) {
+        log::warn!("Could not note the panel's update: {error}");
+    }
+    true
 }
 
 const TOP_BAR_UNKNOWN: &str = "Open VOCO from the app menu and check the VOCO panel in Help.";
@@ -171,30 +242,34 @@ fn shortcut_remedy(
 }
 
 pub fn check(enable: bool) -> Result<PanelSetupStatus, String> {
-    #[cfg(target_os = "linux")]
-    if crate::confinement::is_snap() {
-        return Ok(snap_status(
-            &crate::current_desktop(),
-            crate::session_type_from_environment() == crate::SessionType::Wayland,
-            crate::panel::companion_asks_for_voco(),
-        ));
-    }
-    check_on(&crate::current_desktop(), || run_helper(enable))
+    let desktop = crate::current_desktop();
+    check_on(&desktop, || {
+        #[cfg(target_os = "linux")]
+        if crate::confinement::is_snap() {
+            return Ok(snap_status(
+                crate::session_type_from_environment() == crate::SessionType::Wayland,
+                crate::panel::companion_asks_for_voco(),
+            ));
+        }
+        run_helper(enable)
+    })
 }
 
 /// Only GNOME can load the companion, so elsewhere VOCO doesn't start python3
 /// and GI to learn that.
-fn check_on(desktop: &str, helper: impl FnOnce() -> CheckResult) -> CheckResult {
+fn check_on(desktop: &str, gnome: impl FnOnce() -> CheckResult) -> CheckResult {
     if !crate::is_gnome_desktop(desktop) {
         return Ok(other_desktop());
     }
-    helper()
+    gnome()
 }
 
+/// Names no key and no menu: on some of these desktops only a key the person
+/// binds reaches VOCO, and some show no tray menu.
 fn other_desktop() -> PanelSetupStatus {
     PanelSetupStatus {
         status: "other-desktop".into(),
-        detail: "Use the VOCO tray menu for status and Stop. Labels depend on your desktop.".into(),
+        detail: "VOCO's live panel is only for GNOME. You don't need it on this desktop.".into(),
         can_enable: false,
         url: None,
     }
@@ -204,10 +279,7 @@ fn other_desktop() -> PanelSetupStatus {
 /// companion's own attachment says it runs: `asking`, from the running VOCO,
 /// None when none answered. Without it, setup points to the page the snap's
 /// companion comes from.
-fn snap_status(desktop: &str, wayland: bool, asking: Option<bool>) -> PanelSetupStatus {
-    if !crate::is_gnome_desktop(desktop) {
-        return other_desktop();
-    }
+fn snap_status(wayland: bool, asking: Option<bool>) -> PanelSetupStatus {
     match asking {
         // The snap types without it, through GNOME's portal on Wayland and
         // its own X connection on X11; the panel only adds its meter and Stop.
@@ -324,30 +396,22 @@ mod tests {
     fn the_snap_learns_its_companion_from_the_attachment_and_offers_it_as_optional() {
         // The snap types through GNOME's portal without it (AGENTS.md).
         for wayland in [true, false] {
-            let missing = snap_status("ubuntu:GNOME", wayland, Some(false));
+            let missing = snap_status(wayland, Some(false));
             assert_eq!(missing.status, "optional");
             assert_eq!(missing.url.as_deref(), Some(COMPANION_PAGE));
             assert!(!missing.can_enable, "the snap can't enable an extension");
             assert!(missing.detail.starts_with("Optional:"));
         }
-        assert!(snap_status("ubuntu:GNOME", true, Some(false))
+        assert!(snap_status(true, Some(false))
             .detail
             .contains("without GNOME's orange icon"));
-        let active = snap_status("ubuntu:GNOME", true, Some(true));
+        let active = snap_status(true, Some(true));
         assert_eq!((active.status.as_str(), active.url), ("active", None));
-        assert_eq!(
-            snap_status("ubuntu:GNOME", false, Some(true)).status,
-            "active"
-        );
+        assert_eq!(snap_status(false, Some(true)).status, "active");
         // A check outside VOCO, with no VOCO to ask, claims neither.
-        let unknown = snap_status("ubuntu:GNOME", true, None);
+        let unknown = snap_status(true, None);
         assert_eq!(unknown.status, "unavailable");
         assert!(unknown.detail.contains("Open VOCO, then check again"));
-        for asking in [None, Some(false), Some(true)] {
-            for wayland in [true, false] {
-                assert_eq!(snap_status("KDE", wayland, asking).status, "other-desktop");
-            }
-        }
     }
 
     #[test]
@@ -428,6 +492,14 @@ mod tests {
             unreachable_shortcut_detail("Alt+D", Err("bus".into()), false, None)
                 .is_some_and(|detail| detail.contains("voco --toggle"))
         );
+        // The helper's own failure says no more than one that never ran.
+        for text in [stop_shortcut_setup_detail, unreachable_shortcut_detail] {
+            let failed = text("Super+X", panel("unavailable"), false, None);
+            assert!(failed
+                .as_ref()
+                .is_some_and(|detail| detail.contains("Check the VOCO panel in Help")));
+            assert_eq!(failed, text("Super+X", Err("bus".into()), false, None));
+        }
         // An attached panel consumes the chord, so there is nothing to report.
         assert!(unreachable_shortcut_detail("Alt+D", panel("active"), true, None).is_none());
     }
@@ -517,6 +589,11 @@ mod tests {
         let unsupported = missing_top_bar_detail(panel("unsupported"));
         assert!(unsupported.contains("GNOME 46, 48, 50 and 51"));
         assert!(!unsupported.contains("Enable"), "{unsupported}");
+        // VOCO's popover shows Review only while it holds something.
+        for status in ["other-desktop", "unsupported"] {
+            let detail = missing_top_bar_detail(panel(status));
+            assert!(!detail.contains("Review"), "{detail}");
+        }
         // These states carry their own remedy.
         for status in ["missing", "blocked", "error"] {
             assert_eq!(
@@ -535,13 +612,64 @@ mod tests {
     }
 
     #[test]
+    fn a_top_bar_notice_follows_setup_only_where_its_last_screen_left_it_unsaid() {
+        for status in ["restart", "disabled", "missing", "blocked", "error"] {
+            assert!(last_screen_says(&panel(status)), "{status}");
+        }
+        for unsaid in [
+            "other-desktop",
+            "unsupported",
+            "optional",
+            "active",
+            "unavailable",
+        ] {
+            assert!(!last_screen_says(&panel(unsaid)), "{unsaid}");
+        }
+        assert!(!last_screen_says(&Err("bus".into())));
+    }
+
+    #[test]
+    fn the_top_bar_keeps_its_notice_where_nothing_else_says_it() {
+        // Setup finished since the start: the shortcut's notice was dropped, so
+        // it said nothing for a panel that runs but never connected.
+        assert!(!top_bar_said(true, Some("Super+X"), &panel("active")));
+        assert!(top_bar_said(true, Some("Super+X"), &panel("restart")));
+        // Else that notice says both, where both wait for the same panel.
+        for status in ["restart", "disabled", "active"] {
+            let panel = panel(status);
+            assert!(top_bar_said(false, Some("Super+X"), &panel), "{status}");
+            assert!(!top_bar_said(false, None, &panel), "{status}");
+        }
+        assert!(!top_bar_said(false, Some("Super+X"), &panel("missing")));
+    }
+
+    #[test]
+    fn an_updated_panel_is_said_to_wait_once_for_each_release() {
+        let folder = std::env::temp_dir().join(format!("voco-panel-update-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let note = folder.join("panel-update");
+        let said: Vec<_> = ["2026.0.83", "2026.0.83", "2026.0.84", "2026.0.84"]
+            .map(|release| first_said(&note, release))
+            .into();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(said, [true, false, true, false]);
+        // No folder, no note: said again at the next start, never kept back.
+        assert!(first_said(&note, "2026.0.84"));
+        // Nothing waits for a sign-in.
+        for status in ["active", "disabled", "missing", "blocked", "other-desktop"] {
+            assert!(!panel_update_is_news(&panel(status)), "{status}");
+        }
+        assert!(!panel_update_is_news(&Err("bus".into())));
+    }
+
+    #[test]
     fn only_gnome_starts_the_companion_helper() {
         let runs = Cell::new(0);
         let helper = || {
             runs.set(runs.get() + 1);
             panel("active")
         };
-        for desktop in ["KDE", "", "X-Cinnamon"] {
+        for desktop in ["KDE", "", "X-Cinnamon", "sway", "i3"] {
             let status = check_on(desktop, helper).unwrap();
             assert_eq!(
                 (status.status.as_str(), status.can_enable),
@@ -549,7 +677,7 @@ mod tests {
             );
             assert_eq!(
                 status.detail,
-                "Use the VOCO tray menu for status and Stop. Labels depend on your desktop."
+                "VOCO's live panel is only for GNOME. You don't need it on this desktop."
             );
         }
         assert_eq!(runs.get(), 0);
