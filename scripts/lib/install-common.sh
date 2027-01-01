@@ -38,6 +38,16 @@ voco_verify_installed_package() {
   return 0
 }
 
+voco_package_record() {
+  # VOCO's entry in the package database, with the time its files last changed: it
+  # differs after every run that installed VOCO, over the same release too.
+  if [[ "$1" == dnf ]]; then
+    LC_ALL=C rpm -q --queryformat '%{VERSION}-%{RELEASE}\t%{INSTALLTIME}\n' voco 2>/dev/null || true
+  else
+    LC_ALL=C dpkg-query -W -f='${Status}\t${Version}\t${db-fsys:Last-Modified}\n' voco 2>/dev/null || true
+  fi
+}
+
 voco_apt_action() {
   # A plain install leaves the files of a release that is installed already as they
   # are, and one whose reinstallation was cut off as broken as it is, and reports
@@ -57,15 +67,25 @@ voco_install_deb_package() {
   local deb_file="$1"
   local expected_version="$2"
   local expected_architecture="$3"
+  local before result=0
   local -a packages
 
-  VOCO_INSTALL_ERROR=""
+  VOCO_INSTALL_ERROR="" VOCO_INSTALL_NOTE=""
   deb_file="$(realpath -- "${deb_file}")" || return 1
   packages=("${deb_file}")
   voco_apt_action "${expected_version}"
   local -a install_command=(sudo apt-get "${VOCO_APT_ACTION[@]}" -o DPkg::Lock::Timeout=120 --)
   if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt "${expected_version}"); fi
-  if ! "${install_command[@]}" "${packages[@]}"; then
+  before="$(voco_package_record apt)"
+  "${install_command[@]}" "${packages[@]}" || result=$?
+  if (( result != 0 )); then
+    # APT fails too after it installed VOCO, when another package was left half
+    # configured: it tries to finish that one in the same run.
+    if [[ "$(voco_package_record apt)" != "${before}" ]] &&
+      voco_verify_installed_package "${expected_version}" "${expected_architecture}"; then
+      VOCO_INSTALL_NOTE="VOCO is installed, but APT also reported the error above. If it names another package, run: sudo dpkg --configure -a"
+      return 0
+    fi
     VOCO_INSTALL_ERROR="APT could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
     return 1
   fi
@@ -177,8 +197,9 @@ voco_install_rpm_package() {
   local rpm_file="$1"
   local expected_version="$2"
   local expected_architecture="$3"
+  local before result=0
 
-  VOCO_INSTALL_ERROR=""
+  VOCO_INSTALL_ERROR="" VOCO_INSTALL_NOTE=""
   rpm_file="$(realpath -- "${rpm_file}")" || return 1
   # As with APT's --reinstall, put back the files of a release that is installed
   # already. DNF has its own command for that, which installs nothing new.
@@ -189,7 +210,14 @@ voco_install_rpm_package() {
   # so DNF can't read it as an option.
   local -a install_command=(sudo dnf "${action}" -y)
   if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf "${action}"); fi
-  if ! "${install_command[@]}" "${rpm_file}"; then
+  before="$(voco_package_record dnf)"
+  "${install_command[@]}" "${rpm_file}" || result=$?
+  if (( result != 0 )); then
+    if [[ "$(voco_package_record dnf)" != "${before}" ]] &&
+      voco_verify_installed_rpm "${expected_version}" "${expected_architecture}"; then
+      VOCO_INSTALL_NOTE="VOCO is installed, but DNF also reported the error above."
+      return 0
+    fi
     VOCO_INSTALL_ERROR="DNF could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
     return 1
   fi

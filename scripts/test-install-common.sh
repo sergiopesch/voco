@@ -42,7 +42,7 @@ cat > "${MOCK_BIN}/apt-get" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'apt-get\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
-if [[ "${MOCK_APT_EXIT:-0}" != "0" ]]; then
+if [[ "${MOCK_APT_EXIT:-0}" != "0" && "${MOCK_APT_OUTCOME:-}" != another-broken ]]; then
   exit "${MOCK_APT_EXIT}"
 fi
 # APT 2.8, 3.0 and 3.2 can't reinstall a release that isn't configured yet.
@@ -54,6 +54,11 @@ case "${MOCK_APT_OUTCOME:-installed}" in
   installed)
     printf 'install ok installed\t%s\t%s\n' \
       "${MOCK_EXPECTED_VERSION:?}" "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}"
+    ;;
+  another-broken)
+    printf 'install ok %s\t%s\t%s\n' "${MOCK_VOCO_STATE:-installed}" \
+      "${MOCK_EXPECTED_VERSION:?}" "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}"
+    exit "${MOCK_APT_EXIT:?}"
     ;;
   removed)
     rm -f -- "${MOCK_PACKAGE_STATE:?}"
@@ -81,6 +86,7 @@ cat > "${MOCK_BIN}/dpkg-query" <<'SH'
 set -euo pipefail
 printf 'dpkg-query\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
 [[ -f "${MOCK_PACKAGE_STATE:?}" ]] || exit 1
+[[ "$*" != *Last-Modified* ]] || stat -c %y -- "${MOCK_PACKAGE_STATE}"
 cat -- "${MOCK_PACKAGE_STATE}"
 SH
 
@@ -142,6 +148,25 @@ if voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXP
   fail "Failed APT installation was accepted"
 fi
 [[ "$VOCO_INSTALL_ERROR" == *APT* ]] || fail "APT failure returned an unclear error"
+# APT fails too when it installed VOCO and can't finish another package. VOCO is
+# installed then, over the same release too, but not where APT left it as it was.
+for before in '' "${MOCK_EXPECTED_VERSION}"; do
+  reset_mock_package_case
+  [[ -z "${before}" ]] || printf 'install ok installed\t%s\tamd64\n' "${before}" > "${MOCK_PACKAGE_STATE}"
+  export MOCK_APT_EXIT=100 MOCK_APT_OUTCOME=another-broken
+  voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
+    fail "VOCO beside a broken package was not taken for installed: ${VOCO_INSTALL_ERROR}"
+  [[ "${VOCO_INSTALL_NOTE}" == *'sudo dpkg --configure -a'* ]] || fail "No word about the broken package"
+done
+export MOCK_APT_OUTCOME=installed
+if voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}"; then
+  fail "An APT that changed nothing was taken for an installation"
+fi
+export MOCK_APT_OUTCOME=another-broken MOCK_VOCO_STATE=half-configured
+if voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}"; then
+  fail "A VOCO that APT left half configured was accepted"
+fi
+unset MOCK_VOCO_STATE
 cat > "${MOCK_BIN}/voco" <<'SH'
 #!/usr/bin/env bash
 [[ "$*" == --check-desktop-input ]] || exit 64
@@ -169,11 +194,15 @@ printf 'dnf\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
 for argument; do
   [[ "${argument}" != -- ]] || { echo 'Unknown argument "--" for command "install".' >&2; exit 2; }
 done
-if [[ "${MOCK_DNF_EXIT:-0}" != "0" ]]; then
+if [[ "${MOCK_DNF_EXIT:-0}" != "0" && "${MOCK_DNF_OUTCOME:-}" != installed-and-failed ]]; then
   exit "${MOCK_DNF_EXIT}"
 fi
 case "${MOCK_DNF_OUTCOME:-installed}" in
   installed) printf '%s\t%s\n' "${MOCK_EXPECTED_VERSION:?}" "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}" ;;
+  installed-and-failed)
+    printf '%s\t%s\n' "${MOCK_EXPECTED_VERSION:?}" "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}"
+    exit "${MOCK_DNF_EXIT:?}"
+    ;;
   removed) rm -f -- "${MOCK_PACKAGE_STATE:?}" ;;
   wrong-version) printf '2026.0.20-1\t%s\n' "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}" ;;
   wrong-architecture) printf '%s\taarch64\n' "${MOCK_EXPECTED_VERSION:?}" > "${MOCK_PACKAGE_STATE:?}" ;;
@@ -188,6 +217,10 @@ cat > "${MOCK_BIN}/rpm" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'rpm\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
+if [[ "$*" == "-q --queryformat %{VERSION}-%{RELEASE}\t%{INSTALLTIME}\n voco" ]]; then
+  stat -c %y -- "${MOCK_PACKAGE_STATE:?}" 2>/dev/null
+  exit
+fi
 # The installer must ask for VERSION-RELEASE and the architecture of voco only.
 [[ "$*" == "-q --queryformat %{VERSION}-%{RELEASE}\t%{ARCH}\n voco" ]] || exit 64
 if [[ ! -f "${MOCK_PACKAGE_STATE:?}" ]]; then
@@ -238,6 +271,17 @@ if voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXP
   fail "Failed DNF installation was accepted"
 fi
 [[ "$VOCO_INSTALL_ERROR" == *DNF* ]] || fail "DNF failure returned an unclear error"
+# DNF can install VOCO and still fail, as when it is stopped at the very end.
+export MOCK_DNF_OUTCOME=installed-and-failed
+for again in '' again; do
+  voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
+    fail "VOCO was not taken for installed ${again}: ${VOCO_INSTALL_ERROR}"
+  [[ "${VOCO_INSTALL_NOTE}" == *DNF* ]] || fail "No word about DNF's failure"
+done
+export MOCK_DNF_OUTCOME=installed
+if voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}"; then
+  fail "A DNF that changed nothing was taken for an installation"
+fi
 
 # The package manager decides the format. Where a system has both, as Fedora has
 # with its apt package, the one whose database lists its own tool installed it.

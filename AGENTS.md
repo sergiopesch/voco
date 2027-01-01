@@ -1364,6 +1364,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   lines by that text, and any other line ends it.
   The person may go back to an earlier release (`--allow-downgrades`), and the
   installer says so before the download.
+  An error of the package manager doesn't say that VOCO isn't installed: APT also
+  fails for another package that was left half configured, after it installed
+  VOCO. Ask the package database whether this run installed exactly this release,
+  and where it did, go on and say that something else failed.
   Over the same release the package is installed again, which repairs it:
   `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
   reinstall a release that is unpacked but not configured, as after a package's

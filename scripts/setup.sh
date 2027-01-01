@@ -281,6 +281,7 @@ if [[ "$INSTALL_MODE" == true ]]; then
   DEB_SIZE=$(du -h "$DEB" | cut -f1)
   printf "    ${DIM}Package: %s (%s)${NC}\n" "$(basename "$DEB")" "$DEB_SIZE"
   if voco_install_deb_package "$DEB" "$EXPECTED_VERSION" "amd64"; then
+    if [[ -n "${VOCO_INSTALL_NOTE}" ]]; then warn "${VOCO_INSTALL_NOTE}"; fi
     ok "VOCO and desktop dependencies installed"
   else
     err "Installation failed: ${VOCO_INSTALL_ERROR}"
