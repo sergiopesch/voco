@@ -45,7 +45,7 @@ try {
         // The Snap Store's VOCO, whose last screen always shows GNOME's setup.
         if (new URLSearchParams(location.search).get('store') === '1') window.nativeHandlers.storeUpdates = () => true;
         window.nativeHandlers.getDesktopInputStatus = () => ({ available: true, detail: '' });
-        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'other-desktop', detail: 'Use the VOCO tray menu for status and Stop.', canEnable: false });
+        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'other-desktop', detail: "Press your shortcut to start and stop. VOCO's tray menu has its status and Stop too, if your desktop shows one.", canEnable: false });
         window.nativeHandlers.saveConfigPatch = ([patch]) => {
             if (window.failNextSave) {
                 window.failNextSave = false;
