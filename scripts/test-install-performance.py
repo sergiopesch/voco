@@ -493,7 +493,7 @@ voco_ui_pause
             self.assertEqual(code,0,output)
             # The progress mark is a still arrow, never the moving meter. The card's
             # microphone may use block symbols of its own.
-            marks=set(re.findall(rb'\r\x1b\[K  \x1b\[38;2;199;204;212m([^\x1b]*)\x1b\[0m',output))
+            marks=set(re.findall(rb'\r\x1b\[K  ([^\x1b]+)\x1b\[0m',output))
             self.assertIn('↓'.encode(),marks)
             self.assertLessEqual(marks,{'↓'.encode(),'—'.encode()},marks)
             self.assertNotIn(b'\x1b[37mV',output)
@@ -967,6 +967,56 @@ voco_ui_close
                 placed = [keys for keys, _ in kitty_commands(full) if keys.get('a') == 'p']
                 self.assertEqual(len(placed), 1 if mode == 'kitty' else 0)
                 self.assertEqual(kitty_commands(progress), [])
+
+    def test_every_word_outside_the_card_shows_on_a_black_and_a_white_terminal(self):
+        # The card brings its graphite; everything else is on the terminal's own
+        # background, which the canvas doesn't know. Without a colour of ours a
+        # word has the terminal's own, which shows there.
+        card = tuple(json.loads((ROOT / 'scripts/lib/install-brand.json').read_text())['card'])
+
+        def luminance(colour):
+            red, green, blue = (c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+                                for c in (value / 255 for value in colour))
+            return .2126 * red + .7152 * green + .0722 * blue
+
+        def shows(colour, name):
+            light = luminance(colour)
+            for terminal_is, contrast in (('white', 1.05 / (light + .05)), ('black', (light + .05) / .05)):
+                self.assertGreaterEqual(contrast, 3, f'{name} in {colour} on {terminal_is}')
+
+        def check(text, name):
+            screen, seen = Screen(), {}
+            for frame in re.split(r'(?=\x1b\[\d+A)', text):
+                screen.feed(frame)
+                for row in screen.rows:
+                    for char, colour, background in row:
+                        # The card's edge is its graphite on the terminal's background.
+                        if colour and background is None and colour != card:
+                            seen.setdefault(colour, set()).add(char)
+            for colour, chars in seen.items():
+                shows(colour, f'{name}: {"".join(sorted(chars))}')
+            self.assertTrue({'›', '✓'} <= set().union(*seen.values()), seen)
+
+        body = ('printf -v reserve "%*s" "$VOCO_UI_LINES" ""\nprintf "%s" "${reserve// /$\'\\n\'}"\n'
+                'for VOCO_UI_STAGE in 0 1 2 3; do for mark in — ✓; do '
+                "voco_ui_frame 'Setting up VOCO.' 'Checking your system.' \"$mark\"; done; done\n")
+        apt_body = ('{ printf "pmstatus:voco:20:Unpacking\\n"; sleep .2; } | '
+                    '/usr/bin/python3 "$1" "$2" true joined ' + VERSION + ' "$3" "$4" "$5" "" ""')
+        art_card, shine = apt_card()
+        for lines, colour in (('21', 'truecolor'), ('10', '')):
+            with self.subTest(lines=lines), tempfile.TemporaryDirectory() as folder:
+                check(self.bash(body, motion=False, COLORTERM=colour).split('@@CONFIGURED@@\n', 1)[1], 'The installer')
+                (Path(folder) / 'apt.log').touch(mode=0o600)
+                code, output = terminal(['bash', '-c', apt_body, 'fixture', str(APT_UI), str(Path(folder) / 'apt.log'),
+                                         lines, art_card, shine], {**os.environ, 'TERM': 'xterm-256color'})
+                self.assertEqual(code, 0, output)
+                check(output.decode().replace('\r\n', '\n'), 'The APT display')
+        # setup.sh has no card at all. The terminal's own white and black each
+        # vanish on one of the two.
+        setup = (ROOT / 'scripts/setup.sh').read_text()
+        for colour in re.findall(r'38;2;(\d+);(\d+);(\d+)m', setup):
+            shows(tuple(map(int, colour)), 'setup.sh')
+        self.assertEqual(re.findall(r'\\033\[(30|37|97)m', setup), [])
 
     def test_each_mosaic_uses_only_the_symbols_its_terminals_draw(self):
         generator = load('installer_art', ROOT / 'scripts/generate-installer-art.py')

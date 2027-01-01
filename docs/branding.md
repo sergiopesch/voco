@@ -189,6 +189,8 @@ the microphone with a badge at its lower right: `ready.png` has a green check in
 shield, `processing.png` an amber hourglass in a diamond and `not-ready.png` an
 amber exclamation mark in a triangle. While VOCO listens, the icon is five silver
 level bars instead, redrawn every 90 ms from 64 frames the app draws at launch.
+A 2 px graphite edge (`#181b21`) round the bars shows them on a light panel and
+disappears on a dark one: at every size from 16 px, each bar reaches 3:1 on both.
 
 | Status line, after "VOCO — " | Icon | Label |
 | --- | --- | --- |
@@ -214,7 +216,8 @@ highlight, tinted `rgba(190, 198, 208, 0.14)` whenever VOCO isn't idle. The
 
 - From the moment the microphone starts until the text is ready, seven 2 × 14 px
   bars in `#dfe3e9` open on its left over 220 ms, in whole pixels, and only if
-  the top bar has room beside the clock.
+  the top bar has room beside the clock. On a light top bar, such as GNOME
+  Classic's, they are `#181b21`.
 - Listening bars follow the measured level, rising in 45 ms and falling in
   100 ms. While VOCO processes they rest at 35% height and pulse over 700 ms.
 - In the same place, the pill reads Starting VOCO while VOCO initializes,
@@ -231,9 +234,13 @@ something to stop, Stop dictation.
 `scripts/lib/install-brand.json` holds the installer's look: the card's graphite
 `17,19,24`; the microphone; the four-glyph, five-row wordmark with its ten-step
 satin gradient from `244,246,249` to `143,150,161`; the shine, sweep and text
-colours; the progress palette (silver `199,204,212`, muted `122,128,138`,
-complete `165,217,178` and active `239,206,131`); and the easing as 21 steps of
+colours; the progress palette (muted `122,128,138`, complete `58,148,92` and
+active `178,118,20`); and the easing as 21 steps of
 `cubic-bezier(.2, .8, .2, 1)`.
+
+The progress lines are on the terminal's own background, which may be white as
+well as black, so each of their colours has at least 3:1 on both, and everything
+else there has the terminal's own colour.
 
 `scripts/generate-installer-art.py` draws the microphone from
 `assets/voco-symbol.png`, once for each way a terminal can show it. ffmpeg

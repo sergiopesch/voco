@@ -13,11 +13,10 @@ cd "${ROOT_DIR}"
 BOLD='\033[1m'
 DIM='\033[2m'
 GRAPHITE='\033[38;2;122;128;138m'
-GRAPHITE_SOFT='\033[38;2;199;204;212m'
+GRAPHITE_SOFT='\033[39m' # the terminal's own, which shows on a white one too
 GREEN='\033[32m'
 YELLOW='\033[33m'
 RED='\033[31m'
-WHITE='\033[37m'
 NC='\033[0m'
 
 ok()   { printf "  ${GREEN}✓${NC} %s\n" "$*"; }
@@ -304,8 +303,8 @@ if [[ "$INSTALL_MODE" == true ]]; then
   echo -e "  ${GREEN}${BOLD}  Done in ${TIME_STR}!${NC}"
   echo -e "  ${GREEN}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
   echo
-  echo -e "  ${WHITE}${BOLD}▸${NC} Open ${BOLD}VOCO${NC} from your app launcher"
-  echo -e "  ${WHITE}${BOLD}▸${NC} Or run: ${GRAPHITE_SOFT}voco${NC}"
+  echo -e "  ${BOLD}▸${NC} Open ${BOLD}VOCO${NC} from your app launcher"
+  echo -e "  ${BOLD}▸${NC} Or run: ${GRAPHITE_SOFT}voco${NC}"
   echo
   echo -e "  ${DIM}Speech uses the pinned runtime bundled in the package.${NC}"
   echo -e "  ${DIM}Click where you want the text, then press ${BOLD}Super+X${NC}${DIM}, or your saved shortcut, to dictate!${NC}"
@@ -321,8 +320,8 @@ else
   echo -e "  ${GREEN}${BOLD}  Ready in ${ELAPSED}s!${NC}"
   echo -e "  ${GREEN}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
   echo
-  echo -e "  ${WHITE}${BOLD}▸${NC} Development:   ${GRAPHITE_SOFT}npm run dev${NC}"
-  echo -e "  ${WHITE}${BOLD}▸${NC} Full install:  ${GRAPHITE_SOFT}./scripts/setup.sh --install${NC}"
+  echo -e "  ${BOLD}▸${NC} Development:   ${GRAPHITE_SOFT}npm run dev${NC}"
+  echo -e "  ${BOLD}▸${NC} Full install:  ${GRAPHITE_SOFT}./scripts/setup.sh --install${NC}"
   echo
   echo -e "  ${DIM}Speech needs the pinned runtime: see docs/linux-packaging.md#runtime-provisioning.${NC}"
   echo -e "  ${DIM}Click where you want the text, then press ${BOLD}Super+X${NC}${DIM}, or your saved shortcut, to dictate.${NC}"

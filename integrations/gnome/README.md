@@ -18,7 +18,8 @@ when something needs attention, such as the microphone or the paste helpers,
 and "Quit and reopen VOCO" when VOCO's window crashed so often that VOCO gave up
 on it. The words are VOCO's own, the label beside its tray icon.
 While you record, seven bars follow the microphone level; while VOCO processes,
-they rest at about a third of their height and pulse. The pill takes a light
+they rest at about a third of their height and pulse. The bars are silver, or
+graphite on a light top bar such as GNOME Classic's. The pill takes a light
 tint whenever VOCO isn't idle.
 
 The meter opens to the left of the icon, so the icon never moves, and only if
