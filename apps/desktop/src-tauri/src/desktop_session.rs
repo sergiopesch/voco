@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use glib::translate::{from_glib_full, ToGlibPtr};
 use glib::variant::{ObjectPath, ToVariant};
-use webkit2gtk::gio;
+use webkit2gtk::gio::{self, prelude::CancellableExt};
 use x11rb::reexports::x11rb_protocol::parse_display::{parse_display, ConnectAddress};
 use x11rb::rust_connection::DefaultStream;
 
@@ -22,6 +22,9 @@ const MANAGER_PATH: &str = "/org/freedesktop/login1";
 const MANAGER_INTERFACE: &str = "org.freedesktop.login1.Manager";
 const SESSION_INTERFACE: &str = "org.freedesktop.login1.Session";
 const LOOKUP_BUDGET: Duration = Duration::from_millis(750);
+/// How long a bus get that ran out of time may take to answer that it was
+/// cancelled. It does so at once, unless another get of that bus is stuck.
+const CANCEL_BUDGET: Duration = Duration::from_millis(100);
 const MAX_SESSIONS: usize = 16;
 // VOCO's device has no custom ID_SEAT rule, so libinput assigns it to seat0.
 const KEYBOARD_SEAT: &str = "seat0";
@@ -1177,9 +1180,25 @@ fn within<F: Future>(budget: Duration, future: F) -> Option<F::Output> {
 }
 
 /// The system bus, or None when it doesn't answer in time.
+///
+/// GIO answers a cancelled get too, with a source on the context that holds
+/// the context: with nobody left to run it, both stayed for good, and a
+/// descriptor with them. So a get that ran out of time is cancelled and its
+/// answer still taken.
 pub(crate) fn system_bus() -> Option<gio::DBusConnection> {
-    // Dropping the future cancels a get that ran out of time.
-    within(LOOKUP_BUDGET, gio::bus_get_future(gio::BusType::System))?.ok()
+    within(LOOKUP_BUDGET + CANCEL_BUDGET, async {
+        let stop = gio::Cancellable::new();
+        let mut get = gio::GioFuture::new(&stop, |stop, _, get| {
+            gio::bus_get(gio::BusType::System, Some(stop), |bus| get.resolve(bus));
+        });
+        let bus = glib::future_with_timeout(LOOKUP_BUDGET, &mut get).await;
+        if bus.is_err() {
+            stop.cancel();
+            let _ = get.await;
+        }
+        bus.ok()
+    })??
+    .ok()
 }
 
 struct Logind {
@@ -1437,6 +1456,70 @@ mod tests {
             assert_eq!(within(Duration::from_millis(50), future), output);
             assert_eq!(context_lived.take(), Some(true));
         }
+    }
+
+    /// The work of the test below, in a process of its own whose system bus
+    /// takes a connection and never answers it.
+    #[test]
+    fn hanging_bus_child() {
+        if std::env::var_os("VOCO_HANGING_BUS_FIXTURE").is_none() {
+            return;
+        }
+        let open = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+        // The first get starts GIO's own threads, which keep what they open.
+        assert!(Logind::connect().is_none());
+        std::thread::sleep(Duration::from_millis(200));
+        let before = open();
+        for _ in 0..3 {
+            assert!(Logind::connect().is_none());
+        }
+        // GIO's thread may close the last connection a moment later.
+        let patience = Instant::now() + Duration::from_secs(5);
+        while open() > before && Instant::now() < patience {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            open(),
+            before,
+            "a bus get that ran out of time left a descriptor open"
+        );
+        // Behind a get that nothing cancels, a cancelled one can't answer. A
+        // paste waits for this one, so it gives up all the same.
+        std::thread::spawn(|| {
+            gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE).map(|_| ())
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(Logind::connect().is_none());
+    }
+
+    #[test]
+    fn a_bus_get_that_ran_out_of_time_leaves_no_descriptor_open() {
+        let folder = std::env::temp_dir().join(format!("voco-hanging-bus-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        // Bound and never accepted from: a connection is made and gets no
+        // answer, as from a system bus that is stopped.
+        let socket = folder.join("bus");
+        let _bus = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "desktop_session::tests::hanging_bus_child",
+                "--nocapture",
+            ])
+            .env("VOCO_HANGING_BUS_FIXTURE", "1")
+            .env(
+                "DBUS_SYSTEM_BUS_ADDRESS",
+                format!("unix:path={}", socket.display()),
+            )
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        assert!(
+            status.success(),
+            "each bus get that ran out of time kept a descriptor"
+        );
     }
 
     #[test]

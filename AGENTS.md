@@ -744,7 +744,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   the context's last reference, and a source destroyed as that thread frees
   the context locks a mutex in freed memory. The check before each paste did
   that: about once in two thousand pastes VOCO froze or aborted, in the middle
-  of a long dictation.
+  of a long dictation. A bus get that runs out of time there is cancelled, and
+  its answer still taken for up to 100 ms (`system_bus`): the answer is a
+  source that holds the context, and each one left there kept the context and
+  a descriptor for good.
 - A locked origin rejects too, and so does one the person switched away
   from. Read logind's `LockedHint` and `Active` and follow their changes:
   while the hint is set or the origin isn't active, both checks reject
