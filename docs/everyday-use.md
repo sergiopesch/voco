@@ -358,9 +358,9 @@ Review keeps text that didn't reach your app: a dictation that was running when
 VOCO closed, or one VOCO could neither paste nor copy. VOCO can close during a
 dictation because it crashed, or because you quit it, signed out or shut down
 before you stopped dictating. The next time it starts, it shows **Dictation
-saved in Review**. If an update of the snap goes in while you dictate, VOCO stops
-listening, keeps what you said there and shows **VOCO was updated**: quit it and
-open it again.
+saved in Review**. If an update of the snap goes in while you dictate and VOCO
+can't type any more, it stops listening, keeps what you said there and shows
+**VOCO was updated**: quit it and open it again.
 
 While something waits there, VOCO's own window offers **Review** at the top. On
 every desktop, opening VOCO from your app menu shows that window, and so does

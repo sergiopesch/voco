@@ -420,13 +420,13 @@ no microphone, not for the voice test, Say it or the microphone test either.
 Taken away while VOCO listens, it closes the microphone within two seconds, as a
 lock does. Until `audio-record` is connected, the snap opens no microphone and
 names the `snap connect` command.
-Its crash journal and Review are in `$SNAP_USER_COMMON`. At an update snapd copies
-`$SNAP_USER_DATA` for the new revision and keeps the old copy until it removes the
-old revision, and it takes away a running VOCO's right to change that one. So
-dictated text there outlived the dictation, and what you discarded from Review. Up
-to 2026.0.82 VOCO kept both there: a later one moves the text out of its own
-revision's folder as it starts, and the copy in an older one goes with that
-revision.
+Its crash journal and Review are in `$SNAP_USER_COMMON`, which an update neither
+copies nor locks. Up to 2026.0.82 they were in `$SNAP_USER_DATA`. At an update
+snapd copies that folder for the new revision and keeps the old copy until it
+removes the old revision, and a VOCO that still runs can't change the old copy any
+more. So dictated text stayed there after its dictation was over, and after you had
+discarded it from Review. A later VOCO moves the text out of its own revision's
+folder as it starts. The copy in an older one goes with that revision.
 
 ## Chromium extension
 
