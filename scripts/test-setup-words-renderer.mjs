@@ -273,6 +273,16 @@ try {
     await shot('setup-ready-start-by-hand');
     results.push({ case: 'the-handoff-gives-sway-its-startup-line', passed: true });
 
+    // A panel check that fails, on a GNOME that may show no tray icons: the
+    // line names only what always works.
+    await load();
+    await page.evaluate(() => { window.nativeHandlers.getPanelSetupStatus = () => { throw new Error('Panel status is unavailable'); }; });
+    await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    const failedCheck = await page.locator('.voco-panel-setup').getByText('Panel status is unavailable.').innerText();
+    assert.equal(failedCheck, 'Panel status is unavailable. The shortcut that starts a dictation also stops it, and VOCO opens from the app menu.');
+    results.push({ case: 'a-failed-panel-check-names-no-tray-menu', passed: true });
+
     // A failed save while teaching keeps setup able to finish: Continue saves
     // again before it hands over.
     await load();

@@ -57,6 +57,31 @@ fn choose_from(
     }
 }
 
+/// Looks in a row that must find the processors free before a worker with one
+/// thread is replaced. Work that takes most of them has short lulls, and each
+/// change of worker makes the next dictation wait for the model.
+const FREE_LOOKS: u32 = 3;
+
+/// How long the processors have been free, in looks.
+#[derive(Default)]
+pub(crate) struct Lull(u32);
+
+impl Lull {
+    /// `choice`, but One until it was Usual often enough in a row.
+    pub(crate) fn lasts(&mut self, choice: Threads) -> Threads {
+        self.0 = if choice == Threads::Usual {
+            self.0 + 1
+        } else {
+            0
+        };
+        if self.0 < FREE_LOOKS {
+            Threads::One
+        } else {
+            choice
+        }
+    }
+}
+
 /// The share of all processor time that nothing used during `look`, or None
 /// when the system doesn't say.
 fn free_share(look: Duration) -> Option<f64> {
@@ -107,6 +132,17 @@ mod tests {
                 "{processors} processors, {busy} in use"
             );
         }
+    }
+
+    #[test]
+    fn a_short_lull_among_busy_looks_keeps_one_thread() {
+        use Threads::{One, Usual};
+        let mut lull = Lull::default();
+        let looks = [Usual, One, Usual, Usual, One, Usual, Usual, Usual, Usual];
+        assert_eq!(
+            looks.map(|look| lull.lasts(look)),
+            [One, One, One, One, One, One, One, Usual, Usual]
+        );
     }
 
     #[test]

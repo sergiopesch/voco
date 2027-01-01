@@ -196,7 +196,8 @@ fn read_from(
             held
         }
         Err(error) => {
-            log::warn!("KWin didn't say which modifiers are held: {error}");
+            // Any compositor that didn't answer, or no display to ask, not only KWin.
+            log::warn!("The compositor didn't say which modifiers are held: {error}");
             // A refusal is final, and so is no compositor to ask; a
             // connection that failed is opened again.
             *source = match error.kind() {

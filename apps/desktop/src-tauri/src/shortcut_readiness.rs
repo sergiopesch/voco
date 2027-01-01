@@ -22,15 +22,30 @@ pub(crate) struct Status {
 
 /// Whether VOCO's tray menu, the only menu with Start dictation, can be opened
 /// here. The companion takes the tray icon's place and its menu has no Start,
-/// GNOME without an AppIndicator extension runs no tray host, and Sway's own
+/// GNOME without an AppIndicator extension shows no tray icons, and Sway's own
 /// bar, which VOCO can't tell from another, shows the icon without its menu.
-/// A host nobody could ask about counts as there.
+/// A tray nobody could ask about counts as there.
 pub(crate) fn tray_starts(
     companion: bool,
     compositor: Option<ByHand>,
-    host: impl FnOnce() -> Option<bool>,
+    shown: impl FnOnce() -> Option<bool>,
 ) -> bool {
-    !companion && compositor != Some(ByHand::Sway) && host() != Some(false)
+    !companion && compositor != Some(ByHand::Sway) && shown() != Some(false)
+}
+
+/// Whether the desktop shows tray icons; None when nobody could say. `host` is
+/// a StatusNotifier host. Without one the tray library shows an X11 icon with
+/// the same menu in an X11 session, where something, such as i3's bar, shows
+/// those (`x11_tray`).
+pub(crate) fn tray_shown(
+    host: Option<bool>,
+    wayland: bool,
+    x11_tray: impl FnOnce() -> Option<bool>,
+) -> Option<bool> {
+    match host {
+        Some(false) if !wayland => x11_tray(),
+        _ => host,
+    }
 }
 
 struct PollObservation {
@@ -324,6 +339,18 @@ mod tests {
                 ..snapshot()
             });
             assert_eq!(status.tray_start, tray_start);
+        }
+    }
+    #[test]
+    fn without_a_host_only_x11_can_still_show_the_icon() {
+        // i3 with its bar, without one, and an X server that doesn't answer.
+        for x11_tray in [Some(true), Some(false), None] {
+            assert_eq!(tray_shown(Some(false), false, || x11_tray), x11_tray);
+        }
+        // On Wayland the tray library shows no X11 icon, whoever shows others'.
+        assert_eq!(tray_shown(Some(false), true, || Some(true)), Some(false));
+        for host in [Some(true), None] {
+            assert_eq!(tray_shown(host, false, || Some(false)), host);
         }
     }
     #[test]

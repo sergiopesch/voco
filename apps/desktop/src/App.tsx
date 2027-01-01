@@ -719,7 +719,7 @@ export function App() {
     if (diagnosticsExpiryRef.current !== null) clearTimeout(diagnosticsExpiryRef.current);
     setRuntimeDiagnostics((current) => {
       if (!current) return null;
-      const shortcut = unknownShortcut(useStore.getState().config?.hotkey ?? "");
+      const shortcut = unknownShortcut(useStore.getState().config?.hotkey ?? "", current.shortcut);
       return sameJsonValue(current.shortcut, shortcut) ? current : { ...current, shortcut };
     });
   }, []);
@@ -1275,10 +1275,7 @@ export function App() {
   }, [dictationInProgress, dismissInteractiveSurface, setSurface]);
 
   useEffect(() => {
-    return cleanupDeferredListener(
-      getCurrentWindow().listen("voco:open-review", openReview),
-      "review event listener",
-    );
+    return cleanupDeferredListener(getCurrentWindow().listen("voco:open-review", openReview), "review event listener");
   }, [openReview]);
 
   useEffect(() => {
