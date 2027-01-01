@@ -139,8 +139,9 @@ has fifteen cases:
   load its window again and say once that the dictation was interrupted. The
   shortcut pressed just then must start nothing, and VOCO must say so. The web
   process then dies again, and the shortcut is pressed while the window loads:
-  that press must wait for the new renderer and start a dictation, which
-  delivers as in `delivery`.
+  that press must wait for the new renderer and start a dictation. That one is
+  stopped and the web process dies while its last words go out: the next press
+  must start a dictation, which delivers as in `delivery`.
 - **`modifier-hold`:** Alt is held from the start of speech until VOCO has
   requested a paste, and 0.3 s more. That paste must wait for the release, then
   deliver as in `delivery`.

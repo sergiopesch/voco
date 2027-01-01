@@ -528,7 +528,7 @@ or for a failure, a press that comes meanwhile was meant to stop it, so it
 starts nothing. Nor does the first press within 1.5 seconds after that, which
 VOCO answers with "Dictation had already stopped": the person may not have seen
 yet that it stopped. The same goes for a dictation that ended because VOCO's
-window crashed (`takes_late_stop` in `lib.rs`).
+window crashed while it listened (`takes_late_stop` in `lib.rs`).
 
 ## Shortcuts
 

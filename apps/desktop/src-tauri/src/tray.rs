@@ -147,6 +147,16 @@ pub fn dictation_active(app: &tauri::AppHandle) -> bool {
     })
 }
 
+/// Whether the renderer last reported that VOCO listens, so that a press would
+/// stop it.
+pub fn listening(app: &tauri::AppHandle) -> bool {
+    app.try_state::<TrayMutex>().is_some_and(|state| {
+        state
+            .lock()
+            .is_ok_and(|state| state.runtime.dictation_status == DictationStatus::Recording)
+    })
+}
+
 /// Whether the renderer last reported that it can't load VOCO's settings, which
 /// pauses dictation until the person fixes them in its window.
 pub fn settings_unreadable(app: &tauri::AppHandle) -> bool {

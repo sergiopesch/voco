@@ -42,7 +42,9 @@ process starts, a second renderer reports ready, the tray returns to Ready and o
 notification says the dictation was interrupted. The shortcut pressed just then was meant
 to stop it: it must start nothing, and a second notification says so. The web process then
 dies again, and the shortcut is pressed while the window loads: that toggle must wait for
-the third renderer and start a dictation, which delivers as in delivery.
+the third renderer and start a dictation. That one is stopped and the web process dies
+while its last words go out: nothing is left to stop, so the next press must start a
+dictation, which delivers as in delivery.
 modifier-hold: Alt is held from the start of speech until VOCO has requested a paste, then
 0.3 s more, as when someone starts the shortcut. That paste must wait for the release:
 Shift+Insert sent under a held Alt would turn the shortcut into Alt+Shift+D (#193).
@@ -468,6 +470,16 @@ def tray_click(label):
     item = tray_menus()[label]
     call(item['name'], item['menu'], 'com.canonical.dbusmenu', 'Event', GLib.Variant('(isvu)', (item['id'], 'clicked', GLib.Variant('s', ''), 0)))
 
+def speech_workers():
+    found = []
+    for proc in Path('/proc').glob('[0-9]*'):
+        try:
+            if any(arg.endswith(b'/stream_worker.py') for arg in (proc / 'cmdline').read_bytes().split(b'\0')):
+                found.append(int(proc.name))
+        except OSError:
+            pass # gone
+    return found
+
 def seccomp_state(proc):
     fields = dict(line.split(':', 1) for line in (proc / 'status').read_text().splitlines() if ':' in line)
     return dict(noNewPrivs=fields['NoNewPrivs'].strip(), seccompFilters=int(fields['Seccomp_filters']))
@@ -785,15 +797,6 @@ try:
                 assert app.poll() is None, 'VOCO exited before ' + description
                 assert time.monotonic() < deadline, 'Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]])
                 pump(.05)
-        def speech_workers():
-            found = []
-            for proc in Path('/proc').glob('[0-9]*'):
-                try:
-                    if any(arg.endswith(b'/stream_worker.py') for arg in (proc / 'cmdline').read_bytes().split(b'\0')):
-                        found.append(int(proc.name))
-                except OSError:
-                    pass # gone
-            return found
         def recording_streams():
             # VOCO's own: the fixture's remapped source holds one of its own throughout.
             outputs = subprocess.check_output([os.environ['VOCO_NATIVE_PACTL'], 'list', 'source-outputs'], text=True)
@@ -1165,6 +1168,22 @@ try:
         if pressed_while_loading:
             assert c['toggle_event_buffered'] == c['pending_toggle_replayed'] == 1, 'The press during the reload did not wait for the new renderer'
         assert notifications() == notified + 2, 'VOCO notified for a crash that interrupted no dictation'
+        # The person's own Stop leaves nothing to stop: when the window dies while the last words go out, the
+        # press after it asks for the next dictation. The worker stands still, or they could be out too soon.
+        workers, crashed = speech_workers(), web_processes()
+        assert workers and len(crashed) == 1, 'VOCO should run a speech worker and one web process: %r, %r' % (workers, crashed)
+        for worker in workers:
+            os.kill(worker, signal.SIGSTOP)
+        pump(.2) # VOCO drops a press within 120 ms of the last
+        subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
+        wait_for(lambda: 'VOCO — Transcribing' in tray_menus(), 'VOCO to wait for the last words', timeout=5)
+        os.kill(crashed[0], signal.SIGKILL)
+        wait_for(lambda: counts()['web_process_reloaded'] == 3, 'VOCO to load its window again after a third crash', timeout=30)
+        pump(.2)
+        subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
+        for worker in workers:
+            os.kill(worker, signal.SIGCONT)
+        wait_for(lambda: counts()['recording_state_active'] > c['recording_state_active'], 'the press after a stopped dictation to start the next', timeout=30)
         assert field.get_text() == other.get_text() == '', 'Text reached a field from the reloads'
         mutations.clear()
         # The rest is a delivery case, its dictation already started.
@@ -1304,7 +1323,7 @@ finally:
                     "VOCO's XTEST Shift+Insert into the focused GTK entry", 'one atomic private-X11 %s Stop gesture' % SHORTCUT['name'],
                     'no IBus text mutation', 'private X11 without a window manager']
         if case == 'web-process':
-            boundary.insert(1, 'a WebKit web process killed mid-dictation and again while idle, loaded again each time, with the shortcut pressed during the second load')
+            boundary.insert(1, 'a WebKit web process killed mid-dictation, again while idle and again after a Stop, loaded again each time, with the shortcut pressed during the second load')
     report = dict(passed=passed, failure=failure, expectedOutcome=LAUNCH.get(case, 'pasted-into-focused-field'), case=case,
                   buildRole=os.environ.get('VOCO_NATIVE_BUILD_ROLE', 'preflight'),
                   callbackTraceInstrumented=os.environ.get('VOCO_NATIVE_TRACE') == '1', expectedWords=[] if case in LAUNCH else expected,

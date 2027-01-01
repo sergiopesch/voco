@@ -1537,6 +1537,10 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         return;
                     }
                     let interrupted = tray::dictation_active(&handle);
+                    // Only a dictation that listened is one the person may be
+                    // about to stop. While its last words go out the status
+                    // doesn't say who ended it, and mostly they did.
+                    let listened = tray::listening(&handle);
                     renderer_not_ready();
                     // Before the reload, whose page load comes only once a new
                     // web process is up: until then the engine would take a
@@ -1546,11 +1550,13 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         warn!("VOCO's window stopped ({reason:?}), so it loads again");
                         trace_hotkey_event("web_process_reloaded", None);
                         webview.reload();
-                        // The renderer that would say so is gone.
-                        if interrupted {
+                        if listened {
                             if let Ok(mut lost) = DICTATION_LOST_AT.lock() {
                                 *lost = Some(Instant::now());
                             }
+                        }
+                        // The renderer that would say so is gone.
+                        if interrupted {
                             send_notification(
                                 "Dictation interrupted",
                                 "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again.",
@@ -1988,7 +1994,7 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
     });
 }
 
-/// When VOCO's window stopped in mid-dictation, until a press comes.
+/// When VOCO's window stopped while VOCO listened, until a press comes.
 static DICTATION_LOST_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// As LATE_STOP_MS in dictationSession.ts, for every other dictation that VOCO
 /// ends by itself.
