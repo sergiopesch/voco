@@ -95,6 +95,17 @@ struct Progress {
     lost: Option<Instant>,
     /// When VOCO saw each of the first answered requests.
     served: Vec<Instant>,
+    /// And the latest one, however many there were.
+    answered: Option<Instant>,
+}
+
+impl Progress {
+    fn serve(&mut self, at: Instant) {
+        self.answered = Some(at);
+        if self.served.len() < TRACKED_REQUESTS {
+            self.served.push(at);
+        }
+    }
 }
 
 impl Progress {
@@ -505,6 +516,13 @@ impl SelectionOwners {
         }
     }
 
+    /// Whether a helper has answered a request after `inserted`, one for the
+    /// formats too where its counts include those.
+    pub(crate) fn asked_since(&self, inserted: Instant) -> bool {
+        let progress = self.progress();
+        progress.iter().any(|one| one.answered > Some(inserted))
+    }
+
     /// When another program first took a selection these helpers held.
     pub(crate) fn lost(&self) -> Option<Instant> {
         self.progress()
@@ -601,10 +619,7 @@ impl SelectionNotes {
 
     /// A program has all of the text.
     pub(crate) fn served(&self, index: usize) {
-        let served = &mut self.progress()[index].served;
-        if served.len() < TRACKED_REQUESTS {
-            served.push(Instant::now());
-        }
+        self.progress()[index].serve(Instant::now());
         self.shared.changed.notify_all();
     }
 
@@ -704,8 +719,8 @@ fn serve(
                 Report::WaitsFor(_) => {
                     let what = asked.take();
                     helper.reads_only &= !names_targets || what.is_some();
-                    if what != Some(Asked::Formats) && helper.served.len() < TRACKED_REQUESTS {
-                        helper.served.push(now);
+                    if what != Some(Asked::Formats) {
+                        helper.serve(now);
                     }
                 }
             }
@@ -974,6 +989,7 @@ done
         let started = Instant::now();
         assert_eq!(owners.read_after(inserted, Duration::from_secs(5)), None);
         assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(owners.asked_since(inserted) && !owners.asked_since(Instant::now()));
         finish(&owners, &program);
     }
 

@@ -5,7 +5,8 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="MenuAfter"><arg type="u" direction="in"/></method><method name="Places"><arg type="s" direction="out"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method></interface></node>';
+import {ModalDialog} from 'resource:///org/gnome/shell/ui/modalDialog.js';
+const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="MenuAfter"><arg type="u" direction="in"/></method><method name="Places"><arg type="s" direction="out"/></method><method name="Dialog"><arg type="b" direction="in"/></method><method name="ScreenshotTool"><arg type="b" direction="in"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method></interface></node>';
 function bounds(actor) {
     const [x, y] = actor.get_transformed_position();
     const [width, height] = actor.get_transformed_size();
@@ -131,5 +132,14 @@ export default class Probe extends Extension {
             search: bounds(Main.overview.searchEntry), window: frame ? {x: frame.x, y: frame.y, width: frame.width, height: frame.height} : null,
             text: global.stage.key_focus?.text ?? null});
     }
+    // A dialog of the Shell's with one button, as its questions have.
+    Dialog(open) {
+        this.dialog?.close(); this.dialog = null;
+        if (!open) return;
+        this.dialog = new ModalDialog({destroyOnClose: true});
+        this.dialog.addButton({label: 'Cancel', action: () => this.Dialog(false)});
+        this.dialog.open();
+    }
+    ScreenshotTool(open) { if (open) Main.screenshotUI.open(); else Main.screenshotUI.close(true); }
     disable() { this.SlowDown(1); this.spacer?.destroy(); this.object?.unexport(); this.object = null; }
 }

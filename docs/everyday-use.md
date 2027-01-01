@@ -125,11 +125,19 @@ Hyprland or a similar desktop, they may be gone.
 On GNOME, a menu of the top bar, a dialog of GNOME's own or the overview takes
 the keyboard while it's open. With [VOCO's panel](install.md#gnome-panel) turned
 on, your words wait and go into your text field once you close it. After about 3
-seconds VOCO shows **VOCO is waiting to type** and says what to close. To stop,
-close a menu or dialog first: while it's open, neither your shortcut nor a click
-on the panel stops VOCO. If you stop while the overview is open, VOCO copies the
-words to the clipboard instead. Without the panel, words said then can be lost,
-so close the menu before you go on.
+seconds VOCO shows **VOCO is waiting to type** and says what to close. Your
+shortcut still stops VOCO while one of them is open, and so does a click on the
+panel, except in a dialog; VOCO then copies the words to the clipboard instead.
+On Wayland you can start with a menu open too, but not in a dialog, which may ask
+for a password. Without the panel, words said then can be lost, so close the menu
+before you go on.
+
+In an X11 session, such as Xfce's or MATE's, an open menu of an app, a panel or a
+window gets what VOCO types too. Your words wait for it in the same way, and your
+shortcut still stops VOCO, but with most menus it starts nothing until you close
+them. VOCO can't see Cinnamon's own menus, those of apps built with GTK 4, or a
+menu that an app draws inside its window: close them before you go on, or the
+words you say can be lost.
 
 With a clipboard manager running, and on a few less common Wayland desktops,
 VOCO often can't tell whether an app took a phrase. It may then go on typing and

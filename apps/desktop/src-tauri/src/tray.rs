@@ -154,11 +154,25 @@ fn dictation_is_active(status: DictationStatus) -> bool {
 
 /// Whether the renderer last reported a dictation under way.
 pub fn dictation_active(app: &tauri::AppHandle) -> bool {
-    app.try_state::<TrayMutex>().is_some_and(|state| {
-        state
-            .lock()
-            .is_ok_and(|state| dictation_is_active(state.runtime.dictation_status))
+    dictation_status(app).is_some_and(dictation_is_active)
+}
+
+/// Whether a press of the shortcut would stop one.
+#[cfg(target_os = "linux")]
+pub fn dictation_stoppable(app: &tauri::AppHandle) -> bool {
+    let status = dictation_status(app);
+    status.is_some_and(|status| {
+        matches!(
+            status,
+            DictationStatus::Starting | DictationStatus::Recording
+        )
     })
+}
+
+fn dictation_status(app: &tauri::AppHandle) -> Option<DictationStatus> {
+    let state = app.try_state::<TrayMutex>()?;
+    let status = state.lock().ok()?.runtime.dictation_status;
+    Some(status)
 }
 
 /// Whether the renderer last reported anything a lock has to end: a dictation,

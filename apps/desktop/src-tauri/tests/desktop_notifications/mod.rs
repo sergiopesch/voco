@@ -6,8 +6,9 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-// Every fixture owns a private bus. Tests never send to the user's desktop or
-// mutate the process-wide session bus environment, even under parallel cargo test.
+// Every fixture owns a private bus, which can't start the notification program
+// installed on this machine. Tests never send to the user's desktop or mutate
+// the process-wide session bus environment, even under parallel cargo test.
 struct Fixture {
     daemon: Child,
     address: String,
@@ -52,7 +53,11 @@ impl Fixture {
 
     fn start(served: bool) -> Self {
         let mut daemon = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
+            .args(["--nofork", "--print-address=1", "--config-file"])
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/desktop_notifications/bus.conf"
+            ))
             .stdout(Stdio::piped())
             .spawn()
             .expect("private notification fixture needs dbus-daemon");
@@ -321,4 +326,104 @@ fn a_notice_that_must_not_be_lost_waits_for_the_service_and_is_sent_once() {
             assert_eq!(sent_after(Duration::from_millis(300), 2), 1);
         })
         .unwrap();
+}
+
+/// The next test's child: the window's own commands, on that test's private bus.
+#[test]
+fn unserved_window_child() {
+    let Some(root) = std::env::var_os("VOCO_UNSERVED_NOTICE_FIXTURE") else {
+        return;
+    };
+    use crate::crash_recovery::{
+        begin_crash_journal, dismiss_crash_recovery, initialize, list_crash_recovery,
+        renderer_restarted, update_crash_journal,
+    };
+    use tauri::async_runtime::block_on;
+    let show = |title: &str, lasts| {
+        let shown = crate::show_notification(title.into(), "Synthetic notification".into(), lasts);
+        assert_eq!(
+            block_on(shown),
+            Err("desktop_notification_request_failed".into())
+        );
+    };
+    // The window keeps what it says of a dictation, and VOCO the rest.
+    show("Of a dictation", false);
+    show("Lasting", true);
+    show("Another", true);
+    show("Lasting", true);
+    crate::send_notification("From VOCO", "Synthetic notification");
+    let started = Instant::now();
+    while crate::UNSHOWN_NOTICES.lock().unwrap().len() < 3 {
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let waiting = || crate::notices_that_hold(|_| true);
+    let three = [
+        "Another. Synthetic notification",
+        "Lasting. Synthetic notification",
+        "From VOCO. Synthetic notification",
+    ];
+    assert_eq!(waiting(), three);
+    // A popover that closed too soon to be read hasn't said them.
+    assert_eq!(waiting(), three);
+    crate::forget_unshown_notices(three[..2].iter().map(|one| one.to_string()).collect());
+    assert_eq!(waiting(), three[2..]);
+    crate::forget_unshown_notices(waiting());
+    assert!(waiting().is_empty(), "said twice");
+    // A shortcut that reaches VOCO by now: the popover names what still holds.
+    for title in [crate::SHORTCUT_UNREACHABLE, "Lasting"] {
+        show(title, true);
+    }
+    assert_eq!(
+        crate::notices_that_hold(|title| title != crate::SHORTCUT_UNREACHABLE),
+        ["Lasting. Synthetic notification"]
+    );
+    assert_eq!(
+        waiting(),
+        ["Lasting. Synthetic notification"],
+        "said after it was mended"
+    );
+    crate::forget_unshown_notices(waiting());
+
+    // A dictation that VOCO ended in the middle of moves to Review.
+    let id = "00000000-0000-4000-8000-000000000001";
+    initialize(root.as_ref(), None).unwrap();
+    block_on(begin_crash_journal(id.into(), 0)).unwrap();
+    block_on(update_crash_journal(id.into(), 0, 1, "Cut short".into())).unwrap();
+    renderer_restarted(1).unwrap();
+    crate::announce_review();
+    let (title, body) = crate::SAVED_IN_REVIEW;
+    assert_eq!(waiting(), [format!("{title}. {body}")]);
+    crate::forget_unshown_notices(waiting());
+    assert!(
+        !crate::forget_unshown_notice(title),
+        "a service says it too"
+    );
+    // Found in the tray's menu and discarded before the popover opened.
+    crate::keep_unshown_notice(title, body);
+    crate::keep_unshown_notice(
+        "Dictation interrupted",
+        crate::window_restarted_notice(true),
+    );
+    for entry in block_on(list_crash_recovery()).unwrap() {
+        block_on(dismiss_crash_recovery(entry.id)).unwrap();
+    }
+    assert!(waiting().is_empty());
+}
+
+#[test]
+fn the_window_hears_that_no_service_shows_its_notice() {
+    let fixture = Fixture::start(false);
+    let root = std::env::temp_dir().join(format!("voco-unserved-{}", std::process::id()));
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "desktop_notifications::tests::unserved_window_child",
+        ])
+        .env("VOCO_UNSERVED_NOTICE_FIXTURE", &root)
+        .env("DBUS_SESSION_BUS_ADDRESS", &fixture.address)
+        .stdout(Stdio::null())
+        .status();
+    let _ = std::fs::remove_dir_all(root);
+    assert!(child.unwrap().success(), "the window heard nothing");
 }
