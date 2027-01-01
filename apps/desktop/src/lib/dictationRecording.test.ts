@@ -490,7 +490,7 @@ it.each([
   ["stream-failed", "The microphone was disconnected or stopped working. Check its connection, then try again."],
   ["audio-server-disconnected", "VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in."],
   ["capture-duration-deficit", "Some of the microphone's audio was lost. Try again. If it happens again, close busy programs."],
-  ["computer-slept", "Your computer went to sleep, so VOCO stopped listening."],
+  ["computer-slept", "Your computer went to sleep, so VOCO stopped listening. Start again."],
   ["Native microphone stopped delivering audio", "The microphone sent no audio. Check its connection and your sound settings, then try again."],
   ["a-reason-added-later", "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings."],
 ])("says in plain words why the recorder ended a dictation: %s", async (reason, words) => {

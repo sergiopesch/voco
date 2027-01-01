@@ -18,7 +18,7 @@ const MICROPHONE_FAILURES: Record<string, string[]> = {
     "capture-first-audio-timeout", "startup-timeout", "uncork-failed",
     "Native startup deadline exceeded", "Native capture start timed out", "Native microphone stopped delivering audio",
   ],
-  "Your computer went to sleep, so VOCO stopped listening.": ["computer-slept"],
+  "Your computer went to sleep, so VOCO stopped listening. Start again.": ["computer-slept"],
   "Some of the microphone's audio was lost. Try again. If it happens again, close busy programs.": [
     "capture-duration-deficit", "capture-queue-overflow", "server-overflow", "audio-hole", "readable-failed", "peek-failed",
     "drop-failed", "invalid-block-extent", "Renderer drain lease expired",

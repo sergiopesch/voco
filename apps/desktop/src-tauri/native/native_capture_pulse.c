@@ -73,8 +73,9 @@ static void check_duration_integrity(vc_pulse *p,uint64_t current_ms) {
     uint64_t elapsed_ms=end_ms-p->first_pcm_ms;
     uint64_t received_ms=(p->status.frames-p->first_pcm_frames)*1000/44100;
     uint64_t allowance_ms=1000+p->source_fragment_ms+elapsed_ms/100;
-    if(elapsed_ms>received_ms&&elapsed_ms-received_ms>allowance_ms)
-        fail(p,slept_ms()>p->slept_ms+500?"computer-slept":"capture-duration-deficit");
+    if(elapsed_ms<=received_ms||elapsed_ms-received_ms<=allowance_ms)return;
+    if(slept_ms()>p->slept_ms+500)fail(p,"computer-slept");
+    else fail(p,"capture-duration-deficit");
 }
 /* References are retained until completion or explicit cancellation. Pulse's
  * operation.h guarantees cancellation suppresses future client callbacks. */
@@ -273,8 +274,7 @@ static void verify_before_uncork(pa_context*c,const pa_source_info*i,int eol,voi
 }
 /* Nothing answers the cork of a stream that is gone: libpulse drops it without
  * a callback. All that the stream brought is here, so a Stop under way ends. */
-static void stream_gone(vc_pulse*p,const char*reason) {
-    fail(p,reason);
+static void stream_gone(vc_pulse*p) {
     if(p->stopping)p->status.stopped=1;
 }
 static void stream_state(pa_stream*s,void*data) {
@@ -300,9 +300,11 @@ static void stream_state(pa_stream*s,void*data) {
             operation(p,pa_context_get_source_info_by_index(p->context,p->selected.index,verify_before_uncork,p));
             break;
         }
-        case PA_STREAM_FAILED:stream_gone(p,"stream-failed");
+        case PA_STREAM_FAILED:fail(p,"stream-failed");
+        stream_gone(p);
         break;
-        case PA_STREAM_TERMINATED:if(!p->status.stopped)stream_gone(p,"stream-terminated");
+        case PA_STREAM_TERMINATED:if(!p->status.stopped)fail(p,"stream-terminated");
+        stream_gone(p);
         break;
         default:break;
     }
