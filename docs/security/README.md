@@ -29,20 +29,23 @@ only network request is the [release check](#release-check); only
 | Release check | `$XDG_CONFIG_HOME/voco/update-cache.json` | The next check replaces it |
 | Note that `voco --toggle` has reached VOCO, an empty file | `$XDG_CONFIG_HOME/voco/toggle-command` | You reset the settings |
 | [Login start](../architecture/README.md#start-at-login) entry | `$XDG_CONFIG_HOME/autostart/voco-login.desktop` | You turn off **Start VOCO when you sign in**, run setup again or reset the settings |
-| [Install update](#install-update)'s download | `$XDG_STATE_HOME/voco/update/` | The install finishes, fails or is cancelled, or VOCO next starts |
-| Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes |
+| [Install update](#install-update)'s download | `$XDG_STATE_HOME/voco/update/` | The install finishes, fails or is cancelled, or VOCO starts again after a quit or a crash interrupted it |
+| Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes or, if VOCO ends first, the next start moves it to Review |
 | Review | `$XDG_STATE_HOME/voco/crash-recovery/recovered.json` | You discard the entry, or five newer entries push it out |
 | [Opt-in logs](../architecture/README.md#logs) | `performance/`, `stream-performance/` and `hotkey-trace.jsonl` in `$XDG_STATE_HOME/voco/` | They rotate at 8 MiB |
 | Debug audio | `$XDG_STATE_HOME/voco/debug-native-captures/` | You delete it |
 
 The directories that hold this data are 0700 and the files 0600, owned by you.
-VOCO refuses symbolic links and files that another account owns. It writes
-settings through a private temporary file and a rename, and opens journal files
-without following links and only when they have a single hard link. When a file
-can't be opened safely, VOCO reports it rather than using it. The login start
-entry's folder is the one exception: it is the desktop's shared startup folder,
-whose permissions VOCO leaves alone. The entry itself is 0600, written the same
-way, and VOCO replaces or removes it only when it is a regular file you own.
+VOCO refuses symbolic links and files that another account owns. Above them,
+`$XDG_STATE_HOME` itself may be a symbolic link you made, as to another volume,
+except for debug audio. On a volume that can't keep these folders private, as
+FAT and exFAT usually can't, VOCO keeps no crash journal. VOCO writes settings
+through a private temporary file and a rename, and opens journal files without
+following links and only when they have a single hard link. When a file can't
+be opened safely, VOCO reports it rather than using it. The login start entry's
+folder is the one exception: it is the desktop's shared startup folder, whose
+permissions VOCO leaves alone. The entry itself is 0600, written the same way,
+and VOCO replaces or removes it only when it is a regular file you own.
 
 The crash journal and Review hold dictated text, in plain form, up to 256 KiB
 per entry. The opt-in logs hold timings and counters, with no dictated text,
@@ -51,6 +54,25 @@ audio or window titles. Debug audio exists only when `VOCO_DEV_NATIVE_CAPTURE`,
 it then holds the raw audio of one recording per launch. Removing an entry
 unlinks its file and doesn't overwrite the disk, so rely on disk encryption for
 data at rest.
+
+A crash leaves no core dump, which would hold dictated words and audio in
+`/var/lib/systemd/coredump` or `/var/crash`, and which Ubuntu offers to send in
+a problem report. As the first thing it does, VOCO sets its limit on the size of
+a core dump to 1 byte, at which the kernel writes no file and starts neither
+systemd-coredump nor Apport. The speech worker, WebKit's processes, the paste
+helpers and `voco-browser-host` run with the same limit, in the snap too. Only
+the kernel's log names a program that crashed. A program VOCO opens for you,
+such as your browser, keeps the limit it would have had.
+
+VOCO can't set that limit where an administrator allows none above 0, as with
+`* hard core 0` in `/etc/security/limits.conf`. The kernel then still writes no
+file, but it hands a crash to a program such as Apport, which decides what it
+keeps. VOCO's log says so when it starts. Turn that program off on such a
+computer if no dictated words may reach the disk.
+
+Setting `VOCO_DEV_CORE_DUMPS=1`, for a developer, leaves your system's own
+handling of crashes in place: a dump then holds everything the crashed process
+had in memory.
 
 ## Clipboard and paste
 
@@ -72,10 +94,10 @@ virtual keyboard on `/dev/uinput`, the kernel's interface for creating input
 devices, except on Hyprland, which sends them itself, and in Sway, where VOCO's
 keyboard is one of the Wayland virtual keyboard protocol
 ([Local interfaces](#local-interfaces)). The uinput keyboard is the only kernel
-device VOCO creates: it has only Insert and the two Shift keys, and VOCO keeps it
-while it runs. Before its keys VOCO also reads which lock keys are on from the
-keyboards' lights in `/sys/class/leds`. No daemon, socket or service stands
-between VOCO and the kernel.
+device VOCO creates: it has only Shift and Insert, on Cinnamon both Shift keys,
+and VOCO keeps it while it runs. On Cinnamon VOCO also reads which lock keys are
+on from the keyboards' lights in `/sys/class/leds`. No daemon, socket or service
+stands between VOCO and the kernel.
 
 On GNOME with the companion attached, the companion presses VOCO's paste keys
 instead, from inside GNOME Shell. It asks the application attached as
@@ -108,11 +130,24 @@ the paste, but when logind refuses VOCO, as it refuses the snap until
 `login-session-observe` is connected, VOCO stops the paste, on X11 as on
 Wayland. These checks do not lock the session: a switch after the last check
 can still redirect the keys. VOCO also follows the screen lock that logind
-reports for that session: while the screen is locked it sends no keys and its
-shortcut starts nothing, and locking the screen stops a dictation. A session
+reports for that session: while the screen is locked it sends no keys, neither
+its shortcut nor the Chromium extension starts a dictation, and locking the
+screen stops one. A session
 that logind reports as no longer active counts as locked in the same way, on
 X11 as on Wayland: after a switch to another user or a text console, and
-behind the greeter that light-locker shows as its lock screen. The `.deb` and
+behind the greeter that light-locker shows as its lock screen. A VOCO that runs
+outside the session its window is in, as one started over SSH with the
+desktop's `DISPLAY` does, finds that session by its display: by the X server or
+compositor behind it, or by the display's name in logind. If neither tells,
+VOCO goes by every session its window could be in: your graphical ones, or
+without one your text consoles'. It then neither listens nor types while any of
+them is locked or while none is in front, and it says so when it refuses to
+start. Only in a desktop that belongs to no such session, such as a VNC server
+you started by hand over SSH, does VOCO follow no session's lock; its log says
+so. Logind has to tell VOCO that the server runs in another session: the snap
+can't ask, and for a VNC server that runs as your systemd user service logind
+names no session. There VOCO goes by the desktop at the computer as well, and
+refuses while that one is locked. The `.deb` and
 RPM also stop a dictation when logind asks the session to lock, as
 `loginctl lock-session` and idle tools do; that request alone refuses nothing
 afterwards, because logind sends it whether or not a locker answers.
@@ -141,9 +176,7 @@ one, and the screen counts as locked for that long. VOCO finds them in `/proc`, 
 each process's name and, for one with a locker's name, the login it belongs
 to and the user it runs as, so another person's locker on the same computer
 doesn't count, and one that a system service starts as you, as some sleep
-hooks do, does. slock gives up its user as it starts. Where the system
-recorded no login for it, VOCO also reads which user's processes it is kept
-among, and counts it unless that is somebody else. It reads
+hooks do, does. It reads
 nothing else of any process and never starts or signals one. It looks once a
 second while a dictation runs or starts, when the shortcut is pressed and
 before each paste, and not while it is idle. A dictation therefore stops
@@ -202,7 +235,7 @@ denials.
 | `$XDG_RUNTIME_DIR/voco/ibus-engine.sock` | VOCO, talking to its IBus engine | Directory 0700, socket 0600, peer checks on both sides, 1-second timeout, requests up to 65,536 bytes and replies up to 64,000. Protocol 6 rejects every text operation. |
 | `$XDG_RUNTIME_DIR/voco-browser/exact-field.sock` | `voco-browser-host` | Directory 0700 and a socket owned by you with no group or other access; peer user ID must match. |
 | Hyprland's command socket, `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` | VOCO, on Hyprland, for each paste | Only a socket owned by you, in a folder the signature names without a path. One request per connection: `sendshortcut` with Shift and Insert's key code for the focused window, and nothing else. |
-| The Wayland display, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` | VOCO, wherever its uinput keyboard types, in the snap on GNOME without the companion, in Sway and on KDE Plasma | In Sway, one keyboard of the virtual keyboard protocol with the seat's keymap, which sends only Shift and Insert. With KWin, one object of `org_kde_kwin_keystate`, which says whether Shift, Control, Alt, Meta and AltGr are down, never a key. The packages' desktop entry asks KWin for that interface, which Plasma 6.3 to 6.5 give only to a program that asks. For the uinput keyboard and GNOME's portal, the seat's keymap alone, read before the keys, and on Cinnamon before each copy too, to learn which Shift key pastes. |
+| The Wayland display, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` | VOCO, in Sway, on KDE Plasma and on Cinnamon | In Sway, one keyboard of the virtual keyboard protocol with the seat's keymap, which sends only Shift and Insert. With KWin, one object of `org_kde_kwin_keystate`, which says whether Shift, Control, Alt, Meta and AltGr are down, never a key. The packages' desktop entry asks KWin for that interface, which Plasma 6.3 to 6.5 give only to a program that asks. On Cinnamon, the seat's keymap alone, read before each copy and again before the keys, to learn which Shift key pastes. |
 | `com.sergiopesch.voco.Panel1` on the session bus | The GNOME companion | `Attach` succeeds only for the current owner of `org.gnome.Shell`. `CompanionAsking` tells any caller whether the attached companion asks for work, for the snap's `voco --check-desktop-input` and `--check-panel`. In the snap, `Toggle` starts or stops dictation for any caller on your session bus, as `voco --toggle` does for any program you run: VOCO's entry in GNOME's keyboard shortcuts calls it. Every other method answers only the attached connection, and VOCO accepts the companion's paste and modifier reports only for the request it has open. |
 
 Peer checks use `SO_PEERCRED`. Without `XDG_RUNTIME_DIR`, the trigger and
@@ -287,11 +320,13 @@ release newer than the one running.
    exited, as the installer's launch does.
 
 VOCO refuses to start an install while you dictate, and checks again just
-before the password prompt. From then until it restarts, or the install fails,
-no dictation, voice test or Say it can start. A failure at any step installs nothing, deletes
-the download and says why; the release page's installer remains the way to
-update by hand. You can cancel during the download; once the password prompt is
-up, the system owns the install.
+before the password prompt. If you are dictating then, it keeps the download
+and waits until 3 seconds after you finish, for at most 15 minutes. From the
+prompt until it restarts, or the install fails, no dictation, voice test or Say
+it can start. A failure at any step installs nothing, deletes the download and
+says why; the release page's installer remains the way to update by hand. You
+can cancel during the download and that wait; once the password prompt is up,
+the system owns the install.
 
 ## Speech worker
 
@@ -315,6 +350,11 @@ test: its text shows only in VOCO's window, and VOCO never pastes, copies or
 journals it. Setup reads the account's full name through GLib, from the local
 user database, to offer it as an entry; VOCO keeps it only if the user saves
 it, and never logs it.
+
+The packages' VOCO asks RealtimeKit, the system service that also serves
+PipeWire, for a higher priority for the worker's threads, so recognition keeps
+up beside busy programs. RealtimeKit takes the worker's process and thread
+numbers and the priority, and grants nothing else.
 
 The worker can't open a socket. Before its Python starts, VOCO marks every
 descriptor beyond the worker's standard streams close-on-exec, so it inherits
@@ -381,7 +421,7 @@ Alt+Shift+V. It skips password fields and fields marked for one-time codes or
 payment details, and gives up on a field once its focus, selection, content or
 page changes. Chromium starts `/usr/libexec/voco-browser-host` only for the
 extension's fixed origin, and the host refuses any other. VOCO expires each
-request after 1.5 seconds and each field session after 600 seconds, and never
+request after 1.5 seconds and each field session after 660 seconds, and never
 repeats text the field didn't confirm. The
 [Chromium guide](../../integrations/chromium/README.md) covers the protocol.
 
@@ -466,7 +506,7 @@ commit passed CI, then uploads it as a draft to check before publishing.
   prompt, can answer it.
 - On X11, every client in the session can read the selections and observe
   keyboard input.
-- Dictated text stays in the crash journal until the recording finishes, and
-  in Review until you discard it.
+- Dictated text stays in the crash journal until the recording finishes, or
+  until the next start when VOCO ends first, and in Review until you discard it.
 - Automated tests check these rules with synthetic audio in private sessions.
   They don't replace an independent review.

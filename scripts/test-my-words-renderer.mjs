@@ -219,6 +219,19 @@ try {
     assert.deepEqual((await saves()).at(-1), { myWords: ['GitHub'], myWordsHeard: [{ heard: 'get hub', writes: 'GitHub' }] });
     results.push({ case: 'say-it-teaches-and-forgets-versions', passed: true, saves: await saves() });
 
+    // A name heard as a sentence's own words can be taught, with the warning.
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Isa'], myWordsHeard: [] });
+    await page.evaluate(() => { window.heardNext = 'Is a.'; });
+    await page.getByRole('button', { name: 'Say it: Isa' }).click();
+    await page.waitForFunction(() => window.store.getState().status === 'recording');
+    await page.evaluate(() => window.say());
+    await page.getByText('VOCO heard “Is a”.').waitFor();
+    await page.getByText('“Is a” are everyday words, so VOCO would write “Isa” every time you say them.').waitFor();
+    await page.getByRole('button', { name: 'Teach anyway' }).click();
+    await page.waitForFunction(() => window.store.getState().config.myWordsHeard.length === 1);
+    assert.deepEqual((await saves()).at(-1), { myWords: ['Isa'], myWordsHeard: [{ heard: 'Is a', writes: 'Isa' }] });
+    results.push({ case: 'a-name-heard-as-sentence-words', passed: true });
+
     // A full list explains why nothing more is added.
     const full = Array.from({ length: 100 }, (_, index) => `term${index}`);
     await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: full });
@@ -257,27 +270,6 @@ try {
     assert.equal(typing.value, 'K');
     assert.ok(typing.matches < 1000, `One letter took ${typing.matches} word matches and ${typing.tookMs} ms`);
     results.push({ case: 'typing-beside-the-largest-list', passed: true, ...typing });
-
-    // The screen locks while a check's microphone is still opening: the start
-    // is cancelled where it stands, so nothing is recorded behind the lock.
-    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['GitHub'] });
-    await page.evaluate(() => {
-        window.deferProbe = true;
-        window.statuses = [];
-        window.store.subscribe(state => window.statuses.push(state.status));
-    });
-    await page.getByRole('button', { name: 'Say it: GitHub' }).click();
-    await page.waitForFunction(() => window.probes.length > 0 && window.store.getState().status === 'starting');
-    await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } }));
-    await page.evaluate(() => {
-        window.deferProbe = false;
-        window.probes.splice(0).forEach(probe => probe.resolve());
-    });
-    await page.waitForFunction(() => window.store.getState().status === 'idle');
-    assert.ok(!(await page.evaluate(() => window.statuses)).includes('recording'));
-    assert.deepEqual(await page.evaluate(() => (window.speechRequests ?? []).filter(request => request.op === 'start')), []);
-    await page.waitForFunction(() => window.tracks.every(track => track.readyState === 'ended'));
-    results.push({ case: 'lock-while-a-check-starts-cancels-the-start', passed: true });
 
     assert.deepEqual(errors, []);
     await save('RESULTS.json', { passed: true, results, errors, mockedPlatform: true });

@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import recorder from "../../src-tauri/native/native_capture_pulse.c?raw";
-import { errorMessage } from "./dictationRecovery";
-import { listNativeCaptureSources } from "./nativeCaptureSettings";
 import { beginNativeCapture, nativeStereoToMono, parseNativeBatch, type NativeCaptureApi, type NativeCaptureIdentity, type NativeCaptureReceipt } from "./nativeCapture";
-const invoked=vi.hoisted(()=>vi.fn());
-vi.mock("@tauri-apps/api/core",()=>({invoke:invoked}));
 const identity: NativeCaptureIdentity = {captureId:"capture-1",sessionId:1,generation:0};
 const source = {selectionToken:"chosen",name:"source",label:"Microphone",index:4,objectSerial:"99",isMonitor:false};
 const descriptor = {...identity,source,format:"s16le",sampleRate:44100,channels:2,channelMap:["front-left","front-right"],frameBytes:4,maxFrames:26460000};
@@ -72,32 +67,6 @@ describe("native capture protocol and ownership",()=>{
     opts.onSamples.mockImplementation(samples=>{events.push('samples');return samples.length;});
     const session=await beginNativeCapture(opts);await expect(session.stopAndDrain()).rejects.toThrow('source moved');
     expect(events).toEqual(['invalid','samples']);expect(api.cancel).not.toHaveBeenCalled();
-  });
-  it("says why the sound server ended a capture in words, never as the recorder's code",async()=>{
-    // Every short code the C recorder can fail with; the log keeps them.
-    const codes=[...new Set([...recorder.matchAll(/\bfail\([^,"]+,\s*"([a-z-]+)"\)/g)].map(match=>match[1]!))];
-    expect(codes).toEqual(expect.arrayContaining(["source-removed","audio-server-disconnected","capture-duration-deficit"]));
-    expect(codes.length).toBeGreaterThan(30);
-    const said=async(code:string)=>{
-      const during=mockApi();during.stop=vi.fn(async()=>({...receipt(),health:{healthy:false,reason:code}}));
-      const opts=callbacks(during),session=await beginNativeCapture(opts);
-      const ended=await session.stopAndDrain().then(()=>"",errorMessage);
-      expect(opts.onInterrupted).toHaveBeenCalledExactlyOnceWith(ended);
-      // A command that fails rejects with Rust's plain string.
-      const refused=mockApi();refused.begin=vi.fn(()=>Promise.reject(code));
-      expect(await beginNativeCapture(callbacks(refused)).then(()=>"",errorMessage)).toBe(ended);
-      invoked.mockRejectedValueOnce(code);
-      expect(await listNativeCaptureSources().then(()=>"",errorMessage)).toBe(ended);
-      return ended;
-    };
-    for(const code of codes)expect(await said(code)).toMatch(/^(The|VOCO) [^-]+\.$/);
-    expect(await said("source-removed")).toBe("The microphone disconnected or stopped capturing audio.");
-    expect(await said("capture-first-audio-timeout")).toBe("The microphone sent no audio.");
-    expect(await said("audio-server-disconnected")).toBe("The sound server stopped or restarted.");
-    expect(await said("capture-duration-deficit")).toBe("VOCO missed part of the audio.");
-    // What the recorder already says in a sentence stays as it is.
-    const sentence="VOCO couldn't verify the selected microphone. Choose it again in Settings.";
-    expect(await said(sentence)).toBe(sentence);
   });
   it("rejects delivery gaps and future ACKs",async()=>{
     for(const bad of [packet(1),packet(0,true,{blocks:[{sequence:2,frameStart:2,frames:2,byteOffset:0,byteLength:8}],receipt:{...receipt(),lastSequence:2,producedFrames:4}})]){
@@ -175,9 +144,33 @@ describe("native capture protocol and ownership",()=>{
       expect(api.drain).not.toHaveBeenCalled();
     }
   });
+  it("closes the microphone Rust opened before it says it refused the reply",async()=>{
+    // Rust records from its answer on, and only this identity ends that
+    // capture: left alone, it recorded on and then held up every later start.
+    const events:string[]=[],api=mockApi();
+    api.begin=vi.fn(async()=>({...descriptor,sampleRate:48000}));
+    api.cancel=vi.fn(async()=>{await new Promise(r=>setTimeout(r,5));events.push('closed');});
+    await beginNativeCapture(callbacks(api)).catch(error=>events.push(error.message));
+    expect(events).toEqual(['closed','Native capture descriptor mismatch']);
+    expect(api.cancel).toHaveBeenCalledExactlyOnceWith(identity);
+    // The refusal is the reason told, also when the cancel fails.
+    const failing=mockApi();failing.begin=api.begin;failing.cancel=vi.fn(async()=>{throw new Error('No active native capture');});
+    await expect(beginNativeCapture(callbacks(failing))).rejects.toThrow('descriptor mismatch');
+    // A refused reply that came too late is cancelled as well.
+    let resolve!: (value:unknown)=>void;const late=mockApi();late.begin=vi.fn(()=>new Promise(r=>{resolve=r;}));
+    await expect(beginNativeCapture({...callbacks(late),timeoutMs:5})).rejects.toThrow('timed out');
+    resolve({...descriptor,sampleRate:48000});await new Promise(r=>setTimeout(r,1));
+    expect(late.cancel).toHaveBeenCalledExactlyOnceWith(identity);
+  });
+  it("records from a source without a description, as the microphone list offers it",async()=>{
+    const api=mockApi();api.begin=vi.fn(async()=>({...descriptor,source:{...source,label:""}}));
+    const session=await beginNativeCapture(callbacks(api));
+    expect((await session.stopAndDrain()).acknowledgedSequence).toBe(1);expect(api.cancel).not.toHaveBeenCalled();
+  });
   it("bounds missing replies and cancels late successful begin",async()=>{
     let resolve!: (value:unknown)=>void;const api=mockApi();api.begin=vi.fn(()=>new Promise(r=>{resolve=r;}));
-    await expect(beginNativeCapture({...callbacks(api),timeoutMs:5})).rejects.toThrow('timed out');
+    // Named apart from a poll or Stop that times out: the microphone didn't start.
+    await expect(beginNativeCapture({...callbacks(api),timeoutMs:5})).rejects.toThrow('Native capture start timed out');
     resolve(descriptor);await new Promise(r=>setTimeout(r,1));expect(api.cancel).toHaveBeenCalledExactlyOnceWith(identity);
   });
 });

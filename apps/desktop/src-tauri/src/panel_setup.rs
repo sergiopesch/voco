@@ -89,12 +89,6 @@ pub fn unreachable_shortcut_detail(
     Some(format!("{hotkey} doesn't reach VOCO yet. {remedy}"))
 }
 
-/// The chord on X11 when VOCO's own grab was refused, most often because
-/// another program took the keys before VOCO started.
-pub fn refused_shortcut_detail(hotkey: &str) -> String {
-    format!("{hotkey} doesn't reach VOCO yet. Another program may already use it. Choose another shortcut in VOCO, or turn it off in the other program.")
-}
-
 /// One notice where nothing takes the chord and VOCO shows nowhere in the top
 /// bar for one reason, the panel that isn't loaded. Each of the two notices
 /// then asked for the same sign-in, 20 s after a first start. None where their

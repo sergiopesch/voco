@@ -58,12 +58,14 @@ class ReportTests(unittest.TestCase):
                 {'event':'speech_exchange', 'outcome':'output_eof'},
                 {'event':'speech_exchange', 'outcome':'worker_eof'},
                 {'event':'speech_queue_failed', 'reason':'insertion_failed'},
+                {'event':'speech_queue_failed', 'reason':'loading_limit'},
                 {'event':'speech_quality', 'stage':'delivery_failed'},
                 {'event':'speech_quality', 'stage':'terminal', 'outcome':'failed'},
                 {'event':'speech_quality', 'stage':'native_dispatch', 'outcome':'rejected'}]
         report = self.report({}, backend=rows)
         self.assertEqual(report['app_failures'], {'response_timeout':1, 'output_eof':1, 'worker_eof':1,
-                         'insertion_failed':1, 'delivery_failed':1, 'terminal_failed':1, 'native_rejected':1})
+                         'insertion_failed':1, 'loading_limit':1, 'delivery_failed':1,
+                         'terminal_failed':1, 'native_rejected':1})
         self.assertEqual(report['app_unclassified_records'], 0)
 
     def test_cancelled_and_uncertain_are_outcomes_not_assumed_failures(self):

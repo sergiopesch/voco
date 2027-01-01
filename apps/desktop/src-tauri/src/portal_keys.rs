@@ -14,7 +14,6 @@
 
 use crate::portal::{self, Refusal};
 use crate::portal_eis::Eis;
-use evdev::KeyCode;
 use glib::variant::ToVariant;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -26,6 +25,9 @@ const INTERFACE: &str = "org.freedesktop.portal.RemoteDesktop";
 const KEYBOARD: u32 = 1;
 /// Remember the permission until the person revokes it.
 const PERSIST_UNTIL_REVOKED: u32 = 2;
+/// evdev key codes, as NotifyKeyboardKeycode takes them.
+const KEY_LEFTSHIFT: i32 = 42;
+const KEY_INSERT: i32 = 110;
 /// The gap between the four key events, as the companion and uinput keep.
 const KEY_GAP: Duration = Duration::from_millis(12);
 /// With a saved token GNOME answers in well under a second; a longer wait
@@ -553,14 +555,13 @@ fn current_session() -> Result<(String, Option<Arc<Eis>>), PortalPasteError> {
 fn key(
     connection: &gio::DBusConnection,
     session: &str,
-    code: KeyCode,
+    code: i32,
     pressed: bool,
 ) -> Result<(), String> {
     let parameters = glib::Variant::tuple_from_iter([
         portal::object_path(session)?,
         portal::options(&[]),
-        // An evdev key code, as NotifyKeyboardKeycode takes it.
-        i32::from(code.0).to_variant(),
+        code.to_variant(),
         u32::from(pressed).to_variant(),
     ]);
     connection
@@ -629,33 +630,31 @@ pub(crate) fn use_keyboard(wanted: bool, silent: bool) {
     SILENT_KEYBOARD.store(silent, Ordering::SeqCst);
 }
 
-/// Shift, Insert and their releases, 12 ms apart, never another key. Shift is
-/// the right one where the layout gives the left one another job. Returns when
-/// the Insert press went out.
+/// Shift, Insert and their releases, 12 ms apart, never another key. Returns
+/// when the Insert press went out.
 pub fn paste() -> Result<Instant, PortalPasteError> {
     let (session, keyboard) = current_session()?;
-    let shift = crate::virtual_keyboard::session_shift();
     if let Some(keyboard) = keyboard {
-        return keyboard.paste(shift);
+        return keyboard.paste();
     }
     let connection = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
         .map_err(|error| PortalPasteError::NoMutation(error.to_string()))?;
-    key(&connection, &session, shift, true).map_err(|error| {
+    key(&connection, &session, KEY_LEFTSHIFT, true).map_err(|error| {
         PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
     })?;
     let uncertain = |error: String| {
-        let _ = key(&connection, &session, shift, false);
+        let _ = key(&connection, &session, KEY_LEFTSHIFT, false);
         PortalPasteError::Uncertain(format!(
             "VOCO's paste keys may not have reached the app: {error}. Automatic typing stopped."
         ))
     };
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, KeyCode::KEY_INSERT, true).map_err(uncertain)?;
+    key(&connection, &session, KEY_INSERT, true).map_err(uncertain)?;
     let inserted = Instant::now();
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, KeyCode::KEY_INSERT, false).map_err(uncertain)?;
+    key(&connection, &session, KEY_INSERT, false).map_err(uncertain)?;
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, shift, false).map_err(uncertain)?;
+    key(&connection, &session, KEY_LEFTSHIFT, false).map_err(uncertain)?;
     Ok(inserted)
 }
 

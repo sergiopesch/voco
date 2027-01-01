@@ -6,13 +6,15 @@
 //! timeout first, and Fedora, which aborts what does not stop in time,
 //! recorded a crash of it. A handler is gone from a program once it starts.
 
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 /// Where the handler writes the signal's number: the pipe's writing end.
 static PIPE: AtomicI32 = AtomicI32::new(-1);
 /// The process that watches. A program VOCO is starting still has the handler
 /// and the pipe until it has started, and its signals are not VOCO's.
 static WATCHER: AtomicI32 = AtomicI32::new(0);
+/// Whether one of the two signals has come.
+static RECEIVED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn note(signal: libc::c_int) {
     // SAFETY: getpid and write may be called from a signal handler, the byte
@@ -20,11 +22,19 @@ extern "C" fn note(signal: libc::c_int) {
     unsafe {
         let errno = *libc::__errno_location();
         if libc::getpid() == WATCHER.load(Ordering::Relaxed) {
+            RECEIVED.store(true, Ordering::Relaxed);
             let byte = signal as u8;
             libc::write(PIPE.load(Ordering::Relaxed), (&raw const byte).cast(), 1);
         }
         *libc::__errno_location() = errno;
     }
+}
+
+/// Whether a signal is ending VOCO. A Ctrl+C in a terminal, or a session that
+/// stops all of VOCO's processes, ends its window's at the same moment, which
+/// is then no crash of the window.
+pub(crate) fn received() -> bool {
+    RECEIVED.load(Ordering::Relaxed)
 }
 
 /// SIGINT and SIGTERM, as a set.
@@ -155,8 +165,10 @@ mod tests {
             0,
             "a helper that outlives VOCO must still end on SIGTERM"
         );
+        assert!(!super::received());
         // SAFETY: this process watches the signal, so it ends nothing.
         unsafe { libc::raise(libc::SIGTERM) };
+        assert!(super::received());
         assert_eq!(told.recv_timeout(Duration::from_secs(5)), Ok(libc::SIGTERM));
     }
 

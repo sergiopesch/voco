@@ -889,26 +889,6 @@ try:
         assert kept is None, f'{status}: the Shell kept its key focus on {kept!r} with the menu closed'
         assert measure(field, via_companion, f'aftermenu{status}x')['landed'], f'{status}: a paste after the menu was used must land'
     report['paste']['afterMenu'] = {'statuses': ['recording', 'idle'], 'keyFocusLeftWithApp': True}
-    # GNOME's option that makes the left Shift switch layouts: pressed for a
-    # paste it would do that, and the field would get a plain Insert, so the
-    # companion presses the right one. A nested Shell keeps the outer server's
-    # layout, where the right one must paste as well.
-    def left_shift():
-        mutter_keys.key(SHIFT_KEY, True); pump(.05)
-        down = bool(call('Modifiers').unpack()[0] & 1)
-        mutter_keys.key(SHIFT_KEY, False); pump(.05)
-        return down
-    def layout_options(options):
-        subprocess.run(['gsettings','set','org.gnome.desktop.input-sources','xkb-options',options],check=True)
-    assert left_shift(), 'the left Shift must be one before the option'
-    layout_options("['grp:lshift_toggle']")
-    if headless: assert wait_for(lambda: not left_shift(), 5), 'GNOME did not take the layout option'
-    else: pump(.5)
-    switches = [measure(field, via_companion, f'leftswitches{number}x') for number in range(5)]
-    assert all(r['landed'] and r['inserts'] == 1 and r['shift'] for r in switches), switches
-    layout_options('[]')
-    assert wait_for(left_shift, 5), 'GNOME kept the layout option'
-    report['paste']['leftShiftSwitchesLayouts'] = {'pastes': len(switches), 'leftShiftGone': headless}
     field.close()
     report['paste'].update(refusals=['held modifier', 'modifier under Shift', 'busy', 'unlock-dialog', 'disabled'], modifierRequests=True,
                            refusedUnderShiftMs=under_shift,

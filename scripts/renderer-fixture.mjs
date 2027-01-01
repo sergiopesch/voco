@@ -144,7 +144,16 @@ const windowModule = `
                 return () => window.resizeListeners.delete(callback);
               };
               if (name.startsWith('on')) return async () => () => {};
-              if (name === 'scaleFactor') return async () => 1;
+              // A suite names the window's own scale with window.windowScale: on Wayland a
+              // hidden window keeps the one of the monitor it was last on.
+              if (name === 'scaleFactor') return async () => window.windowScale ?? 1;
+              // tao divides a size in device pixels by the window's own scale; window.windowSize
+              // is the size the person sees, in logical pixels.
+              if (name === 'setSize') return async size => {
+                const { width, height } = size.type === 'Physical' ? size.toLogical(window.windowScale ?? 1) : size;
+                window.windowSize = { width, height };
+                window.calls.push(['window:setSize']);
+              };
               if (name === 'isFocused') return async () => {
                 if (window.deferFocusRead) return new Promise(resolve => window.focusReads.push(resolve));
                 return window.focused;
@@ -153,18 +162,13 @@ const windowModule = `
                 window.dragRequests = (window.dragRequests || 0) + 1;
                 window.calls.push(['window:' + name]);
               };
-              return async value => {
-                window.calls.push(['window:' + name]);
-                if (name === 'setPosition') window.placedAt = value;
-              };
+              return async () => { window.calls.push(['window:' + name]); };
             }
           });
           export const getCurrentWindow = () => windowHandle;
-          // A suite names the monitor VOCO's window is on with window.monitor, all of them with
-          // window.monitors and the pointer's place with window.pointer.
+          // A suite names the monitor VOCO's window is on with window.monitor.
           export const currentMonitor = async () => window.monitor ?? null;
-          export const availableMonitors = async () => window.monitors ?? [];
-          export const cursorPosition = async () => window.pointer ?? { x: 0, y: 0 };
+          export const availableMonitors = async () => [];
         `;
 
 // tauri.ts's wrappers become window.nativeCall; coreInvoke is the suite's own

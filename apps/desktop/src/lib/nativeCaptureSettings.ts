@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { errorMessage } from "@/lib/dictationRecovery";
+import { nativeCaptureProblem } from "@/lib/dictationRecovery";
 
 export type CaptureBackendMode = "pending" | "webkit" | "native";
 
@@ -16,9 +16,6 @@ export interface NativeCaptureSourceList {
   revision: string;
   sources: NativeCaptureSource[];
   defaultSelectionToken: string | null;
-  /** The microphone the person chose, which Rust remembers for a page that
-   * replaces another. No source has the token once that microphone is gone. */
-  chosenSelectionToken?: string | null;
 }
 
 /** The system default microphone, if it is one VOCO can record from. */
@@ -44,37 +41,6 @@ export function defaultSourceStep(
   return held?.selectionToken === source.selectionToken ? { kind: "keep" } : { kind: "take", source };
 }
 
-const DISCONNECTED = "The microphone disconnected or stopped capturing audio.";
-const NO_AUDIO = "The microphone sent no audio.";
-const SERVER_STOPPED = "The sound server stopped or restarted.";
-const AUDIO_MISSED = "VOCO missed part of the audio.";
-const CAPTURE_REASONS: Record<string, string> = {
-  "source-removed": DISCONNECTED,
-  "source-missing": DISCONNECTED,
-  "source-moved": DISCONNECTED,
-  "source-suspended": DISCONNECTED,
-  "source-suspended-at-start": DISCONNECTED,
-  "source-identity-changed": DISCONNECTED,
-  "stream-failed": DISCONNECTED,
-  "stream-terminated": DISCONNECTED,
-  "capture-first-audio-timeout": NO_AUDIO,
-  "startup-timeout": NO_AUDIO,
-  "audio-server-disconnected": SERVER_STOPPED,
-  "server-identity-changed": SERVER_STOPPED,
-  "audio-hole": AUDIO_MISSED,
-  "capture-duration-deficit": AUDIO_MISSED,
-  "capture-queue-overflow": AUDIO_MISSED,
-  "server-overflow": AUDIO_MISSED,
-};
-
-/** Why the recorder failed, as a person reads it. native_capture_pulse.c names
- * its failures with short codes, such as source-removed, which only the log
- * keeps; any other message is already a sentence and stays. */
-export function captureReason(reason: string): string {
-  if (!/^[a-z]+(-[a-z]+)+$/.test(reason)) return reason;
-  return CAPTURE_REASONS[reason] ?? "VOCO couldn't use the microphone.";
-}
-
 function checkedSource(value: unknown): NativeCaptureSource {
   if (!value || typeof value !== "object") throw new Error("Invalid native microphone response.");
   const source = value as NativeCaptureSource;
@@ -95,13 +61,16 @@ export async function nativeCaptureEnabled(): Promise<boolean> {
   return result.enabled;
 }
 
+/** The person reads why the recorder refused, in Settings or as a start fails. */
+function tellProblem(error: unknown): never {
+  throw new Error(nativeCaptureProblem(error));
+}
+
 export async function listNativeCaptureSources(): Promise<NativeCaptureSourceList> {
-  const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources")
-    .catch((error) => { throw new Error(captureReason(errorMessage(error)), { cause: error }); });
+  const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources").catch(tellProblem);
   if (!result || typeof result.revision !== "string" || !Array.isArray(result.sources) ||
       result.sources.length > 256 ||
-      (result.defaultSelectionToken !== null && typeof result.defaultSelectionToken !== "string") ||
-      (result.chosenSelectionToken != null && typeof result.chosenSelectionToken !== "string")) {
+      (result.defaultSelectionToken !== null && typeof result.defaultSelectionToken !== "string")) {
     throw new Error("Invalid native microphone list.");
   }
   const sources = result.sources.map(checkedSource);
@@ -113,13 +82,11 @@ export async function listNativeCaptureSources(): Promise<NativeCaptureSourceLis
   return { ...result, sources };
 }
 
-/** `chosen` says whether the person picked it, or a start took the default. */
-export async function selectNativeCaptureSource(selectionToken: string, chosen: boolean): Promise<NativeCaptureSource> {
+export async function selectNativeCaptureSource(selectionToken: string): Promise<NativeCaptureSource> {
   const source = checkedSource(await invoke<unknown>("native_capture_select_source", {
     selectionToken,
     acknowledged: true,
-    chosen,
-  }));
+  }).catch(tellProblem));
   if (source.selectionToken !== selectionToken) throw new Error("Native microphone selection changed.");
   return source;
 }

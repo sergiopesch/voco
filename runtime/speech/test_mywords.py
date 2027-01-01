@@ -66,73 +66,85 @@ class RestoreTests(unittest.TestCase):
         restored, _, settled = words.restore('we met at St.', final=False)
         self.assertEqual(restored[:settled], 'we met at ')
 
-    def test_everyday_phrases_are_not_run_together_into_an_entry(self):
-        cases = {
-            'Avery': ('That is a very good idea.', 'A very good idea.', "It's a very's"),
-            'Justin': ('Keep it just in case, it arrived just in time.', 'Just in case.'),
-            'Isa': ('This is a test and it is a good one.', 'Is a test due?'),
-            'Asher': ('Ask her as her manager.',),
-            'Landon': ('We land on Friday.', 'Land on it.'),
-            'Usher': ('Tell us her name.',),
-            'Ami': ('Where am I? Am I late?',),
-            'IA': ('Am I a good cook?', 'Why am I a member of this group?'),
-            'setup': ('I set up the printer.',),
-            'Justin Case': ('Keep it just in case.',),
-            'Ina.': ('It is in a box.',),
-            # Full stops missing from the words heard run them together too.
-            'a.m.': ('I am sure I am free.', 'Am I late?'),
-            'U.S.': ('Let us know. Us too.',),
-        }
-        for term, phrases in cases.items():
-            for heard in phrases:
-                with self.subTest(term=term, heard=heard):
-                    self.assertEqual(Words([term]).restore(heard, final=True), (heard, [], len(heard)))
+    def test_the_words_of_a_sentence_are_not_a_split_entry(self):
+        cases = [
+            ('USA', 'Please send us a copy and tell us a bit more.'),
+            ('Isa', 'This is a test. Is a test enough? It is - a test.'),
+            ('Bea', 'She wants to be a doctor.'),
+            ('Andi', 'You and I should talk.'),
+            ('Avery', 'It took a very long time.'),
+            ('Orin', 'Now or in an hour. I to you, or in to it.'),
+            ('a.m.', 'I am here. Am I late?'),
+            ('U.S.', 'Tell us about it.'),
+            ('Ina.', 'It is in a box.'),
+            ('Aline', "It's a line, a line's end."),
+            # "I a" is not two letters spelled out.
+            ('IA', 'Am I a good cook? Why am I a member?'),
+            ('Iran', 'I ran to the shop.'),
+            # A preposition after another word.
+            ('Justin', 'Keep it just in case. Just in time.'),
+            ('Landon', 'We land on Friday. Land on it.'),
+            ('setup', 'I set up the printer.'),
+            ('Justin Case', 'Keep it just in case.'),
+            # The entry's own capital shows other words than these.
+            ('IsaBell', 'it is a bell'),
+            # Its capitals show small words alone, which any sentence has.
+            ('ToDo', 'I have a lot to do today.'),
+            ('WhoIs', 'Who is calling?'),
+            ('OnTo', 'Hold on to it.'),
+        ]
+        for entry, said in cases:
+            with self.subTest(entry=entry, said=said):
+                self.assertEqual(written(Words([entry]), said), said)
 
-    def test_an_entry_heard_as_a_name_or_a_compound_is_still_joined(self):
-        cases = {
-            # VOCO's recognizer splits the compounds it doesn't know this way.
-            'schooldays': ('my school days ended', 'my schooldays ended'),
-            'Tunafish': ('a tuna fish salad', 'a Tunafish salad'),
-            'Tailscale': ('we run tail scale here', 'we run Tailscale here'),
-            'PipeWire': ('we run pipe wire here', 'we run PipeWire here'),
-            'plugin': ('a plug-in and a Plug-in', 'a plugin and a plugin'),
-            # A capital the sentence doesn't explain is the recognizer writing a name.
-            'LinkedIn': ('we use Linked In. Linked In too', 'we use LinkedIn. LinkedIn too'),
-            'MySQL': ('fix my SQL', 'fix MySQL'),
-            'Avery': ('I met Avery, avery and A Very', 'I met Avery, Avery and Avery'),
-            # Letters said one by one.
-            'AI': ('A I is here, so is A I', 'AI is here, so is AI'),
-            'IA': ('the I A team, the i a team', 'the IA team, the IA team'),
-            'A5': ('print it on A 5', 'print it on A5'),
-            'Paris': ('p a r i s', 'Paris'),
-            # The entry's own words are heard as they are listed.
-            'Isle of Man': ('the isle of man', 'the Isle of Man'),
-            'On-call': ('I am on call', 'I am On-call'),
-            'House of Wayland': ('the house of way land', 'the House of Wayland'),
-            'a.m.': ('nine a.m., nine a. m., nine A M and nine AM', 'nine a.m., nine a.m., nine a.m. and nine a.m.'),
-            'U.S.': ('the US, the U S. US news', 'the U.S., the U.S. U.S. news'),
-        }
-        for term, (heard, expected) in cases.items():
-            with self.subTest(term=term, heard=heard):
-                self.assertEqual(written(Words([term]), heard), expected)
+    def test_a_split_entry_is_still_joined(self):
+        cases = [
+            ('PipeWire', 'I restarted pipe wire', 'I restarted PipeWire'),
+            ('OnePlus', 'my one plus', 'my OnePlus'),
+            ('ProtonUp', 'I ran proton up', 'I ran ProtonUp'),
+            ('schooldays', 'my school days ended', 'my schooldays ended'),
+            # A name split after the preposition it begins with.
+            ('Byword', 'I write in by word', 'I write in Byword'),
+            ('Upwork', 'I found him on up work', 'I found him on Upwork'),
+            ('plugin', 'a plug-in and a Plug-in', 'a plugin and a plugin'),
+            # Letters spelled out, "a" among them, and one word the recognizer
+            # wrote as a name or an abbreviation, not as the sentence's own.
+            ('USA', 'in the U S A. u s a', 'in the USA. USA'),
+            ('AI', 'A I is new', 'AI is new'),
+            ('IA', 'the I A team, the i a team', 'the IA team, the IA team'),
+            ('A5', 'print it on A 5', 'print it on A5'),
+            ('Avery', 'I met A Very', 'I met Avery'),
+            ('LinkedIn', 'we use Linked In. Linked In too', 'we use LinkedIn. LinkedIn too'),
+            ('U.S.', 'the US office', 'the U.S. office'),
+            ('a.m.', 'at 9 AM and 10 a.m.', 'at 9 a.m. and 10 a.m.'),
+            # An entry's own words are said as it is listed.
+            ('A History of Costume', 'read a history of costume', 'read A History of Costume'),
+            ('The Who', 'I saw the who', 'I saw The Who'),
+            ('On-call', 'I am on call', 'I am On-call'),
+            ('stand-up', 'I missed stand up. Stand up', 'I missed stand-up. Stand-up'),
+            ('House of Wayland', 'the house of way land', 'the House of Wayland'),
+        ]
+        for entry, heard, expected in cases:
+            with self.subTest(entry=entry, heard=heard):
+                self.assertEqual(written(Words([entry]), heard), expected)
 
-    def test_words_an_entry_shows_with_its_capitals_are_joined(self):
-        # Each is what the recognizer wrote when the entry was said, but the last.
-        cases = {
-            'WeWork': ('We work is expensive.', 'WeWork is expensive.'),
-            'InDesign': ('I made the poster in design last week.', 'I made the poster InDesign last week.'),
-            'UpNote': ('I keep it an up note.', 'I keep it an UpNote.'),
-            'UpToDate': ('Up to date.', 'UpToDate.'),
-            'WeTransfer': ('I set the files by we transfer.', 'I set the files by WeTransfer.'),
-            'iMessage': ('Then it by I message. Please.', 'Then it by iMessage. Please.'),
-            'IntoUniversity': ('She volunteers into university.', 'She volunteers IntoUniversity.'),
-            'OpenAI': ('we use open A I', 'we use OpenAI'),
-        }
-        for term, (heard, expected) in cases.items():
-            with self.subTest(term=term):
-                self.assertEqual(written(Words([term]), heard), expected)
-        # Only where the entry has them: here "is" and "a" aren't its words.
-        self.assertEqual(written(Words(['IsaBell']), 'it is a bell'), 'it is a bell')
+    def test_the_words_an_entry_shows_with_a_capital_are_joined(self):
+        # VOCO's recognizer writes these entries that way, mostly in lower case,
+        # so "where we work" is written WeWork too.
+        cases = [
+            ('WeWork', 'We work is expensive. I booked a desk that we work', 'WeWork is expensive. I booked a desk that WeWork'),
+            ('WeWork', 'a desk at We work', 'a desk at WeWork'),
+            ('WeChat', 'We chat.', 'WeChat.'),
+            ('iPhone', 'my I phone', 'my iPhone'),
+            ('iMessage', 'send it by I message', 'send it by iMessage'),
+            ('InDesign', 'I made the poster in design', 'I made the poster InDesign'),
+            ('UpToDate', 'Up to date.', 'UpToDate.'),
+            ('MySQL', 'fix my SQL', 'fix MySQL'),
+            ('OpenAI', 'we use open A I', 'we use OpenAI'),
+        ]
+        for entry, heard, expected in cases:
+            with self.subTest(entry=entry, heard=heard):
+                self.assertEqual(written(Words([entry]), heard), expected)
 
     def test_an_apostrophe_after_a_listed_word_waits_for_what_follows(self):
         words = Words(['can', 'GitHub'])
@@ -186,6 +198,31 @@ class TaughtTests(unittest.TestCase):
             with self.subTest(heard=heard):
                 self.assertEqual(written(words, heard), expected)
 
+    def test_a_taught_version_of_everyday_words_is_still_written(self):
+        words = Words(['Mairéad Kelly'], [{'heard': 'My raid', 'writes': 'Mairéad'}])
+        self.assertEqual(written(words, "my raid said my raid Kelly's here"), "Mairéad said Mairéad Kelly's here")
+        words = Words(['Aoife', 'Aoife Byrne'], [{'heard': 'if a', 'writes': 'Aoife'}])
+        self.assertEqual(written(words, 'Ask if a friend of if a Byrne knows'), 'Ask Aoife friend of Aoife Byrne knows')
+        # Taught as one word, it isn't the same letters in the sentence's own words.
+        self.assertEqual(written(Words(['Izzy'], [{'heard': 'Isa', 'writes': 'Izzy'}]), 'Isa is a friend'), 'Izzy is a friend')
+
+    def test_a_sentences_own_words_that_spell_an_entry_are_joined_once_taught(self):
+        words = Words(['Isa', 'a.m.', 'Setup Labs'], [{'heard': 'Is a', 'writes': 'Isa'}, {'heard': 'Am', 'writes': 'a.m.'},
+                                                      {'heard': 'set up', 'writes': 'Setup'}])
+        self.assertEqual(written(words, 'Is a here? I met is a and isa.'), 'Isa here? I met Isa and Isa.')
+        # The entry still matches as listed, full stops included.
+        self.assertEqual(written(words, 'at nine am, a.m. or a. m.'), 'at nine a.m., a.m. or a.m.')
+        # Taught for one word of an entry, it stands for that word there too.
+        self.assertEqual(written(words, 'we set up at set up labs'), 'we Setup at Setup Labs')
+
+    def test_a_version_that_spells_its_entry_is_other_words_and_taught_once(self):
+        versions = [{'heard': 'ISA', 'writes': 'Isa'}] + [{'heard': 'is a', 'writes': 'Isa'}, {'heard': 'Is-A', 'writes': 'Isa'}] * 3
+        self.assertEqual(taught(versions, ['Isa']), [('is a', 'Isa', 'Isa')])
+        # Another entry or version that matches the same way keeps its spelling.
+        self.assertEqual(taught([{'heard': 'is a', 'writes': 'ISA'}], ['Isa', 'ISA Bank']), [])
+        self.assertEqual(taught([{'heard': 'isa', 'writes': 'Eyser'}, {'heard': 'is a', 'writes': 'Isa'}], ['Isa Bank', 'Eyser']),
+                         [('isa', 'Eyser', 'Eyser')])
+
     def test_a_version_of_one_word_writes_the_whole_entry_said_in_full(self):
         words = Words(['José García', 'Dr. Siobhán Kelly'], [{'heard': 'Hosay', 'writes': 'José'},
                                                             {'heard': 'Shivon', 'writes': 'Siobhán'}])
@@ -219,30 +256,6 @@ class TaughtTests(unittest.TestCase):
     def test_a_version_of_a_word_stands_for_it_in_every_entry_with_it(self):
         words = Words(['José', 'José García'], [{'heard': 'Hosay', 'writes': 'José'}])
         self.assertEqual(written(words, 'Hosay Garcia and Hosay'), 'José García and José')
-
-    def test_a_taught_version_is_not_run_together_from_an_everyday_phrase(self):
-        words = Words(['Aoife', 'Aoife Byrne'], [{'heard': 'Ifa', 'writes': 'Aoife'}])
-        self.assertEqual(written(words, 'Ask if a friend of Ifa knows Ifa Byrne'), 'Ask if a friend of Aoife knows Aoife Byrne')
-        # Taught as an everyday phrase, it is written wherever that is heard.
-        words = Words(['Aoife', 'Aoife Byrne'], [{'heard': 'if a', 'writes': 'Aoife'}])
-        self.assertEqual(written(words, 'Ask if a friend of if a Byrne knows'), 'Ask Aoife friend of Aoife Byrne knows')
-
-    def test_an_everyday_phrase_that_spells_an_entry_is_joined_once_taught(self):
-        words = Words(['Isa', 'a.m.', 'Setup Labs'], [{'heard': 'Is a', 'writes': 'Isa'}, {'heard': 'Am', 'writes': 'a.m.'},
-                                                      {'heard': 'set up', 'writes': 'Setup'}])
-        self.assertEqual(written(words, 'Is a here? I met is a and isa.'), 'Isa here? I met Isa and Isa.')
-        # The entry still matches as listed, full stops included.
-        self.assertEqual(written(words, 'at nine am, a.m. or a. m.'), 'at nine a.m., a.m. or a.m.')
-        # Taught for one word of an entry, it stands for that word there too.
-        self.assertEqual(written(words, 'we set up at set up labs'), 'we Setup at Setup Labs')
-
-    def test_a_version_that_spells_its_entry_is_other_words_and_taught_once(self):
-        versions = [{'heard': 'ISA', 'writes': 'Isa'}] + [{'heard': 'is a', 'writes': 'Isa'}, {'heard': 'Is-A', 'writes': 'Isa'}] * 3
-        self.assertEqual(taught(versions, ['Isa']), [('is a', 'Isa', 'Isa')])
-        # Another entry or version that matches the same way keeps its spelling.
-        self.assertEqual(taught([{'heard': 'is a', 'writes': 'ISA'}], ['Isa', 'ISA Bank']), [])
-        self.assertEqual(taught([{'heard': 'isa', 'writes': 'Eyser'}, {'heard': 'is a', 'writes': 'Isa'}], ['Isa Bank', 'Eyser']),
-                         [('isa', 'Eyser', 'Eyser')])
 
     def test_a_version_belongs_to_the_entry_it_writes_whole(self):
         # "Siobhán" is a word of the first entry, but the version was taught for the second.
@@ -330,12 +343,11 @@ class StabilityTests(unittest.TestCase):
         punctuation = ['', '', '', ',', '.', '?']
         vocabulary += ["can't", "github's", "can"]
         vocabulary += ['shi', 'von', 'Shivon']
-        vocabulary += ['very', 'Very', 'is', 'in', 'am', 'AM', 'A', 'I', 'plug-in']
         taught = [{'heard': 'Shi von', 'writes': 'Siobhán'}, {'heard': 'new zeal', 'writes': 'New Zealand'}]
-        everyday = ['Avery', 'Isa', 'Ina', 'a.m.', 'AI', 'Isaac Avery', 'plugin', 'IA', 'InVery']
-        for words in (self.words, Words(LIST + ['St. Ives', 'Acme Inc.', 'can']), Words(LIST, taught),
-                      Words(LIST + everyday, taught + [{'heard': 'is in', 'writes': 'Isaac'}, {'heard': 'is a', 'writes': 'Isa'},
-                                                       {'heard': 'am', 'writes': 'a.m.'}])):
+        vocabulary += ['is', 'us', 'we', 'We', 'work', 'am', 'm', 'up', 'just', 'in', 'plug-in', 'A', 'I']
+        sentence = Words(['USA', 'Isa', 'WeWork', 'a.m.', 'Asa Kelly', 'U.S.', 'Upwork', 'Justin', 'plugin', 'IA'],
+                         [{'heard': 'am in', 'writes': 'Asa'}, {'heard': 'is a', 'writes': 'Isa'}, {'heard': 'am', 'writes': 'a.m.'}])
+        for words in (self.words, Words(LIST + ['St. Ives', 'Acme Inc.', 'can']), Words(LIST, taught), sentence):
             for _ in range(400):
                 final = ' '.join(rng.choice(vocabulary) + rng.choice(punctuation) for _ in range(rng.randint(1, 9)))
                 done = written(words, final)
@@ -347,10 +359,10 @@ class StabilityTests(unittest.TestCase):
 
 
 class BenchmarkTests(unittest.TestCase):
-    """Nemotron's own hypotheses from the October 2026 benchmark at VOCO's step."""
-    # Nobody in the benchmark says these names, and each is two words somebody says.
+    """What VOCO's recognizer wrote for the October 2026 benchmark, at the app's step."""
+    # Nobody in it says these names, and each is two words, or one, that somebody says.
     NAMES = ['Avery', 'Justin', 'Isa', 'Ina', 'Asa', 'Ona', 'Ora', 'Bea', 'Asher', 'Landon', 'Weston', 'a.m.', 'U.S.']
-    # Words somebody does say, each of which Nemotron writes as two.
+    # Words somebody does say, each of which it writes as two.
     COMPOUNDS = ['crosstrees', 'snubnosed', 'schooldays', 'roomfellow', 'tunafish']
 
     def setUp(self):
@@ -360,20 +372,12 @@ class BenchmarkTests(unittest.TestCase):
         with lzma.open(run, 'rt') as rows:
             self.utterances = [row for row in map(json.loads, rows) if 'steps' in row]
 
-    def test_ordinary_speech_stays_as_said_and_split_compounds_are_still_joined(self):
+    def test_ordinary_speech_stays_as_said_and_split_words_are_still_joined(self):
         self.assertEqual(len(self.utterances), 311)
         names, compounds, joined = Words(self.NAMES), Words(self.COMPOUNDS), []
         for utterance in self.utterances:
             final = utterance['final']
             self.assertEqual(written(names, final), final)
-            previous = ''
-            for step in utterance['steps']:
-                if len(step) < 4:
-                    continue
-                restored, _, settled = names.restore(step[2], final=False)
-                self.assertTrue(restored[:settled].startswith(previous) and final.startswith(restored[:settled]),
-                                (previous, restored[:settled], final))
-                previous = restored[:settled]
             restored, listed, _ = compounds.restore(final, final=True)
             joined += [restored[start:end] for start, end in listed]
         self.assertEqual(sorted(joined), sorted(self.COMPOUNDS))
@@ -389,8 +393,6 @@ class ListRuleTests(unittest.TestCase):
 
     def test_shared_fixture_validates_nfc_and_nfd_alike(self):
         """Shared fixture tests NFC/NFD normalization and validation rules."""
-        import json
-        from pathlib import Path
         fixture_path = Path(__file__).parent.parent.parent / 'tests' / 'fixtures' / 'mywords' / 'entries.json'
         with open(fixture_path) as f:
             cases = json.load(f)

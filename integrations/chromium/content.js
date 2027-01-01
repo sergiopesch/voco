@@ -43,8 +43,7 @@
     armed = false;
     // A focusout may have already revoked delivery; page departure also ends capture.
     invalidate('navigation');
-    // The session ends here. Back can restore this document with this script's state,
-    // and a session left open would turn every later press into a Stop for it.
+    // No cancel reaches a page that was left, and Back can restore it with this session.
     if (session && !session.finished) { send({type: 'stop', token: session.token}); session.finished = true; }
   }, true);
   for (const name of ['input', 'beforeinput', 'select', 'selectionchange']) document.addEventListener(name, event => {
@@ -52,10 +51,11 @@
     if (session && !valid()) invalidate('field-changed');
     if (session && ['input', 'beforeinput'].includes(name)) invalidate('field-changed');
   }, true);
+  // The key that types V in the layout in use. A key that types no Latin letter, as in Russian,
+  // counts by its place: V's on a US keyboard.
+  const typesV = event => /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === 'v' : event.code === 'KeyV';
   document.addEventListener('keydown', event => {
-    if (!armed || !event.isTrusted || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
-    // Dvorak and others move the key that types V. A layout without a V uses the one in its QWERTY place.
-    if (event.code !== 'KeyV' && event.key.toLowerCase() !== 'v') return;
+    if (!armed || !event.isTrusted || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || !typesV(event)) return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (event.repeat) return;
     if (session && !session.finished) { send({type: 'stop', token: session.token}); return; }
@@ -98,7 +98,8 @@
     }
     if (message.type === 'claim') {
       if (sequence !== 0 || session.claimed) { respond(receipt); return; }
-      session.claimed = true; session.expires = Date.now() + 600_000; session.next = 1;
+      // The recording's 600 seconds start after this, and its final words follow its end.
+      session.claimed = true; session.expires = Date.now() + 660_000; session.next = 1;
       receipt.outcome = 'applied';
     } else {
       const text = message.text;

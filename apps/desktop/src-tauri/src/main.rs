@@ -52,6 +52,8 @@ fn main() {
     }
     if let Err(error) = voco_lib::run() {
         eprintln!("VOCO could not start: {error}");
+        // The reason stands above; a helper that finds no notification service,
+        // as on a text console, would add its own error to the terminal.
         #[cfg(target_os = "linux")]
         {
             let _ = std::process::Command::new("notify-send")
@@ -60,6 +62,7 @@ fn main() {
                 .arg("--")
                 .arg("VOCO could not start")
                 .arg(&error)
+                .stderr(std::process::Stdio::null())
                 .spawn();
         }
         std::process::exit(1);

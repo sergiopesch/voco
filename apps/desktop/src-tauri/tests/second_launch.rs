@@ -1,13 +1,15 @@
 //! What a second `voco` asks of the VOCO already running, with the real
-//! program: one a person starts opens the popover, one the session starts at
-//! login, beside another, opens nothing.
+//! program: one a person starts opens the popover, also while the first is
+//! still starting, and one the session starts at login, beside another, opens
+//! nothing.
 #![cfg(target_os = "linux")]
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{symlink, DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The running VOCO's side: its runtime directory, the lock it holds and the
 /// socket a launcher click reaches.
@@ -51,16 +53,25 @@ impl Running {
         let shell = self.directory.join(parent);
         symlink("/bin/sh", &shell).unwrap();
         let voco = env!("CARGO_BIN_EXE_voco");
-        let status = Command::new(shell)
+        let mut second = Command::new(shell)
             .args(["-c", &format!("{setup}'{voco}'\nexit $?")])
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &self.directory)
             .env("XDG_RUNTIME_DIR", &self.directory)
-            .status()
+            .spawn()
             .unwrap();
+        // It waits until the running VOCO has taken its request.
+        let mut asked = false;
+        let status = loop {
+            asked |= self.socket.accept().is_ok();
+            if let Some(status) = second.try_wait().unwrap() {
+                break status;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
         assert!(status.success(), "a second launch by {parent} failed");
-        self.socket.accept().is_ok()
+        asked
     }
 }
 
@@ -104,4 +115,55 @@ fn a_second_start_by_a_person_opens_the_popover() {
                      export GIO_LAUNCHED_DESKTOP_FILE_PID=$$ SYSTEMD_EXEC_PID=$$\n\
                      export DESKTOP_AUTOSTART_ID=10abc\n";
     assert!(running.opened_by("kitty", inherited));
+}
+
+#[test]
+fn a_click_while_voco_is_still_starting_is_kept_for_it() {
+    let home = std::env::temp_dir().join(format!("voco-second-{}-early", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    for path in [home.clone(), home.join("run")] {
+        DirBuilder::new().mode(0o700).create(path).unwrap();
+    }
+    // An X server that takes the connection and never answers: the first VOCO
+    // waits for it half way through its start, as on a very slow machine.
+    let display = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    display.set_nonblocking(true).unwrap();
+    let number = display.local_addr().unwrap().port() - 6000;
+    let voco = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_voco"));
+        command
+            .env_clear()
+            .env("PATH", &home)
+            .env("HOME", &home)
+            .env("XDG_RUNTIME_DIR", home.join("run"))
+            .env("DISPLAY", format!("127.0.0.1:{number}"))
+            .stdin(Stdio::null());
+        command
+    };
+    let mut first = voco().spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let waiting = loop {
+        match display.accept() {
+            Ok((connection, _)) => break Some(connection),
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => break None,
+        }
+    };
+
+    let second = voco().output().unwrap();
+    let still_starting = first.try_wait().unwrap().is_none();
+    let _ = first.kill();
+    let _ = first.wait();
+
+    assert!(
+        waiting.is_some(),
+        "the first VOCO never asked for a display"
+    );
+    assert!(still_starting, "the first VOCO ended by itself");
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    fs::remove_dir_all(&home).unwrap();
 }

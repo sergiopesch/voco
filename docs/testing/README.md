@@ -62,7 +62,7 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:native-capture-renderer` | Native source selection and capture-failure recovery; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
-| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping |
+| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
 | `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; and Report a problem |
 | `npm run test:brand-motion` | The setup, popover, settings and Review surfaces with synthetic state, as [Branding](../branding.md#check-the-presentation) describes |
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
@@ -116,7 +116,10 @@ has fifteen cases:
 - **`lock`:** a fake logind on a private system bus (`fixtures/fake-logind.py`)
   serves the session, locked when VOCO starts. The shortcut starts nothing until
   it unlocks. A lock then stops a running dictation, the clip reaches no field,
-  and after unlocking a dictation delivers as in `delivery`.
+  and after unlocking a dictation delivers as in `delivery`. On the same bus a
+  stand-in for RealtimeKit (`fixtures/fake-realtimekit.py`) must be asked for a
+  higher priority for each of the speech worker's threads that recognize, and
+  for no other.
 - **`screensaver`:** a stand-in for xfce4-screensaver
   (`fixtures/fake-screensaver.py`), which locks Xfce without telling logind,
   takes its name on the session bus after VOCO started, already active. The
@@ -156,7 +159,9 @@ has fifteen cases:
   record from the system default, found by its
   label, and the stream VOCO opened first, so that WebKit names its
   microphones, must be gone: one stream is left. Otherwise it delivers as in
-  `delivery`.
+  `delivery`. In a last dictation, of nothing, the harness gives VOCO's hidden
+  window the keyboard: the window that records must stay mapped, and give the
+  keyboard back once the dictation ends.
 - **`recognition-failure`:** the speech worker stops answering once the first
   words are in the field, and recognition falls three seconds behind. VOCO
   must type the rest of what it had recognized, end the dictation by itself
@@ -167,16 +172,30 @@ has fifteen cases:
   desktop shortcut runs it for a key held a second and a half, at GNOME's
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
-  apart must start and stop a dictation.
+  apart must start and stop a dictation. In a last dictation, of nothing, the
+  harness gives VOCO's hidden window the keyboard: VOCO's own recorder needs no
+  window, so the keyboard must come back while the dictation goes on.
+- **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
+  Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
+  second layout, switched to and back, then Dvorak and Russian after it
+  (`fixtures/x11-keyboard-layout.py`, which also presses the keys by their
+  numbers, in the layout in use). The shortcut must be the key that types `d`
+  in the layout in use and no other, and under Russian, which has no `d`, the
+  key marked D on a US keyboard. Before each press, every top-level window must
+  have the grab on that key too, since GNOME delivers the shortcut through those
+  alone. It dictates nothing.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
-  itself once it's ready, with no second launch. The harness then tells the
-  popover it has the hidden window's size, as a window manager's answer to
-  VOCO's move does, and the popover must go on telling the X server its own
-  size and no other. Settings, opened from that popover while the harness
-  sends such answers with the popover's size, must keep its own size, stand in
-  the middle of its work area, and accept its minimum size again a second
-  later.
+  itself once it's ready, with no second launch. Escape must hide it, and the
+  hidden window must give the keyboard back then and each time the harness
+  gives it the keyboard again, until the harness insists. Mapped again, it must
+  ask to be left out of the taskbar and the pager. After a second launch the
+  harness tells the popover it has the hidden window's size, as a window
+  manager's answer to VOCO's move does, and the popover must go on telling the
+  X server its own size and no other. Settings, opened from that popover while
+  the harness sends such answers with the popover's size, must keep its own
+  size, stand in the middle of its work area, and accept its minimum size again
+  a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray.
 
@@ -196,14 +215,21 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
 - `applications`, the default: GTK 3, GTK 4 and WebKit fields, GNOME Text Editor,
   and GNOME Terminal with Bash and with nano. Ghostty, Firefox and VS Code run
   when `VOCO_GHOSTTY_BINARY`, `VOCO_FIREFOX_BINARY` or `VOCO_VSCODE_BINARY` names
-  the program, and are recorded as unavailable otherwise. On `x11` with
-  `VOCO_FIXTURE_PASTE_BINARY`, three more cases press a modifier under VOCO's Shift,
-  turn on a layout option, Slow Keys and Bounce Keys in the X server, and press
-  shortcuts VOCO grabbed there, on several layouts and as the layout changes.
-  `VOCO_APP_CASE` picks cases by name. The run passes when one case passes and
-  none fails.
+  the program, and are recorded as unavailable otherwise. `VOCO_APP_CASE` picks
+  cases by name. The run passes when one case passes and none fails.
 - `browser`: a Chromium input, a textarea, empty editors, a placeholder, a
   selection, non-ASCII text, a focus change and the address bar. All must pass.
+
+With the production paste, `applications` on `x11` also gives its Xvfb one
+keyboard layout after another with `setxkbmap`, and VOCO's shortcut grab must
+take the key that types the shortcut in each, follow a change, keep the old key
+while another program holds the new one, stay where the person types it as
+VOCO's own keys go out, and leave no key held once it is given up. A paste must
+be Shift+Insert under each option that gives a Shift key another job, or send
+nothing and say why, and an option that only the person's keyboard has must
+change nothing about it. Another case ends VOCO in the middle of a paste, by a
+signal it handles and by one it can't: no key may stay down once it has ended,
+or once the next VOCO has started.
 
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
@@ -233,7 +259,7 @@ them to its focused window. Keyboards come and go with each VOCO process. Only
 Shift+Insert is accepted. Any other key, a dropped
 event, or a keyboard that leaves before its grab or in the middle of a paste is
 rejected; the bridge then replays nothing more and the suite fails. So is a
-keyboard that declares any key but the two Shifts and Insert: the bridge reads each
+keyboard that declares any key but Shift and Insert: the bridge reads each
 device's key bitmap (`EVIOCGBIT`) as it grabs it, so an extra key fails the suite
 even if VOCO never sends it.
 
@@ -431,8 +457,10 @@ account, because dictation replaces the clipboard, and made-up sentences.
    keeps only what it had.
 6. Watch the tray icon or GNOME panel as the microphone starts, while you speak
    and while VOCO finishes. Open Settings and Review from its menu.
-7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again,
-   open Review, and find the interrupted dictation with Copy transcript and Discard.
+7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again:
+   it notifies "Dictation saved in Review". Open Review, and find the interrupted
+   dictation with Copy transcript and Discard. Do the same with `pkill -x voco`,
+   and with Quit VOCO in the tray menu.
 8. Start VOCO with `VOCO_PERFORMANCE_LOG=1 voco`, dictate, quit, and run the
    [report scripts](../troubleshooting.md#performance-logs).
    `npm run report:linux-runtime` prints the session, desktop and paste helpers.

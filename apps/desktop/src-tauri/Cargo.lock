@@ -1307,6 +1307,7 @@ dependencies = [
  "crossbeam-channel",
  "keyboard-types 0.7.0",
  "libc",
+ "log",
  "objc2",
  "objc2-app-kit",
  "once_cell",

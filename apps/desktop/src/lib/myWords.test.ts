@@ -89,7 +89,7 @@ describe("My words rules", () => {
 });
 
 describe("Say it", () => {
-  const everyday = (word: string) => ["tiger", "my", "raid", "hand", "well", "the", "is", "shown", "a", "am", "set", "up"].includes(word);
+  const everyday = (word: string) => ["tiger", "my", "raid", "hand", "well", "the", "is", "shown", "a", "us", "set", "up"].includes(word);
   const judge = (transcript: string, words: string[], heard: HeardVersion[] = [], index = 0) =>
     judgeCheck(transcript, words, heard, index, everyday);
 
@@ -128,6 +128,25 @@ describe("Say it", () => {
     expect(judge("Shivon Kellie", ["Siobhán Kelly"])).toMatchObject({ teaching: { heard: "Shivon Kellie", writes: "Siobhán Kelly" } });
   });
 
+  it("teaches the one word VOCO misheard in an entry listed with a full stop", () => {
+    const heard = (transcript: string, entry: string) => judge(transcript, [entry]);
+    expect(heard("Dr. Shivon Kelly.", "Dr. Siobhán Kelly")).toEqual({
+      kind: "teach", heard: "Dr. Shivon Kelly", teaching: { heard: "Shivon", writes: "Siobhán", everyday: false },
+    });
+    expect(heard("Dr. Shi Von Kelly.", "Dr. Siobhán Kelly")).toMatchObject({ teaching: { heard: "Shi Von", writes: "Siobhán" } });
+    expect(heard("T. S. Eliot.", "T. S. Elyot")).toMatchObject({ teaching: { heard: "Eliot", writes: "Elyot" } });
+    expect(heard("P.J. Chivon.", "P.J. Siobhán")).toMatchObject({ teaching: { heard: "Chivon", writes: "Siobhán" } });
+    // The whole entry can't be taught, since no version holds a full stop, so
+    // an everyday word is offered with its warning.
+    expect(heard("Dr. My raid Kelly.", "Dr. Mairéad Kelly")).toMatchObject({ teaching: { heard: "My raid", writes: "Mairéad", everyday: true } });
+    expect(heard("Dr. Kelly.", "Dr. Siobhán Kelly")).toEqual({ kind: "partial", heard: "Dr. Kelly" });
+    // Two words wrong, or a stop inside the misheard one: the worker would
+    // match no version there. A misheard initial would change every "D".
+    expect(heard("Dr. Shivon Kellie.", "Dr. Siobhán Kelly").kind).toBe("unclear");
+    expect(heard("Dr. Shi. Von Kelly.", "Dr. Siobhán Kelly").kind).toBe("unclear");
+    expect(heard("D. S. Elyot.", "T. S. Elyot").kind).toBe("unclear");
+  });
+
   it("warns before teaching a version made only of everyday words", () => {
     expect(judge("Tiger.", ["Tadhg"])).toMatchObject({ kind: "teach", teaching: { heard: "Tiger", writes: "Tadhg", everyday: true } });
     expect(judge("hand well", ["Hanwell"])).toMatchObject({ teaching: { everyday: true } });
@@ -137,15 +156,16 @@ describe("Say it", () => {
     expect(judge("Siobhán, Kelly.", ["Siobhán Kelly"])).toEqual({ kind: "unclear", heard: "Siobhán, Kelly", pause: true });
   });
 
-  it("offers to teach the everyday phrase VOCO heard for an entry it spells", () => {
+  it("offers to teach a sentence's own words that VOCO heard for an entry they spell", () => {
     // The worker leaves these words as said, and saying them again gives the same.
     expect(judge("Is a.", ["Isa"])).toEqual({ kind: "teach", heard: "Is a", teaching: { heard: "Is a", writes: "Isa", everyday: true } });
-    expect(judge("Am.", ["a.m."])).toEqual({ kind: "teach", heard: "Am", teaching: { heard: "Am", writes: "a.m.", everyday: true } });
-    expect(judge("A nook.", ["Anook"])).toMatchObject({ kind: "teach", teaching: { heard: "A nook", writes: "Anook", everyday: false } });
+    expect(judge("Us.", ["U.S."])).toMatchObject({ kind: "teach", teaching: { heard: "Us", writes: "U.S.", everyday: true } });
     expect(judge("A nook Kelly.", ["Anook Kelly"])).toMatchObject({ teaching: { heard: "A nook", writes: "Anook", everyday: false } });
     expect(judge("Set up Kelly.", ["Setup Kelly"])).toMatchObject({ teaching: { heard: "Set up Kelly", writes: "Setup Kelly", everyday: false } });
+    expect(judge("Dr. Is a Kelly.", ["Dr. Isa Kelly"])).toMatchObject({ teaching: { heard: "Is a", writes: "Isa", everyday: true } });
     // A pause between them is still the reason to say it again.
     expect(judge("Is, a.", ["Isa"])).toEqual({ kind: "unclear", heard: "Is, a", pause: true });
+    expect(judge("Us. A.", ["U.S.A."])).toMatchObject({ kind: "unclear", pause: true });
   });
 
   it("teaches a version without the possessive VOCO heard on it", () => {

@@ -95,7 +95,10 @@ version = "0.30"
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.x11rb]
 version = "0.13.1"
-features = ["xkb"]
+features = [
+    "xinput",
+    "xkb",
+]
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.xkeysym]
 version = "0.2.1"
@@ -125,3 +128,7 @@ features = [
 # VOCO: event-driven X11/command waiting, pinned to the application's cached libc.
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.libc]
 version = "=0.2.183"
+
+# VOCO: the X11 actor's only log line, a shortcut it can't move to its key.
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.log]
+version = "0.4"

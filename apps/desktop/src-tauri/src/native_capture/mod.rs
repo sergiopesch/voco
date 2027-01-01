@@ -42,7 +42,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(8);
 type Reply = SyncSender<Result<Response, String>>;
 enum Request {
     List,
-    Select(String, bool, bool),
+    Select(String, bool),
     Begin(BeginRequest),
     Drain(DrainRequest),
     Stop(Identity),
@@ -105,9 +105,8 @@ impl NativeCaptureService {
         &self,
         selection_token: String,
         acknowledged: bool,
-        chosen: bool,
     ) -> Result<Source, String> {
-        match self.call(Request::Select(selection_token, acknowledged, chosen))? {
+        match self.call(Request::Select(selection_token, acknowledged))? {
             Response::Source(v) => Ok(v),
             _ => Err("Native response mismatch".into()),
         }
@@ -235,9 +234,6 @@ struct Worker<B: CaptureBackend> {
     sources: Vec<Source>,
     epoch: u64,
     approved: Option<String>,
-    /// The microphone the person chose, kept until VOCO quits so that a page
-    /// that replaces another can select it again. It grants nothing itself.
-    chosen: Option<Source>,
     session: Option<Session>,
     next_capture: u64,
     request_deadline: Option<Instant>,
@@ -251,7 +247,6 @@ impl<B: CaptureBackend> Worker<B> {
             sources: Vec::new(),
             epoch: 0,
             approved: None,
-            chosen: None,
             session: None,
             next_capture: 0,
             request_deadline: None,
@@ -351,6 +346,13 @@ impl<B: CaptureBackend> Worker<B> {
                 .ok_or("Native worker state missing")?
                 .status();
             if !status.stopped || session.delivery.acknowledged() != status.blocks {
+                // Nobody drained this one for a whole lease, so nobody will
+                // acknowledge the rest: kept, it would refuse every later one.
+                if status.stopped && session.failure.is_some() {
+                    let abandoned = session.identity.clone();
+                    self.handle(Request::Cancel(abandoned))?;
+                    return Ok(());
+                }
                 return Err("Previous native capture is not fully stopped and acknowledged".into());
             }
             if !session.receipt(&status).health.healthy {
@@ -429,8 +431,6 @@ impl<B: CaptureBackend> Worker<B> {
                 let (revision, sources, connection_default) = match catalog {
                     Ok(catalog) => catalog,
                     Err(error) => {
-                        // The page says it in words; the log keeps the code.
-                        log::warn!("Native capture could not list the sources: {error}");
                         self.disconnect();
                         return Err(error);
                     }
@@ -448,17 +448,13 @@ impl<B: CaptureBackend> Worker<B> {
                 {
                     self.approved = None;
                 }
-                let chosen_selection_token = self.chosen.as_ref().map(|s| {
-                    pulse::source_token(epoch, s.index, &s.name, s.object_serial.as_deref())
-                });
                 Ok(Response::Sources(SourceList {
                     revision: format!("{epoch}:{revision}"),
                     sources,
                     default_selection_token,
-                    chosen_selection_token,
                 }))
             }
-            Request::Select(token, acknowledged, chosen) => {
+            Request::Select(token, acknowledged) => {
                 if !acknowledged {
                     return Err("Explicit native microphone acknowledgement is required".into());
                 }
@@ -475,7 +471,6 @@ impl<B: CaptureBackend> Worker<B> {
                     );
                 }
                 self.approved = Some(token);
-                self.chosen = chosen.then(|| source.clone());
                 Ok(Response::Source(source))
             }
             Request::Begin(request) => {
@@ -498,7 +493,6 @@ impl<B: CaptureBackend> Worker<B> {
                 };
                 let request_deadline = self.request_deadline;
                 if let Err(error) = Self::start(self.pulse()?, &source, request_deadline) {
-                    log::warn!("Native capture could not start: {error}");
                     if let Some(pulse) = self.pulse.as_mut() {
                         pulse.cancel();
                     }

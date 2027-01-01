@@ -66,14 +66,7 @@ export class UpdateCheckCoordinator {
     this.active = { stage: "reading", generation: request.generation, restore: this.shownBefore() };
 
     try {
-      let cachedState: UpdateCheckState | null = null;
-      try {
-        cachedState = await this.dependencies.readCachedState(channel, currentVersion);
-      } catch (error) {
-        // The cache only saves a request: without one, the check asks GitHub,
-        // and its answer replaces the file that couldn't be read.
-        console.warn("Failed to read the cached update check:", error);
-      }
+      const cachedState = await this.dependencies.readCachedState(channel, currentVersion);
       if (!this.isCurrent(request)) {
         this.abandon(request);
         return;
@@ -194,12 +187,7 @@ export class UpdateCheckCoordinator {
       if (!this.isCurrent(request)) {
         return false;
       }
-      try {
-        await this.dependencies.writeCachedState(request.channel, state);
-      } catch (error) {
-        // GitHub answered all the same, so its answer is still shown.
-        console.warn("Failed to save the update check:", error);
-      }
+      await this.dependencies.writeCachedState(request.channel, state);
       return true;
     });
     this.cacheWriteQueue = write.then(

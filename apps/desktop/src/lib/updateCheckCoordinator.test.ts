@@ -233,37 +233,4 @@ describe("UpdateCheckCoordinator", () => {
       }
     }
   });
-
-  it("asks GitHub and shows its answer when the cache can't be read or written", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    // Tauri rejects with a string, as for a damaged file or a full disk.
-    const unreadable = () => Promise.reject("expected value at line 1 column 1");
-    const unwritable = () => Promise.reject("No space left on device (os error 28)");
-    const works = () => Promise.resolve();
-    for (const [read, write] of [[unreadable, works], [() => Promise.resolve(null), unwritable]] as const) {
-      for (const force of [false, true]) {
-        let currentState: UpdateCheckState = { ...updateState("2026.0.21"), status: "idle" };
-        const answer = updateState("2026.0.22");
-        const writeCachedState = vi.fn(write);
-        const showNotification = vi.fn().mockResolvedValue(undefined);
-        const coordinator = new UpdateCheckCoordinator({
-          getCurrentChannel: () => "stable",
-          getUpdateState: () => currentState,
-          setUpdateState: (state) => { currentState = state; },
-          readCachedState: read,
-          checkForUpdates: vi.fn().mockResolvedValue(answer),
-          writeCachedState,
-          showNotification,
-        });
-
-        await coordinator.run("stable", undefined, force);
-
-        expect(currentState).toEqual(answer);
-        // The answer replaces a damaged cache.
-        expect(writeCachedState).toHaveBeenCalledExactlyOnceWith("stable", answer);
-        expect(showNotification).toHaveBeenCalledOnce();
-        expect(coordinator.lastCheckedChannel).toBe("stable");
-      }
-    }
-  });
 });

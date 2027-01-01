@@ -41,6 +41,22 @@ from your computer, so read it before you share it.
 RUST_LOG=debug voco
 ```
 
+### Core dumps
+
+If VOCO crashes, `coredumpctl` lists nothing and Ubuntu offers no report: a
+[core dump would hold what you dictated](security/README.md#what-voco-keeps), so
+VOCO writes none. To find the cause of a crash that repeats, quit VOCO and start
+it with core dumps turned on:
+
+```bash
+VOCO_DEV_CORE_DUMPS=1 voco
+```
+
+Dictate made-up sentences only. The dump holds everything VOCO had in memory,
+words and audio included, so never attach it to a report, and delete it when
+you're done. While the system writes it, for up to a minute, the microphone can
+stay open and VOCO can't start again.
+
 ## The installer stops
 
 The installer prints the reason. When it keeps a log, it prints the path after
@@ -56,7 +72,8 @@ you set it, and only your account can read it.
 | `sudo is required before downloading VOCO.`, or `… is not in the sudoers file` | Your account can't use `sudo` yet, as on a Debian system installed with a root password. As root (`su -`), run `apt install sudo` and `adduser <your user name> sudo`, sign out and back in, then run the installer again. |
 | `The download stopped.` | Check your connection and run the installer again. If the release file is unavailable, check that the release exists. |
 | A key, signature, signer or checksum error | Nothing was installed. Run the installer again. If the check fails again, don't install the file another way, and report it as described in [SECURITY.md](../SECURITY.md). |
-| `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. |
+| `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. After `Could not get lock`, wait for the program it names to finish first. |
+| `Packages were downgraded and -y was used without --allow-downgrades.` | The installers of 2026.0.82 and earlier can't replace a newer VOCO. Run `sudo apt remove voco`, which keeps your settings, then run the installer again. |
 
 On Ubuntu 26.04, the installer of 2026.0.62 or earlier can stop at **Package
 setup** and stay there. Ubuntu 26.04's `sudo`, sudo-rs, stops APT when APT reads
@@ -72,10 +89,8 @@ the problem. The most common ones are:
 | --- | --- |
 | `VOCO can't open /dev/uinput, so it can't send the paste keys. …` | Sign out and back in once, then run `voco --check-desktop-input`. If it still fails, follow [Access to /dev/uinput](platform/README.md#access-to-devuinput). |
 | `Pasting on … requires: …` | Install the package that provides the named program, such as `wl-clipboard` for `wl-copy`. |
-| `Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | On Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. In an X11 session, your layout has no Shift or no Insert key, as when Insert is the Compose key. Choose another layout or layout option in the desktop's keyboard settings. |
+| `Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. Choose another layout or layout option in the desktop's keyboard settings. |
 | `With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | The same, but only while that lock is on, as with the option that makes Shift cancel Caps Lock. Turn the lock off. |
-| `With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. …` | Slow Keys ignores a key until it has been held for a moment, and VOCO's keys are shorter than that. Turn it off in the desktop's accessibility settings, on GNOME under **Accessibility**, then **Typing**. |
-| `Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. …` | VOCO waits out the delay of Bounce Keys between pastes, up to 1 second. Shorten it in the desktop's accessibility settings. |
 
 When `voco --check-desktop-input` passes, run `voco --setup-panel` on GNOME 46,
 48, 50 or 51, then open VOCO. See [Wayland paste keys](install.md#wayland-paste-keys).
@@ -93,34 +108,42 @@ it, before DNF started. After a manual install, the checks in
 | What you see | What to do |
 | --- | --- |
 | **Desktop setup needed**, or a **Dictation setup incomplete** notification | VOCO doesn't record when it can't paste. Run `voco --check-desktop-input` and fix what it names. |
-| **VOCO can't find a desktop session.** | VOCO was started somewhere it can't see your desktop, such as a text console, an SSH session or a script with no desktop variables set. Open VOCO from your desktop. If you start a Wayland desktop such as Sway from a text console, check that `WAYLAND_DISPLAY` is set in the environment VOCO starts from. |
+| **VOCO can't find a desktop session.** | VOCO was started somewhere it can't see your desktop, such as a text console, an SSH session or a script with no desktop variables set, and it closed again. Open VOCO from your desktop. If you start a Wayland desktop such as Sway from a text console, check that `WAYLAND_DISPLAY` is set in the environment VOCO starts from. |
 | **VOCO hidden** | A VOCO window was open. Click where you want the text, then press the shortcut again. |
 | **Processor not supported**, with `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; this one lacks …` | VOCO can't recognize speech on this processor, so it doesn't record. The message names the missing features. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then open VOCO again. On a computer without them, VOCO can't run. |
 | **Dictation could not start** or **Microphone could not start** | Read the reason in the notification. For microphone reasons, see [Microphone problems](#microphone-problems). |
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
 | **Choose a microphone in Microphone settings.** | Choose a microphone on the **Settings** page. |
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
-| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Quit VOCO from its menu and open it again. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it, and its tray icon or GNOME panel reads **Quit and reopen VOCO**. Quit VOCO from its menu, or run `pkill -x voco` if there's no tray icon or panel, then open it again. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+
+## The tray says Speech model needs attention
+
+VOCO couldn't load its speech model when it started, or for your last
+dictation. Start a dictation: VOCO loads the model again, and the message goes
+once that works. If it stays:
+
+- Close programs you don't need. The model takes about 1 GB of memory, and
+  Linux ends programs when memory runs out.
+- Install VOCO again. It refuses to run a model file that is damaged.
+- If neither helps, [report a bug](#report-a-bug) with the
+  [debug log](#debug-log).
 
 ## The shortcut does nothing
 
 1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is.
    If VOCO didn't start when you signed in, check
    [Start when you sign in](everyday-use.md#start-when-you-sign-in).
-2. Start dictation from the tray menu, or run `voco --toggle` in a terminal. If
-   dictation starts, the problem is the shortcut.
-3. Open **Help**, then **My shortcut is not working**. It says how the shortcut
+2. Open **Help**, then **My shortcut is not working**. It says how the shortcut
    reaches VOCO and whether that works.
+3. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
+   you can choose **Start dictation** there instead; the GNOME panel's menu has
+   no such item. If dictation starts, the problem is the shortcut.
 4. On Wayland outside GNOME 46, 48, 50 and 51, bind a key to `voco --toggle`, as
    described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts).
-5. On Wayland without the GNOME panel, the `.deb` and RPM look for the
-   shortcut's letter where a QWERTY keyboard has it. If your layout puts it
-   elsewhere, as Dvorak does, press that key, or bind a key of your own to
-   `voco --toggle`.
-6. On X11, another program may already use the shortcut. Shortly after VOCO
-   starts it says **Your shortcut can't reach VOCO yet**. Choose another
-   shortcut in VOCO, or turn it off in the other program. With the snap, then
-   quit VOCO and open it again.
+   VOCO can't tell the command you typed in step 3 from a key that runs it, so
+   from then on Help says the command has reached VOCO, whether you have bound
+   a key or not.
 
 If `voco --toggle` prints `Could not reach VOCO's private control socket`, VOCO
 isn't running in this desktop session. Open VOCO, then try again. To record key
@@ -128,7 +151,15 @@ events for a bug report, see [Shortcut traces](#shortcut-traces).
 
 While the screen is locked the shortcut starts nothing, and with the `.deb`
 and RPM that includes a screen locker left running, such as swaylock or
-i3lock: VOCO takes the screen for locked for as long as that program runs.
+i3lock: VOCO takes the screen for locked for as long as that program runs. A
+VOCO started outside the desktop it types in, as over SSH, follows the lock of
+the login it finds its window in, or of each login that could be the one, and
+names them when you run `voco` in a terminal. When you press the shortcut and
+one of those is locked, it shows **Dictation could not start** with **One of
+your desktops on this computer is locked or not in front**: unlock that desktop
+or sign out of it. If you started VOCO over SSH, you can also quit it and open it
+from the desktop you are using. In a VNC desktop, the locked one can be yours at
+the computer: see [Known limits](platform/README.md#known-limits).
 
 ## Dictation stopped by itself
 
@@ -137,6 +168,11 @@ locked.** when the screen locks, when you switch to another user or to a text
 console, and, with the `.deb` or RPM, when a tool such as swayidle or
 `loginctl lock-session` asks your session to lock. The words it hadn't typed are on the clipboard. Unlock, or
 come back to your session, and start again.
+
+Where VOCO can't tell which of your desktops it is on, any of them that locks
+stops it, and it says **VOCO stopped listening because one of your desktops on
+this computer was locked or no longer in front**. The shortcut then says what to
+do, as in [The shortcut does nothing](#the-shortcut-does-nothing).
 
 If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it
@@ -161,17 +197,17 @@ these ways:
   **Change shortcut** and press other keys.
 - Elsewhere, bind a shortcut to `voco --toggle` in your desktop's keyboard
   settings. Once it has toggled VOCO, VOCO stops saying its shortcut can't
-  reach it. Where your app also receives VOCO's own shortcut, choose another
-  in VOCO first and bind that one.
+  reach it. Where your app also receives VOCO's own shortcut, first choose one
+  in VOCO other than `Super+X`, `Alt+D` and `Alt+Shift+D`, and bind that one.
 - With the `.deb` or RPM, add the
   [VOCO Dictation input source](install.md#ibus-input-source). It keeps the
   shortcut from supported text fields.
 
-On Ubuntu 24.04 with GNOME on Wayland, `Super+X` types a letter instead of
-starting VOCO while a layout without Latin letters is on, such as Russian or
-Greek. Ubuntu 24.04's input method takes Super with a letter before GNOME looks
-for a shortcut, so other shortcuts of that kind stop too. Choose `Alt+D` or
-`Alt+Shift+D`, which still work there.
+Where VOCO watches the keys itself, it goes by their places on a QWERTY
+keyboard. If your layout has the shortcut's letter elsewhere, as Dvorak has X
+and D, the shortcut does nothing, and the key in the letter's QWERTY place starts
+dictation. Use the GNOME panel, or choose a shortcut in VOCO other than those
+three and bind it to `voco --toggle`.
 
 ## Words don't appear
 
@@ -209,7 +245,8 @@ Stop, it copies the words it didn't type to the clipboard. See
 
 Sway and Hyprland show VOCO's notifications only while a notification service
 such as mako or dunst runs. Without one, open VOCO after a dictation: it says
-there whether your words are on the clipboard or in Review.
+there whether the rest of your words are on the clipboard or in Review. If VOCO
+closed during a dictation, look in [Review](everyday-use.md#review) yourself.
 
 ## Words go missing in Firefox, Thunderbird, LibreOffice or VS Code
 
@@ -227,9 +264,6 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
 - Choose **Say it** beside the word on the **My words** page. If VOCO heard
   something else, choose **Teach VOCO**, and it writes your word whenever it
   hears that version. See [Say it](everyday-use.md#say-it).
-- If it comes out as everyday words that spell it, such as "is a" for Isa, VOCO
-  leaves them as said. **Teach anyway** in **Say it** writes your word every time
-  you say them.
 - Check the entry on the **My words** page: VOCO writes it exactly as listed, so
   a typo there appears in your text.
 - An ordinary word typed with a capital, such as "Router", gets that capital
@@ -237,6 +271,13 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
 - A word that sounds exactly like another, such as Stephen and Steven, can still
   come out as the other. The list makes VOCO lean toward your words, and a
   taught version covers what VOCO heard; neither can guarantee them.
+- An entry made of everyday words run together, such as OneNote, LinkedIn or
+  WeWork, is also written when you say those words: "linked in the appendix"
+  becomes "LinkedIn the appendix". Remove the entry if you say them more than the
+  name.
+- VOCO leaves small words such as "is", "a" and "up" as you said them, so a word
+  it hears with one in it, like "is a" for Isa or "stand up" for standup, stays
+  that way. **Teach anyway** in **Say it** writes your word every time.
 - A word VOCO heard as everyday words, and you taught anyway, also changes
   those words when you mean them. Forget that version under **Heard as**.
 - A change applies from your next dictation, not one already running.
@@ -257,27 +298,34 @@ the rest of the recording:
 | Cause | What to do |
 | --- | --- |
 | The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
-| The sound server stopped or restarted | Start again. If you had chosen a microphone on the **Settings** page, choose it again. |
-| VOCO missed part of the audio | Close busy programs, then start again. |
-| Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
-| The speech model took too long to start | Wait a moment and start again. |
-| The speech model couldn't start | Start again. If it happens again, quit and reopen VOCO. |
+| The sound server stopped or restarted | Check that sound works in other apps, then start again. |
+| VOCO couldn't keep up with the microphone | Close busy programs, then start again. |
+| Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or in the snap, one can still slow it too much. |
 | Recognition revised words it had already given | Start again. |
+| The speech model was still loading after a minute | Wait a minute, then start again. A slow disk and busy programs make it load slowly. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| Speech recognition stopped unexpectedly, or couldn't start | Start again: VOCO loads its speech model again. If that keeps failing, see [The tray says Speech model needs attention](#the-tray-says-speech-model-needs-attention). |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |
 
 The words VOCO already typed stay in your app. When recognition fell behind
 or stopped answering, VOCO first types the words it had already recognised,
-and copies them to the clipboard if it can't. In the other cases, words it
-hadn't typed yet aren't kept. Either way VOCO heard nothing after the
-interruption, so check the end of your text and start again.
+and copies them to the clipboard if it can't. When the speech model hadn't
+loaded yet, VOCO recognised nothing, so nothing was typed. When VOCO's window
+stopped, all it had heard is in Review. In the other cases, words it hadn't
+typed yet aren't kept. Either way VOCO heard nothing after the interruption, so
+check the end of your text and start again. A next dictation you had already
+asked for doesn't start by itself.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with
 `VOCO_WINDOW_CAPTURE=1`, **Dictation won't
 be typed** means VOCO can't confirm it receives all of your audio. Stop and try
 again. If it happens again, quit and reopen VOCO.
 
-If VOCO or its window closed during a dictation, or VOCO couldn't paste or copy
-the rest, the text is in [Review](everyday-use.md#review).
+If VOCO or its window closed during a dictation, whether it crashed or you quit
+or signed out, or VOCO couldn't paste or copy the rest, the text is in
+[Review](everyday-use.md#review). VOCO tells you so. If VOCO closed, it shows
+**Dictation saved in Review** the next time it starts. If only its window
+crashed, it shows **Dictation interrupted** or **VOCO stopped working** at once,
+and the notice names Review.
 
 ## Microphone problems
 
@@ -289,8 +337,12 @@ the rest, the text is in [Review](everyday-use.md#review).
 | `VOCO requires a microphone sample rate from 8 to 96 kHz.` | Choose a supported format in your sound settings, then restart VOCO. |
 | **Microphone setup required**, with **No default microphone is available.** | Connect a microphone, or choose one on the **Settings** page. If your system's default input is a speaker monitor, choose a microphone instead. |
 | **Microphone setup required** after a microphone failed or was unplugged | VOCO stopped using the microphone you chose. Choose one again on the **Settings** page. |
-| **Source selection is stale** | The microphone list changed since Settings showed it. Choose **Refresh devices**, then pick the microphone again. |
+| **The microphone list changed.** | A microphone came or went, or the sound server restarted, since Settings showed the list. Choose **Refresh devices**, then pick the microphone again. |
 | **VOCO couldn't verify the selected microphone.** | VOCO stopped before recording because the sound server didn't confirm the input. In **Settings**, choose **Refresh devices** and select the microphone again. |
+| **The microphone disconnected or changed.**, **The microphone stopped sending audio.** or **The microphone didn't start in time.** | Check its connection and your sound settings, then start again. If VOCO then asks you to choose a microphone, choose one on the **Settings** page. |
+| **The sound server stopped or restarted.** | VOCO lost its connection to PipeWire's PulseAudio service, or got no answer from it. If sound doesn't work in other apps either, sign out and back in. |
+| **VOCO couldn't find PipeWire's PulseAudio service.** | VOCO records through `pipewire-pulse`, also where other apps play sound without it. Install it if your desktop came without it, as a Sway or Hyprland session can, then sign out and back in. |
+| **VOCO couldn't use the microphone.** | Start again. If it doesn't help, quit VOCO and open it again. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | **The sound server couldn't provide the required audio format** | Try another input in **Settings**. The sound server needs to supply 16-bit stereo at 44,100 Hz to VOCO. It can convert a mono microphone or a different sample rate. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |
 | In an X11 session, VOCO hears nothing or stops listening by itself, and your sound server is PipeWire | VOCO records by itself there. Start it once with `VOCO_WINDOW_CAPTURE=1 voco`, which lets its window record as it does with PulseAudio itself, and tell us what happened with Help's **Report a problem**. |
@@ -308,6 +360,12 @@ when the panel needs a step.
   doesn't need the panel. To add it anyway, choose **Get the VOCO panel** on the
   **Help** page and install it from extensions.gnome.org, which loads a first
   install at once.
+- If you turned the panel off, in the Extensions app or with
+  `gnome-extensions disable voco-panel@sergiopesch.com`, GNOME keeps it off,
+  whether or not VOCO is installed, until something turns it on again:
+  **Enable live panel**, `voco --setup-panel`, which the guided installer
+  runs, or VOCO's switch in the Extensions app. If VOCO says a desktop policy
+  keeps the panel turned off, ask your administrator.
 - If GNOME extensions are turned off, turn them on in the Extensions app. If a
   policy blocks them, ask your administrator.
 - With the `.deb` or RPM, if it names another copy of the panel in your home
@@ -343,7 +401,8 @@ folder is a symbolic link or belongs to another user. VOCO fixes their
 permissions itself. On a first start VOCO copies an older `~/.config/voice/config.json` if
 it finds one, and shows the panel when that file is a symbolic link, isn't a
 regular file or belongs to another user. A **Dictation paused** notification
-may ask you to open VOCO.
+may ask you to open VOCO, and the shortcut shows it again until the settings
+load.
 
 - **Retry loading settings** tries again after you correct the file.
 - **Open config directory** opens the folder that holds the file.
@@ -362,7 +421,7 @@ The Chromium extension comes with the `.deb` and RPM, not the snap.
 | --- | --- |
 | **Start VOCO, then click again** | VOCO isn't running, or the browser can't reach it. Open VOCO, then click the button again. |
 | **VOCO cannot access this page** | Browser pages and some sites block extensions. Use a normal web page. |
-| **Enable VOCO in this tab** | The extension is off in this tab. It turns off when the tab loads another page, the page crashes or VOCO quits. Click it to turn it on. |
+| **Enable VOCO in this tab** | The extension is off in this tab. It turns off when the tab loads a page, the page crashes or VOCO quits. Click it to turn it on. |
 
 The package registers VOCO for Google Chrome and Chromium in
 `/etc/opt/chrome/native-messaging-hosts` and
@@ -393,6 +452,7 @@ gives the reason:
 | Reason | What to do |
 | --- | --- |
 | `VOCO is running but could not receive the launcher request` | The running VOCO didn't answer. This can happen with a copy started before an upgrade. Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. |
+| `VOCO is already running but doesn't answer` | The running VOCO or its window is frozen, or it crashed and hasn't ended yet. Wait a moment, then open VOCO again. If it still doesn't answer, run `pkill -KILL -x voco`, or sign out and back in, then open VOCO. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). |
 | `could not write the tray icons: …` | VOCO keeps its tray icons in `$XDG_RUNTIME_DIR/voco`, which is usually a small memory-backed folder. Free space there, or sign out and back in, then open VOCO again. |
 
 ## Install update didn't install
@@ -405,10 +465,13 @@ downloaded. The message says which step stopped:
 | `This release has no package for this system yet.` | The release doesn't have this system's package yet. Try again later, or use the installer. |
 | `The download stopped: …` or `GitHub answered the download with status …` | Check your connection, then choose **Try again**. |
 | `The release's signature didn't verify with VOCO's release key.` | Don't install this download. Choose **Try again**; if it repeats, use the installer from the release page, which checks the same signature, and report it. |
+| `Dictation didn't end within 15 minutes` | VOCO installs an update only while you aren't dictating. Finish dictating, then choose **Try again**. |
 | `The password prompt was dismissed` | Choose **Try again** and enter an administrator's password. |
-| `This account isn't allowed to install updates` | Your account isn't an administrator, or the session isn't local and active. Ask an administrator, or run the installer. |
+| `No program in this session can ask for an administrator's password` | The password prompt comes from a polkit authentication agent, a small program that Sway and Hyprland don't start by themselves. Install one, start it from the compositor's configuration, sign out and back in, then choose **Install update** again. Or run the installer, which asks in the terminal. |
+| `Your system didn't allow the update` | If a password prompt appeared, the password wasn't accepted, or it wasn't an administrator's. Choose **Try again** and enter an administrator's password. If none appeared, for example because the session isn't local and active, trying again there won't help: run the installer. The [log](#debug-log) has the system's reason. |
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |
-| `The package manager couldn't install the update: …` | If the message names a lock, another install is running. Wait for it to finish, then try again. Otherwise fix what the message names first. If it gives only an exit status, as on Fedora, or too little to go on, the [log](#debug-log) has the package manager's own words. |
+| `The package manager couldn't install the update: …` on Fedora, from VOCO 2026.0.82 or earlier | These versions can't install updates on Fedora: they pass DNF an argument it refuses, and an update runs the installed VOCO's helper, so trying again fails the same way. Upgrade once with the installer command from the release page; later versions update normally. |
+| `The package manager couldn't install the update: …` anywhere else | If the message names a lock, another program is installing software. Wait for it to finish, then choose **Try again**. Otherwise fix what the message names first. If it gives only an exit status, as on Fedora and from VOCO 2026.0.82 or earlier, or too little to go on, run the installer, which shows the package manager's own words. Later versions also write them to the [log](#debug-log). |
 | `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, then open VOCO again. |
 
 ## The VOCO snap

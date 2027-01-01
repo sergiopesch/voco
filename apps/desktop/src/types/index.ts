@@ -96,6 +96,9 @@ export interface ShortcutDiagnostics {
   /** Sway or Hyprland, which have no keyboard settings: a key for
    * `voco --toggle` is a line in the compositor's configuration there. */
   byHand?: "sway" | "hyprland" | null;
+  /** False where no tray menu can offer Start dictation: the GNOME panel took
+   * the tray's place, or nothing here shows VOCO's tray menu. */
+  trayStart?: boolean;
 }
 
 export interface DesktopInputStatus {

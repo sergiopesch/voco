@@ -7,4 +7,12 @@ signal.signal(signal.SIGINT, signal.SIG_IGN)
 protocol = os.fdopen(os.dup(1), 'w', buffering=1)
 os.dup2(2, 1)
 from worker_main import main
-sys.exit(main(protocol))
+try:
+    status = main(protocol)
+except BrokenPipeError:
+    # VOCO ended while the worker was busy, so nobody reads its answer. A
+    # traceback would have Ubuntu report that VOCO closed unexpectedly. What is
+    # still buffered goes nowhere, or closing the protocol would fail again.
+    os.dup2(os.open(os.devnull, os.O_WRONLY), protocol.fileno())
+    status = 0
+sys.exit(status)

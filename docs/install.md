@@ -36,8 +36,9 @@ wget -qO voco-install https://raw.githubusercontent.com/sergiopesch/voco/voco.20
 
 The installer asks for your password when APT or DNF needs it, and:
 
-1. Checks that it runs on x86-64 Linux, and picks APT if the system has it,
-   otherwise DNF. Then it checks for the other tools it needs, for glibc 2.39
+1. Checks that it runs on x86-64 Linux, and picks APT or DNF, whichever the
+   system has. On a system with both, it picks the one the system itself was
+   installed with. Then it checks for the other tools it needs, for glibc 2.39
    or later, and that the processor has AVX2, FMA and F16C.
 2. Downloads the package for that package manager, the Debian package for APT
    or the RPM for DNF, and the release's signed checksum list, trying each
@@ -45,7 +46,8 @@ The installer asks for your password when APT or DNF needs it, and:
 3. Checks the list's signature with the release key built into the installer,
    then the package's checksum. If a check fails, it installs nothing.
 4. Installs the package with APT or DNF, then checks that exactly this release
-   is installed.
+   is installed. If another program is installing software, such as an automatic
+   update, APT waits up to two minutes for it.
 5. Runs `voco --check-desktop-input` to check [desktop input](#desktop-input).
 6. Runs `voco --setup-panel`, which on GNOME 46, 48, 50 and 51 turns on the
    [VOCO panel](#gnome-panel) for your account.
@@ -83,7 +85,9 @@ bash voco-install
 ```
 
 Each installer installs only its own release and carries the release key's
-fingerprint.
+fingerprint. On Ubuntu and Debian it also goes back from a newer VOCO, and says
+so before the download. The installers of 2026.0.82 and earlier can't: run
+`sudo apt remove voco` first, which keeps your settings.
 
 ## Snap Store
 
@@ -134,8 +138,10 @@ GNOME's Settings has no switch for the Remote Desktop permission. VOCO keeps
 GNOME's answer in its own settings folder, so `sudo snap remove --purge voco`
 removes it, and a new install asks again. Removing the snap can't reach your
 GNOME settings, so VOCO's shortcut stays in GNOME's **Settings** → **Keyboard**
-→ **View and Customize Shortcuts** → **Custom Shortcuts**, where it does
-nothing without VOCO: delete it there. A new install takes the entry over.
+→ **View and Customize Shortcuts** → **Custom Shortcuts**. It runs nothing
+without the snap, but GNOME gives its keys to nothing else: delete it there. A
+new install of the snap takes the entry over, and VOCO from a package removes it
+when it starts.
 
 ## Manual install
 
@@ -298,7 +304,9 @@ guided installer turns it on. Otherwise, run `voco --setup-panel` or choose
 back in to load the panel. To check it without changing anything, run
 `voco --check-panel`.
 
-Panel setup adds only VOCO to GNOME's enabled extensions. It doesn't change
+Panel setup adds only VOCO to GNOME's enabled extensions, and takes only VOCO
+off GNOME's list of extensions that are turned off, where the Extensions app
+and `gnome-extensions disable` put it. It doesn't change
 other extensions or settings an administrator controls. Other GNOME versions
 and other desktops use the system tray. On GNOME the tray needs an AppIndicator
 extension. Ubuntu includes one, so without the panel VOCO shows a tray icon
@@ -340,7 +348,9 @@ For VOCO's tray menu, use a bar that shows tray menus, such as waybar; Sway's
 own bar shows VOCO's icon and its meter while you dictate, but no menu.
 
 Holding the key down toggles once, like a tap: your desktop runs the command
-again for each repeat, and VOCO ignores those.
+again for each repeat, and VOCO ignores those. If you slowed your keyboard's
+repeat to fewer than ten a second, or set it to start after 2 seconds or more,
+tap the key instead: VOCO can take those repeats for new presses.
 
 A key bound with Super or Alt works too. On Hyprland and Sway the compositor
 sends VOCO's paste keys, which a modifier you still hold can't change. On other
@@ -352,8 +362,8 @@ a modifier, such as F8, has no such limit. Test start and stop in the app you
 plan to use.
 
 VOCO can't see which key your desktop assigned. Where that key is the only
-shortcut that reaches VOCO, its Shortcut page names no keys; elsewhere the page
-keeps showing VOCO's built-in shortcut.
+shortcut that reaches VOCO, VOCO names no keys and says to press the key you
+bind to `voco --toggle`; elsewhere it keeps showing its built-in shortcut.
 
 ## Chromium extension
 
@@ -377,10 +387,6 @@ optional **VOCO Dictation** input source reserves your shortcut in text fields
 while it is selected, so the key press doesn't also reach the app. It never
 types; VOCO still pastes as usual. It ignores password, PIN and terminal fields.
 
-On GNOME on Wayland without VOCO's panel companion, choose a shortcut without
-Super for it, such as Alt+D. With Super+X, GNOME opens the Activities overview
-as you let go of Super, and the text field loses the keyboard.
-
 To use it, add **VOCO Dictation** as an input source in your desktop's keyboard
 settings and select it. VOCO never switches input sources for you. After an
 upgrade, sign out and back in, or restart IBus, to load the new version.
@@ -403,10 +409,11 @@ To upgrade by hand instead:
    has no **Quit VOCO**, or there's no tray icon, run `pkill -x voco`.
 3. Run the installer for the new release, or repeat the manual install.
 
-Your settings are kept. An earlier release that you go back to removes the
-settings it doesn't know, such as My words in 2026.0.61, and upgrading again
-brings them back, unless you reset the settings in between. If panel setup
-asks you to, save your work and sign out and back in.
+Your settings are kept. An earlier release that you
+[go back to](#install-a-specific-release) removes the settings it doesn't know,
+such as My words in 2026.0.61, and upgrading again brings them back, unless you
+reset the settings in between. If panel setup asks you to, save your work and
+sign out and back in.
 
 ## Remove
 
@@ -426,9 +433,11 @@ This also removes the package's `/dev/uinput` rule, but the access the rule
 gave lasts until you restart the computer.
 
 For the snap, run `sudo snap remove voco`, and remove the VOCO panel in the
-Extensions app if you added it from extensions.gnome.org. snapd keeps a
-snapshot of the snap's data, including My words and any text saved for Review,
-for about 31 days. To remove the data at once, run
+Extensions app if you added it from extensions.gnome.org. On GNOME, also delete
+the **VOCO** entry in **Settings** → **Keyboard** → **View and Customize
+Shortcuts** → **Custom Shortcuts**, which the snap can't take with it. snapd
+keeps a snapshot of the snap's data, including My words and any text saved for
+Review, for about 31 days. To remove the data at once, run
 `sudo snap remove --purge voco` instead.
 
 On GNOME, also turn off the VOCO panel in the Extensions app, or run
@@ -440,10 +449,12 @@ Removing the package keeps your settings and any text saved for Review. See
 you want them gone.
 
 It also keeps the entry that starts VOCO when you sign in,
-`~/.config/autostart/voco-login.desktop`. Your desktop skips it once `voco` is
-gone, so it does nothing; delete it with
-`rm ~/.config/autostart/voco-login.desktop`. Removing the snap deletes the
-snap's own entry with the rest of `~/snap/voco`.
+`~/.config/autostart/voco-login.desktop`. Your desktop skips it once the package
+is gone; delete it with `rm ~/.config/autostart/voco-login.desktop`. If you
+move to the snap, do delete it: an entry with the line `Exec=voco`, as an
+earlier VOCO wrote it, starts the snap at every sign-in, even with the snap's
+own **Start VOCO when you sign in** off. Removing the snap deletes the snap's
+own entry with the rest of `~/snap/voco`.
 
 ## Installer output
 
@@ -454,8 +465,10 @@ through the kitty graphics protocol, such as Ghostty, kitty and WezTerm, show
 the microphone as a picture; others draw it in block symbols. Other colour
 terminals at least 64 × 12 get a compact progress view. The installer prints
 plain lines instead when its output isn't a terminal, `NO_COLOR` is set or
-`TERM` is `dumb`. GNOME's reduced-animation setting keeps either view still. On
-Fedora the view steps aside while DNF installs, and DNF shows its own output.
+`TERM` is `dumb`. GNOME's reduced-animation setting keeps either view still.
+Behind either view APT's own messages are in English; plain lines keep them in
+your language. On Fedora the view steps aside while DNF installs, and DNF shows
+its own output.
 You can also choose:
 
 ```bash

@@ -2,7 +2,7 @@ import { DeviceSelect } from "./DeviceSelect";
 import { StatusMark } from "./StatusMark";
 import { UpdateInstall } from "./UpdateInstall";
 import { Tooltip } from "./Tooltip";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
@@ -20,7 +20,7 @@ import { isDictationActive } from "@/lib/activityMode";
 import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
 import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
-import { BIND_BY_HAND, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
+import { BIND_BY_HAND, BOUND_KEY, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
 import { StartByHand } from "@/components/StartByHand";
 import { Onboarding } from "@/components/Onboarding";
@@ -53,8 +53,6 @@ interface ControlPanelProps {
   surface: "onboarding" | "settings" | "popover";
   config: AppConfig;
   errorMessage: string | null;
-  /** The person left, or gave up, what a failed save was about. */
-  onClearSaveError?: () => void;
   statusLabel: string;
   updateState: UpdateCheckState;
   /** The snap: the Snap Store updates VOCO, so Settings has no update controls. */
@@ -131,6 +129,9 @@ function shortcutKey(event: ShortcutKeyEvent): string {
   if (key === " ") return "Space";
   if (key.length !== 1) return key;
   if (PARSER_CHARACTERS.test(key)) return key.toUpperCase();
+  // Turkish ı is on its own key, and its capital would name the i key instead.
+  // Rust refuses it and says so.
+  if (key === "ı") return key;
   // AltGr chose the character; the physical key alone is a different chord.
   // Call it on the event: React's getModifierState reads the event through `this`.
   if (!event.getModifierState("AltGraph")) {
@@ -180,7 +181,6 @@ export function ControlPanel({
   surface,
   config,
   errorMessage,
-  onClearSaveError,
   statusLabel,
   updateState,
   updatesByStore = false,
@@ -275,9 +275,6 @@ export function ControlPanel({
   const shortcutNote = shortcutInput?.available && shortcutInput.setupArea ? shortcutInput.detail : null;
   const testPassed = useStore(state => state.onboardingTestPassed);
   const testPurpose = useStore(state => state.dictationPurpose);
-  // A dictation after the passed voice test has notified of its own failure,
-  // which setup can't fix and Done needn't wait for.
-  const setupError = testPassed && testPurpose === "cursor" ? null : errorMessage;
   const spellingConfirmed = useStore(state => state.onboardingSpellingConfirmed);
   const wordsConfirmed = useStore(state => state.onboardingWordsConfirmed);
   const wordsChecked = useStore(state => state.onboardingWordsChecked);
@@ -426,12 +423,7 @@ export function ControlPanel({
 
   useEffect(() => () => onShortcutCaptureChange?.(false), [onShortcutCaptureChange]);
 
-  // Before the next page is painted, so it never shows with the last one's error.
-  useLayoutEffect(() => {
-    setSaveFeedback(null);
-    setFinishError(null);
-    onClearSaveError?.();
-  }, [activeSection, surface, onClearSaveError]);
+  useEffect(() => { setSaveFeedback(null); }, [activeSection, surface]);
 
   useEffect(() => {
     headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
@@ -784,7 +776,7 @@ export function ControlPanel({
         useStore.getState().setDictationPurpose("cursor");
         onDraftStateChange?.(false);
         onSurfaceChange("hidden");
-      } else setFinishError(`Failed to save settings: ${result.message}`);
+      } else setFinishError(result.message);
     } finally { setFinishingTest(false); }
   }
 
@@ -928,10 +920,9 @@ export function ControlPanel({
               : selectedDeviceLabel}
             status={dictationStatus}
             passed={testPassed}
-            failed={Boolean(setupError)}
+            failed={Boolean(errorMessage)}
             attempted={testPurpose === "onboarding"}
-            setupError={nativeMicrophone?.error ?? setupError}
-            finishError={finishError}
+            setupError={nativeMicrophone?.error ?? errorMessage}
             onRetrySetup={nativeMicrophone?.error ? () => void nativeMicrophone.initialize().catch(() => {}) : undefined}
             desktopSetupError={desktopSetupError}
             desktopSetupArea={desktopInput?.available === false ? desktopInput.setupArea ?? null : null}
@@ -955,10 +946,11 @@ export function ControlPanel({
                 <button className="voco-button voco-button--ghost" disabled={saving || dictationBusy || testPreparing} onClick={() => void onRefreshDevices()}>Refresh devices</button>
                 {microphoneSaveError ? <p role="alert">{microphoneSaveError}</p> : null}</div>}
             hotkey={config.hotkey}
-            desktopShortcut={shortcut.keys === null}
+            keys={shortcut.keys}
             onStart={() => onStartTest?.()}
             onStop={() => onStopTest?.()}
             onFinish={prepareFirstDictation}
+            finishError={finishError}
           />
         ) : (
           <section className="voco-settings voco-preferences">
@@ -1068,7 +1060,7 @@ export function ControlPanel({
                           replacing it would take the keyboard from a recording and hide a shortcut not yet saved.
                           A recording covers the typed shortcut, so Apply waits for it to end. A press on a disabled
                           button would end it first and then apply what nobody saw. */}
-                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{shortcut.byHand ? `The key you bound in ${BIND_BY_HAND[shortcut.byHand].where}` : "The key you chose in your desktop's keyboard settings"}</span></div>
+                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{`The key you bind in ${shortcut.byHand ? BIND_BY_HAND[shortcut.byHand].where : "your desktop's keyboard settings"}`}</span></div>
                         : !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
                         <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError) && !recordingShortcut} aria-describedby="voco-hotkey-feedback"
                           onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => { setHotkeyDraft(event.target.value); setHotkeyError(null); }}
@@ -1077,7 +1069,7 @@ export function ControlPanel({
                         <Tooltip text="Press a modifier and key; Escape cancels."><button className="voco-button voco-button--secondary" disabled={saving} onClick={beginShortcutCapture}>Record keys</button></Tooltip>
                         {hotkeyDirty || hotkeyError ? <button className="voco-button voco-button--primary" disabled={saving} aria-disabled={recordingShortcut || undefined}
                           onMouseDown={(event) => { if (recordingShortcut) event.preventDefault(); }} onClick={() => { if (!recordingShortcut) void saveHotkey(); }}>Apply shortcut</button> : null}
-                        <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setSaveFeedback(null); onClearSaveError?.(); setEditingShortcut(false); }}>Cancel</button>
+                        <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setEditingShortcut(false); }}>Cancel</button>
                       </div>}
                       <p className="voco-preferences__helper" id="voco-hotkey-feedback" role="status">{recordingShortcut ? needsModifier ? "Hold Ctrl, Alt or Super and press that key. Escape cancels." : "Press a modifier and key. Escape cancels."
                         : hotkeyError ?? (!gnomeHoldsShortcut ? shortcut.instruction
@@ -1151,10 +1143,10 @@ export function ControlPanel({
                   <div className="voco-preferences__heading"><h2 tabIndex={-1}>Help</h2></div>
                   {updatesByStore ? <PortalSetup hotkey={config.hotkey} disabled={saving || dictationBusy} /> : null}
                   <PanelSetup disabled={saving || dictationBusy} />
-                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>How to dictate</summary><p>Click where you want your words and press {shortcut.keys ? <kbd>{shortcut.keys}</kbd> : "your desktop’s shortcut"}. VOCO’s bars move once it is listening. Press again to finish.</p><p>VOCO pastes into whichever app has keyboard focus, including terminals and browsers. It replaces clipboard text and never presses Enter.</p><p>In a terminal, don’t dictate while a program waits for an answer, such as a permission prompt: it may read your words as typed keys.</p>{updatesByStore ? null : <p>In an enabled Chromium tab, use <kbd>Alt+Shift+V</kbd> for direct delivery to a plain text field.</p>}</details>
+                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>How to dictate</summary><p>Click where you want your words and press {shortcut.keys ? <kbd>{shortcut.keys}</kbd> : BOUND_KEY}. VOCO’s bars move once it is listening. Press again to finish.</p><p>VOCO pastes into whichever app has keyboard focus, including terminals and browsers. It replaces clipboard text and never presses Enter.</p><p>In a terminal, don’t dictate while a program waits for an answer, such as a permission prompt: it may read your words as typed keys.</p>{updatesByStore ? null : <p>In an enabled Chromium tab, use <kbd>Alt+Shift+V</kbd> for direct delivery to a plain text field.</p>}</details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My microphone is not working</summary><p>Check the selected microphone and allow access for this session.</p><button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Audio")}>Microphone settings</button></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My shortcut is not working</summary><p>{shortcut.detail}</p>{shortcut.setup ? <p>{shortcut.setup}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Hotkeys")}>Shortcut settings</button></details>
-                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO exits unexpectedly, choose Review in VOCO’s menu to get your words back.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => void onOpenReleasePage(setupGuide)}>Open setup instructions</button></details>
+                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO closes while you dictate, choose Review in VOCO’s menu to get your words back.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => void onOpenReleasePage(setupGuide)}>Open setup instructions</button></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>Technical details</summary>
                   <div className="voco-preferences__group"><h3 className="voco-preferences__group-title">Runtime checks</h3>
                     <div className="voco-preferences__card">

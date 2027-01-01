@@ -145,7 +145,6 @@ fn active() -> Worker<Fake> {
         sources: vec![source()],
         epoch: 1,
         approved: Some(source().selection_token),
-        chosen: None,
         session: Some(session()),
         next_capture: 1,
         request_deadline: None,
@@ -266,6 +265,35 @@ fn lease_loss_stops_and_invalidates_automatic_completion() {
     );
 }
 #[test]
+fn a_capture_nobody_drained_gives_way_once_its_lease_ran_out() {
+    let mut worker = active();
+    let approved = worker.approved.clone().unwrap();
+    // Within its lease the renderer may still drain it, so nothing replaces it.
+    assert!(worker.handle(Request::List).is_err());
+    worker.session.as_mut().unwrap().lease = Instant::now() - Duration::from_secs(6);
+    worker.tick();
+    // Its audio waits for an acknowledgement that will never come.
+    assert_eq!(worker.pulse.as_ref().unwrap().blocks.len(), 2);
+    assert!(worker.handle(Request::List).is_ok());
+    assert!(worker.session.is_none());
+    // It failed, so its microphone has to be selected again.
+    assert!(worker.approved.is_none());
+    let current = worker.sources[0].selection_token.clone();
+    assert_ne!(current, approved);
+    worker
+        .handle(Request::Select(current.clone(), true))
+        .unwrap();
+    worker
+        .handle(Request::Begin(BeginRequest {
+            session_id: 8,
+            generation: 3,
+            selection_token: current,
+        }))
+        .unwrap();
+    // The one it replaced can't be drained any more.
+    assert!(worker.handle(drain(0)).is_err());
+}
+#[test]
 fn holes_moves_and_missing_stop_ack_are_never_healthy() {
     for reason in [
         "audio-hole",
@@ -297,14 +325,14 @@ fn select_requires_acknowledgement_and_supported_exact_token() {
     let mut worker = Worker::<Fake>::new();
     worker.handle(Request::List).unwrap();
     assert!(worker
-        .handle(Request::Select(source().selection_token, false, false))
+        .handle(Request::Select(source().selection_token, false))
         .is_err());
     assert!(worker
-        .handle(Request::Select("browser-device-id".into(), true, false))
+        .handle(Request::Select("browser-device-id".into(), true))
         .is_err());
     worker.sources[0].object_serial = None;
     assert!(worker
-        .handle(Request::Select(source().selection_token, true, false))
+        .handle(Request::Select(source().selection_token, true))
         .is_err());
     assert!(worker.approved.is_none());
 }
@@ -320,9 +348,7 @@ fn startup_failure_closes_backend_and_revokes_selection() {
     let mut worker = Worker::<Fake>::new();
     worker.handle(Request::List).unwrap();
     let old = source().selection_token;
-    worker
-        .handle(Request::Select(old.clone(), true, false))
-        .unwrap();
+    worker.handle(Request::Select(old.clone(), true)).unwrap();
     worker.pulse.as_mut().unwrap().fail_start = true;
     assert!(worker.handle(begin(old.clone())).is_err());
     assert!(worker.pulse.is_none());
@@ -330,15 +356,13 @@ fn startup_failure_closes_backend_and_revokes_selection() {
     assert!(worker.session.is_none());
     // The closed connection's catalog can't grant its tokens again.
     assert!(worker.sources.is_empty());
-    assert!(worker
-        .handle(Request::Select(old.clone(), true, false))
-        .is_err());
+    assert!(worker.handle(Request::Select(old.clone(), true)).is_err());
     assert!(worker.approved.is_none());
     worker.handle(Request::List).unwrap();
     let current = worker.sources[0].selection_token.clone();
     assert_ne!(current, old);
     worker
-        .handle(Request::Select(current.clone(), true, false))
+        .handle(Request::Select(current.clone(), true))
         .unwrap();
     worker.handle(begin(current)).unwrap();
     assert!(worker.session.is_some());
@@ -348,7 +372,7 @@ fn startup_error_wins_over_an_expired_deadline_and_closes_the_backend() {
     let mut worker = Worker::<Fake>::new();
     worker.handle(Request::List).unwrap();
     worker
-        .handle(Request::Select(source().selection_token, true, false))
+        .handle(Request::Select(source().selection_token, true))
         .unwrap();
     let backend = worker.pulse.as_mut().unwrap();
     backend.startup_delay = Duration::from_millis(5);
@@ -438,7 +462,7 @@ fn expired_queued_begin_does_not_start_and_late_ready_is_cancelled() {
     let mut worker = Worker::<Fake>::new();
     worker.handle(Request::List).unwrap();
     worker
-        .handle(Request::Select(source().selection_token, true, false))
+        .handle(Request::Select(source().selection_token, true))
         .unwrap();
     let begin = || {
         Request::Begin(BeginRequest {
@@ -469,11 +493,9 @@ fn delayed_pre_reset_selection_and_begin_cannot_use_new_catalog() {
     let current = worker.sources[0].selection_token.clone();
     assert_ne!(stale, current);
     worker
-        .handle(Request::Select(current.clone(), true, false))
+        .handle(Request::Select(current.clone(), true))
         .unwrap();
-    assert!(worker
-        .handle(Request::Select(stale.clone(), true, false))
-        .is_err());
+    assert!(worker.handle(Request::Select(stale.clone(), true)).is_err());
     assert!(worker
         .handle(Request::Begin(BeginRequest {
             session_id: 7,
@@ -568,64 +590,6 @@ fn listed_default(worker: &mut Worker<Fake>) -> Option<String> {
     })
 }
 
-/// What a list says of the microphone the person chose: its name while the
-/// list has it, and None in place of the name once it is gone.
-fn listed_choice(worker: &mut Worker<Fake>) -> Option<Option<String>> {
-    let Response::Sources(list) = worker.handle(Request::List).unwrap() else {
-        panic!("catalog expected")
-    };
-    let token = list.chosen_selection_token?;
-    let source = list.sources.iter().find(|s| s.selection_token == token);
-    Some(source.map(|s| s.name.clone()))
-}
-
-/// A window that crashed is loaded again, and its new page knew nothing of the
-/// microphone chosen in the old one: it recorded the system default.
-#[test]
-fn a_replaced_page_is_told_the_chosen_microphone_and_granted_nothing() {
-    let sources = || {
-        let mut headset = source();
-        headset.index = 9;
-        headset.name = "headset".into();
-        headset.object_serial = Some("99".into());
-        vec![source(), headset]
-    };
-    let connect = |worker: &mut Worker<Fake>, sources| {
-        worker.pulse = Some(Fake {
-            catalog_sources: Some(sources),
-            ..Fake::default()
-        });
-        worker.epoch += 1;
-        listed_choice(worker)
-    };
-    let mut worker = Worker::<Fake>::new();
-    assert_eq!(connect(&mut worker, sources()), None);
-    let headset = worker.sources[1].selection_token.clone();
-    worker
-        .handle(Request::Select(headset.clone(), true, true))
-        .unwrap();
-    worker.handle(Request::ResetRenderer).unwrap();
-    assert_eq!(
-        connect(&mut worker, sources()),
-        Some(Some("headset".into()))
-    );
-    // Only the new page's own selection grants it, by this connection's token.
-    assert!(worker.approved.is_none());
-    assert!(worker.handle(Request::Select(headset, true, true)).is_err());
-    let headset = worker.sources[1].selection_token.clone();
-    worker.handle(Request::Select(headset, true, true)).unwrap();
-    // Unplugged while the page loads, it is a choice that is gone.
-    worker.handle(Request::ResetRenderer).unwrap();
-    assert_eq!(connect(&mut worker, vec![source()]), Some(None));
-    // The system default taken by a start is nobody's choice.
-    let default = worker.sources[0].selection_token.clone();
-    worker
-        .handle(Request::Select(default, true, false))
-        .unwrap();
-    worker.handle(Request::ResetRenderer).unwrap();
-    assert_eq!(connect(&mut worker, sources()), None);
-}
-
 /// PipeWire can leave a connection that lasts with the default of before a
 /// change: the headset that became the default was never recorded.
 #[test]
@@ -703,10 +667,10 @@ fn catalog_identity_changes_revoke_and_missing_serial_cannot_be_selected() {
         // Even without a catalog event revision, identity replacement must revoke.
         worker.handle(Request::List).unwrap();
         assert!(worker.approved.is_none());
-        assert!(worker.handle(Request::Select(old, true, false)).is_err());
+        assert!(worker.handle(Request::Select(old, true)).is_err());
         if field == 3 {
             let token = worker.sources[0].selection_token.clone();
-            assert!(worker.handle(Request::Select(token, true, false)).is_err());
+            assert!(worker.handle(Request::Select(token, true)).is_err());
         }
     }
 }

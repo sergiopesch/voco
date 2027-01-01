@@ -36,9 +36,6 @@ pub const LOOK_AGE: Duration = Duration::from_millis(100);
 /// The kernel's longest `comm`, 15 bytes, and its newline.
 const COMM_BYTES: usize = 16;
 
-/// The user every supported distribution calls nobody, to whom slock drops.
-const NOBODY: u32 = 65534;
-
 /// Who VOCO runs for, which tells this login's lockers from another's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Own {
@@ -56,12 +53,10 @@ pub struct Own {
 /// program of a login through Ubuntu's LightDM, whose PAM files leave
 /// `pam_loginuid` out, and for a locker that a system unit runs as the user,
 /// as a sleep hook does. Another person's locker covers another screen, so
-/// two processes without a recorded login are never taken for one login. slock
-/// started in either way has dropped to nobody with no login recorded: it
-/// counts unless its control group is another user's. Of each process only
-/// `comm` is read, and of one named as a locker `loginuid` and, where that
-/// isn't VOCO's, the users in `status` and, of nobody's, `cgroup`: nothing
-/// else, and nothing is started or signalled.
+/// two processes without a recorded login are never taken for one login. Of
+/// each process only `comm` is read, and of one named as a locker `loginuid`
+/// and, where that isn't VOCO's, the users in `status`: nothing else, and
+/// nothing is started or signalled.
 pub fn running(proc: &Path, own: Own) -> bool {
     let Ok(processes) = fs::read_dir(proc) else {
         return false;
@@ -78,16 +73,8 @@ pub fn running(proc: &Path, own: Own) -> bool {
         }
         // A process that ended between the reads locks nothing.
         let login = audit_login(&process.join("loginuid"));
-        // A login is recorded as its user's number, which VOCO knows of its
-        // own even where the kernel recorded no login for it.
-        if login.is_some() && login == own.login.or(Some(own.user)) {
-            return true;
-        }
-        let user = real_user(&process.join("status"));
-        user == Some(own.user)
-            || (user == Some(NOBODY)
-                && login.is_none()
-                && !another_users(&process.join("cgroup"), own.user))
+        (login.is_some() && login == own.login)
+            || real_user(&process.join("status")) == Some(own.user)
     })
 }
 
@@ -126,22 +113,6 @@ fn real_user(status: &Path) -> Option<u32> {
         .next()?
         .parse()
         .ok()
-}
-
-/// Whether a process belongs to a login or a service of a user other than
-/// `own`, whose processes systemd keeps in the control group
-/// `user-<number>.slice`. A system unit's process is in none, and nothing
-/// says whose screen it covers.
-fn another_users(cgroup: &Path, own: u32) -> bool {
-    fs::read_to_string(cgroup)
-        .ok()
-        .and_then(|groups| {
-            groups.split('/').find_map(|group| {
-                let user = group.strip_prefix("user-")?.strip_suffix(".slice")?;
-                user.parse::<u32>().ok()
-            })
-        })
-        .is_some_and(|user| user != own)
 }
 
 /// The last look and what it saw.
@@ -209,16 +180,6 @@ mod tests {
                 format!(
                     "Name:\tlocker\nUmask:\t0022\nUid:\t{real}\t{effective}\t{effective}\t{effective}\nGid:\t{real}\t{real}\t{real}\t{real}\n"
                 ),
-            )
-            .unwrap();
-            self
-        }
-
-        /// The control group of a process, as the kernel gives it.
-        fn cgroup(&self, pid: u32, cgroup: &str) -> &Self {
-            fs::write(
-                self.0.join(pid.to_string()).join("cgroup"),
-                format!("0::{cgroup}\n"),
             )
             .unwrap();
             self
@@ -387,67 +348,6 @@ mod tests {
         proc.add(57, "swaylock", Some(u32::MAX));
         fs::write(proc.0.join("57/status"), "Name:\tswaylock\n").unwrap();
         assert!(!proc.locked(Some(1000)));
-    }
-
-    #[test]
-    fn slock_as_nobody_counts_without_a_recorded_login() {
-        let proc = Proc::new("nobody");
-        let locked = || [proc.locked(Some(1000)), proc.locked(None)];
-        let slock = |login, cgroup: Option<&str>| {
-            proc.add(60, "slock", login).users(60, NOBODY, NOBODY);
-            if let Some(cgroup) = cgroup {
-                proc.cgroup(60, cgroup);
-            }
-        };
-        // From a system unit with User=, as a sleep hook is: nothing says
-        // whose it is, so it counts.
-        slock(
-            Some(u32::MAX),
-            Some("/system.slice/system-slock.slice/slock@me.service"),
-        );
-        assert_eq!(locked(), [true, true], "a sleep hook's slock was not seen");
-        proc.end(60);
-        // From a key in a login through Ubuntu's LightDM, in the login's own
-        // group or the user manager's.
-        for cgroup in [
-            "/user.slice/user-1000.slice/session-c2.scope",
-            "/user.slice/user-1000.slice/user@1000.service/app.slice/slock.service",
-            "/user.slice/user-1000.slice/user@1000.service/user-9.slice/slock.service",
-        ] {
-            slock(Some(u32::MAX), Some(cgroup));
-            assert_eq!(locked(), [true, true], "the login's slock was not seen");
-            proc.end(60);
-        }
-        // One whose group can't be read may be anyone's.
-        slock(Some(u32::MAX), None);
-        assert_eq!(locked(), [true, true]);
-        proc.end(60);
-        // From a unit of the person's own, which has the login that VOCO
-        // lacks after LightDM: a login is recorded as its user's number.
-        slock(Some(1000), None);
-        assert_eq!(locked(), [true, true], "the user's own login was not seen");
-        proc.end(60);
-        // Another person's covers another screen: by its group, whose number
-        // is compared whole, and by its login.
-        for user in [1001, 100, 10000] {
-            slock(
-                Some(u32::MAX),
-                Some(&format!("/user.slice/user-{user}.slice/session-c3.scope")),
-            );
-            assert_eq!(locked(), [false, false], "user {user}'s slock counted");
-            proc.end(60);
-        }
-        slock(Some(1001), None);
-        assert_eq!(locked(), [false, false]);
-        proc.end(60);
-        // Only nobody is anyone: root's own and another user's stay theirs.
-        for user in [0, 1001] {
-            proc.add(61, "physlock", Some(u32::MAX))
-                .users(61, user, user)
-                .cgroup(61, "/system.slice/physlock.service");
-            assert_eq!(locked(), [false, false]);
-            proc.end(61);
-        }
     }
 
     #[test]

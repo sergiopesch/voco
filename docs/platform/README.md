@@ -118,10 +118,12 @@ On Wayland, VOCO sends the keys through its
 [virtual keyboard](#wayland-paste-keys), except where the GNOME companion,
 Hyprland or Sway sends them for it. On X11 it sends them through the
 X server's XTEST extension, on its own connection, and reads the held
-modifiers once more just before Insert. On GNOME and Cinnamon under
-Wayland with `DISPLAY` set, the clipboard goes through `xclip` and XWayland,
-because they lack the data-control protocol and `wl-copy` would need a temporary
-window that takes focus.
+modifiers once more just before Insert. Where your layout gives the left Shift
+another job, such as switching layouts, it uses the right one.
+
+On GNOME and Cinnamon under Wayland with `DISPLAY` set, the clipboard goes
+through `xclip` and XWayland, because they lack the data-control protocol and
+`wl-copy` would need a temporary window that takes focus.
 
 Desktop dictation starts only when [desktop input](#check-desktop-input) is
 ready. Otherwise VOCO notifies "Dictation setup incomplete" with the reason, the
@@ -141,10 +143,8 @@ message under **My words are not appearing**.
 | Desktop input helpers are ready. VOCO pastes into whichever app has keyboard focus. | Everything VOCO can check is in place. |
 | VOCO can't open /dev/uinput, so it can't send the paste keys. … | VOCO can't open `/dev/uinput` for reading and writing, usually because your session doesn't have [access](#access-to-devuinput) yet. |
 | Pasting on … requires: … | A helper program is missing. Install its package. |
-| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. In an X11 session, your layout has no Shift or no Insert key. |
+| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. |
 | With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | The same, but only while that lock is on. |
-| With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. … | On GNOME, or in an X11 session, Slow Keys is on in the accessibility settings. |
-| Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. … | On GNOME, or in an X11 session, Bounce Keys is on with a delay above 1 second. |
 | Desktop paste is not enabled. | `VOCO_DESKTOP_PASTE=0` is set in VOCO's environment. |
 
 <!-- VOCO 2026.0.59 and earlier link here by this anchor. -->
@@ -154,8 +154,8 @@ message under **My words are not appearing**.
 
 On Wayland, VOCO presses the paste keys through its own virtual keyboard, a
 device named "VOCO virtual keyboard" that it creates on `/dev/uinput`, the
-kernel's interface for virtual input devices. The keyboard has three keys, the
-two Shift keys and Insert. VOCO creates it when it starts
+kernel's interface for virtual input devices. The keyboard has two keys, Shift
+and Insert, and on Cinnamon the right Shift too. VOCO creates it when it starts
 in a Wayland session, so the compositor has added it long before the first paste,
 and keeps it until VOCO quits; the kernel then removes it and releases any key it
 still held. If VOCO can't create it at startup, it tries again before each paste.
@@ -171,14 +171,12 @@ screen, so it can't type there. VOCO still needs access to `/dev/uinput`, which
 setup checks, because its own keyboard types whenever the companion isn't
 attached.
 
-Each paste is Shift+Insert, sent as separate key events 12 ms apart, with the
-right Shift where your layout gives the left one another job, such as switching
-layouts. The GNOME companion does that from version 26, for GNOME's own option
-that makes the left Shift switch layouts. In Cinnamon on Wayland,
-Shift stays down until the app has read the paste, for 1 s at most, and where
-your layout leaves neither Shift key to paste with, VOCO types nothing and says
-so. The option that makes Shift cancel Caps Lock does that only while Caps Lock
-is on. Spaces
+Each paste is Shift+Insert, sent as separate key events 12 ms apart; in Cinnamon
+on Wayland, Shift stays down until the app has read the paste, for 1 s at most,
+and VOCO uses the right Shift where your layout gives the left one another job,
+such as switching layouts. Where your layout leaves neither Shift key to paste
+with, VOCO types nothing and says so. The option that makes Shift cancel Caps
+Lock does that only while Caps Lock is on. Spaces
 travel inside the pasted text, never at a paste's edge, because Chromium's
 address bar strips the spaces around pasted text and its rich-text fields turn
 a space pasted alone into a no-break space. So while you speak, each
@@ -255,23 +253,19 @@ bar and it takes the pastes that follow. A lone Super opens nothing in an app.
 | GNOME 46, 48, 50 or 51 on Wayland, [companion](../../integrations/gnome/README.md) attached | Shell grabs Super+X, Alt+D or Alt+Shift+D, so the focused app never sees it. |
 | Wayland with Super+X, Alt+D or Alt+Shift+D, no companion | Passive evdev. The focused app also acts on the chord. |
 | Wayland with any other shortcut | A desktop keybinding that runs `voco --toggle`. |
-| X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. The shortcut is the key your layout marks with its letter, also after you change the layout. If another program already holds the shortcut when VOCO starts, VOCO notifies "Your shortcut can't reach VOCO yet" once, unless a key you bound to `voco --toggle` has toggled VOCO. |
+| X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. The key is the one that types the letter in the keyboard layout you use, or the letter's place on a US keyboard where none of your layouts has it, and VOCO follows when you change layouts. Where another program holds that key with the same modifiers, the shortcut stays on the key it was on until that program lets go. |
 | Any session, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
 
 With passive evdev, few apps act on Super+X, but browsers move the cursor to
 the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
 shortcut also reached the app" once per launch, with the fix for your desktop.
-Passive evdev reads keys, not your keyboard layout: it takes the shortcut's
-letter where a QWERTY keyboard has it, so on Dvorak Super+X is Super and the key
-marked Q, and where the right Alt key is AltGr, AltGr+D counts as Alt+D. X and D
-are in the same place on QWERTY, QWERTZ and AZERTY.
 When VOCO can read no keyboard and no companion or input source takes the
 chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
 shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that
 stops once a key you bound to `voco --toggle` has toggled VOCO. VOCO can't
-see which key you bound, so its popover and Settings then show no keys for
-the shortcut. Sway and Hyprland have no keyboard settings, so there setup,
-the notice and Settings give the
+see which key you bound, so it shows no keys for the shortcut and says to
+press the key you bind to `voco --toggle`. Sway and Hyprland have no keyboard
+settings, so there setup, the notice and Settings give the
 [lines to add to the compositor's configuration](../install.md#wayland-compositor-shortcuts)
 instead.
 
@@ -280,7 +274,9 @@ instead.
 VOCO, doesn't report whether recording started, and exits 1 with "Could not
 reach VOCO's private control socket" when VOCO isn't running. A desktop runs
 the command again for each repeat while the key is held; VOCO takes those
-for what they are, so one press toggles once however long you hold it. A press
+for what they are, so one press toggles once however long you hold it, unless
+your keyboard is set to repeat fewer than ten times a second or to wait 2
+seconds or more before it does. A press
 within 2 seconds of the last takes effect 150 ms later, the time VOCO needs to
 tell it from a repeat. Where VOCO can read neither the keyboards nor the GNOME
 panel, a paste waits until 400 ms after the last run of the command, so a
@@ -311,6 +307,12 @@ Passive evdev reads keyboards under `/dev/input`, which usually takes the
 passwords included, so prefer the GNOME companion, a `voco --toggle` binding or
 the IBus input source. VOCO finds keyboards as they appear, through inotify or
 polling, and keeps watching when none is readable at startup.
+
+These are keys, not letters: VOCO watches the ones that type X and D on a QWERTY
+keyboard, the same on AZERTY and QWERTZ. On Dvorak and BÉPO both letters are on
+other keys, and on Colemak and Workman D is. There use the companion, or save a
+shortcut other than the three presets, which VOCO doesn't watch, and bind it to
+`voco --toggle`.
 
 ## Known limits
 
@@ -353,6 +355,22 @@ polling, and keeps watching when none is readable at startup.
   are gone after unlocking. A screensaver takes the keyboard before it says it
   is active: what VOCO pastes in between, well under a second of speech, still
   goes to the lock screen, and on Cinnamon into its password field.
+- logind reports the lock of one session, and VOCO follows the one its window
+  is in. Started outside it, as over SSH, VOCO finds it by its display. When it
+  can't, as on GNOME and KDE Plasma on Wayland, when you are signed in to two
+  desktops at once or when you start the snap over SSH, VOCO starts nothing
+  while any desktop it could be on is locked or while none is in front, and
+  says **One of your desktops on this computer is locked or not in front**.
+  Unlock that desktop or sign out of it, or, if you started VOCO over SSH, open
+  it from the desktop you are using instead.
+- In a desktop that you start by hand outside a graphical session, such as a VNC
+  server over SSH, VOCO follows the lock of no session, and its log says **VOCO
+  can't tell which login its window is in**. Stop dictation before you lock that
+  desktop. The snap, and VOCO on a VNC server that runs as your systemd user
+  service, can't tell such a desktop from yours at the computer: there VOCO
+  starts nothing while the one at the computer is locked or not in front, and
+  says so as above. Opening VOCO again changes nothing: unlock the one at the
+  computer or sign out of it.
 - VOCO can't see a screen locker that is none of those: one that isn't named
   above or runs under another name, xscreensaver before version 6, and for
   the snap every locker and screensaver outside GNOME and KDE Plasma. On Sway

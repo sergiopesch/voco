@@ -5,7 +5,7 @@ import {
   PhysicalPosition,
   PhysicalSize,
 } from "@tauri-apps/api/dpi";
-import { availableMonitors, currentMonitor, cursorPosition, getCurrentWindow } from "@tauri-apps/api/window";
+import { availableMonitors, currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "@/store/useStore";
 import { errorMessage } from "@/lib/dictationRecovery";
 import {
@@ -60,7 +60,7 @@ import {
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
 import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
-import { monitorAt, placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
+import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
   canToggleDictationWithPermission,
@@ -100,16 +100,11 @@ type ResizeDirection =
   | "SouthWest"
   | "West";
 
-/** The work area VOCO's window is shown in, in device pixels. In an X11 session
- * it is that of the pointer's monitor: the hidden window waits beyond the top left
- * corner, so its own monitor is the one there, whichever the person uses. Wayland
- * says nothing of the pointer, so there it is the window's monitor's, or the first
- * monitor's when the window is on none. */
-async function shownWorkArea(sessionType: string | null): Promise<PhysicalMonitorBounds> {
-  const monitors = await availableMonitors().catch(() => []);
-  const pointer = sessionType === "x11-or-other" ? await cursorPosition().catch(() => null) : null;
-  const monitor = (pointer && monitorAt(pointer, monitors)) ??
-    await currentMonitor().catch(() => null) ?? monitors[0];
+/** The work area VOCO's window is shown in, in device pixels: its monitor's,
+ * or the first monitor's when the window is on none. */
+async function shownWorkArea(): Promise<PhysicalMonitorBounds> {
+  const monitor = await currentMonitor().catch(() => null) ??
+    (await availableMonitors().catch(() => []))[0];
   const scaleFactor = monitor?.scaleFactor ??
     await getCurrentWindow().scaleFactor().catch(() => window.devicePixelRatio || 1);
   const workArea = monitor?.workArea;
@@ -120,6 +115,14 @@ async function shownWorkArea(sessionType: string | null): Promise<PhysicalMonito
     height: workArea?.size.height ?? monitor?.size.height ?? window.screen.availHeight * scaleFactor,
     scaleFactor,
   };
+}
+
+/** A placement's size as the window is asked for it: in logical pixels, with
+ * the scale of the monitor it was placed on. tao divides device pixels by the
+ * window's own scale. A hidden Wayland window keeps the one of the monitor it
+ * was last on, while GTK names the monitor at the layout's origin. */
+function windowSize(placed: { width: number; height: number }, on: PhysicalMonitorBounds): LogicalSize {
+  return new PhysicalSize(placed.width, placed.height).toLogical(on.scaleFactor);
 }
 
 function cleanupDeferredListener(
@@ -237,6 +240,7 @@ export function App() {
     primeRecordingStream,
     cursorDeliveryState,
     dictationInProgress,
+    takeQueuedStart,
     discardRecovery,
     finishOnboardingTest,
     toggle,
@@ -266,7 +270,6 @@ export function App() {
   const [runtimeDiagnosticsFailed, setRuntimeDiagnosticsFailed] = useState(false);
   const [runtimeStatusEpoch, setRuntimeStatusEpoch] = useState<number | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const clearSettingsError = useCallback(() => setSettingsError(null), []);
   const [startupConfigError, setStartupConfigError] = useState<string | null>(null);
   const [settingsRequest, setSettingsRequest] = useState<{
     section: PanelSection;
@@ -370,7 +373,7 @@ export function App() {
   const runtimeConfigurationError = startupConfigError !== null;
   const canHandleHotkey =
     initComplete && config !== null && !runtimeConfigurationError;
-  const handleToggleRequest = useCallback(async (triggerId?: string, action?: DictationTriggerAction, stopSession?: string) => {
+  const handleToggleRequest = useCallback(async (triggerId?: string, action?: DictationTriggerAction, stopSession?: string, detail?: string) => {
     // A queued panel Stop must not cross into another capture or renderer.
     if (stopSession !== undefined) {
       if (triggerId !== "tray:stop" || action !== "stop" || runtimeStatusEpoch === null ||
@@ -393,19 +396,19 @@ export function App() {
       return true;
     }
     if (shortcutCaptureRef.current || performance.now() - shortcutCaptureReleasedAtRef.current < 350) { rejectBrowserStart(); return false; }
-    // Stop (or a second toggle) must cancel admission while device setup awaits.
-    // Duplicate explicit starts leave the original request in control.
+    // Stop (or a second toggle) must cancel admission while device setup awaits,
+    // and a third toggle asks for the start again. Duplicate explicit starts
+    // leave the original request in control.
     if (startRequestRef.current) {
       if (cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
-        startRequestRef.current.cancelled = true;
+        startRequestRef.current.cancelled = action === "stop" || !startRequestRef.current.cancelled;
       }
       rejectBrowserStart();
       return true;
     }
     const currentState = useStore.getState();
-    // The screen lock's Stop keeps its own name for a voice test or a Say it
-    // check too: under the test's name it would only be queued for a start
-    // in flight, whose microphone then opened and recorded behind the lock.
+    // The lock's Stop keeps its own id: it cancels a start in flight, where a
+    // person's waits for the microphone to open.
     const locked = triggerId === "session:locked";
     if (currentState.surface === "onboarding" && currentState.dictationPurpose === "onboarding" && isDictationActive(currentState.status)) {
       if (!canStopOnboardingTest(triggerId)) {
@@ -472,13 +475,14 @@ export function App() {
       ).catch(() => {});
       return true;
     }
-    const stopped = toggle(triggerId, action);
+    const stopped = toggle(triggerId, action, undefined, detail);
     if (triggerId === "session:locked" && stopped) {
-      await showNotification("Dictation stopped", STOPPED_AT_LOCK).catch(() => {
+      const why = detail ?? STOPPED_AT_LOCK;
+      await showNotification("Dictation stopped", why).catch(() => {
         // Where the desktop shows no notifications the popover says it, unless
         // it already says where the words are.
         const state = useStore.getState();
-        if (!state.captureNotice) state.setCaptureNotice(STOPPED_AT_LOCK);
+        if (!state.captureNotice) state.setCaptureNotice(why);
       });
     }
     return true;
@@ -538,16 +542,11 @@ export function App() {
     if (!dismissInteractiveSurface()) return;
     await hideStatusOverlay().catch(() => {});
     // Once per launch, naming the shortcut only when it is verified to work.
-    if (prepareNotifiedRef.current) return;
-    prepareNotifiedRef.current = true;
     const hotkey = useStore.getState().config?.hotkey ?? DEFAULT_HOTKEY;
-    const shortcut = shortcutPresentation(hotkey, runtimeDiagnostics?.shortcut);
-    await showNotification(
-      "Ready to try dictation",
-      shortcut.available
-        ? `Click where you want the text, then press ${shortcut.keys ?? "your desktop's shortcut"}. VOCO's bars move once it is listening.`
-        : "Click where you want the text, then choose Start dictation in the VOCO tray menu.",
-    ).catch(() => {});
+    const { ready } = shortcutPresentation(hotkey, runtimeDiagnostics?.shortcut, runtimeDiagnostics?.desktopInput);
+    if (!ready || prepareNotifiedRef.current) return;
+    prepareNotifiedRef.current = true;
+    await showNotification("Ready to try dictation", ready).catch(() => {});
   }, [dismissInteractiveSurface, runtimeDiagnostics]);
 
   useGlobalShortcut(
@@ -1012,6 +1011,13 @@ export function App() {
     status,
   ]);
 
+  // A press while the last words went out asked for the next dictation. It
+  // starts here, after the effect above, so Rust hears that the last one ended
+  // first: in the snap that closes the typing session a start opens.
+  useEffect(() => {
+    if (status === "idle" && takeQueuedStart()) void handleToggleRequest();
+  }, [handleToggleRequest, status, takeQueuedStart]);
+
   useEffect(() => {
     const currentWindow = getCurrentWindow();
     const syncVersion = surfaceSyncVersionRef.current + 1;
@@ -1059,8 +1065,9 @@ export function App() {
         if (!isCurrentRequest()) {
           return;
         }
+        const workArea = await shownWorkArea();
         const placement = placeTrayPopover(
-          await shownWorkArea(runtimeSessionTypeRef.current),
+          workArea,
           { width: POPOVER_SIZE.width, height: POPOVER_SIZE.height },
         );
         if (!isCurrentRequest()) return;
@@ -1074,7 +1081,7 @@ export function App() {
           // on X11 the resize alone can be lost to the move that follows it.
           resize: async () => {
             await fixWindowSize(placement.width, placement.height, "while-shown").catch(() => {});
-            await currentWindow.setSize(new PhysicalSize(placement.width, placement.height));
+            await currentWindow.setSize(windowSize(placement, workArea));
           },
           position: () => currentWindow.setPosition(new PhysicalPosition(placement.x, placement.y)).catch(() => {}),
           show: () => currentWindow.show(),
@@ -1100,7 +1107,8 @@ export function App() {
       }
       // The place comes from the size asked for, never from the window's own centre():
       // on X11 that reads the size the window still has, the popover's or the hidden one's.
-      const panel = placePanel(await shownWorkArea(runtimeSessionTypeRef.current), wanted, PANEL_MIN_SIZE);
+      const workArea = await shownWorkArea();
+      const panel = placePanel(workArea, wanted, PANEL_MIN_SIZE);
       if (!isCurrentRequest()) return;
       await showInteractiveWindow({
         request: syncVersion,
@@ -1113,7 +1121,7 @@ export function App() {
         resize: async () => {
           panelSettlesAtRef.current = performance.now() + PANEL_SETTLING_MS;
           await fixWindowSize(panel.width, panel.height, "while-settling").catch(() => {});
-          await currentWindow.setSize(new PhysicalSize(panel.width, panel.height));
+          await currentWindow.setSize(windowSize(panel, workArea));
         },
         position: () => currentWindow.setPosition(new PhysicalPosition(panel.x, panel.y)).catch(() => {}),
         show: () => currentWindow.show(),
@@ -1305,9 +1313,6 @@ export function App() {
 
   if (surface === "hidden") return null;
 
-  // Setup shows a failed save on the step it happened in, which can save again.
-  const shownError = error ?? (surface === "onboarding" ? null : settingsError);
-
   return (
     <>
       <ControlPanel
@@ -1321,8 +1326,9 @@ export function App() {
         testPreparing={testPreparing || !initComplete}
         surface={surface}
         config={config}
-        errorMessage={shownError}
-        onClearSaveError={clearSettingsError}
+        // Each of setup's saves says where it was made why it failed; only a
+        // recording's failure stands in the way of its voice test.
+        errorMessage={surface === "onboarding" ? error : error ?? settingsError}
         statusLabel={statusLabel}
         updateState={updateState}
         runtimeDiagnostics={runtimeDiagnostics}

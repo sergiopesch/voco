@@ -228,29 +228,6 @@ try {
         results.push({ case: `the-desktops-binding-leaves-a-recording-alone-${first}`, passed: true });
     }
 
-    // Hiding VOCO says once how to start. It names VOCO's own keys, and none
-    // where only the desktop's binding reaches VOCO: the saved ones do nothing.
-    // Setup's last screen, run again there, names none either.
-    for (const [route, press] of [['evdev', 'Super+X'], ['desktop-binding', "your desktop's shortcut"]]) {
-        await settingsWithRoute(route);
-        await page.evaluate(() => window.store.getState().setSurface('popover'));
-        await button('Hide to tray').click();
-        await page.waitForFunction(() => window.calls.some(([name]) => name === 'showNotification'));
-        assert.deepEqual(await page.evaluate(() => window.calls.filter(([name]) => name === 'showNotification')),
-            [['showNotification', 'Ready to try dictation', `Click where you want the text, then press ${press}. VOCO's bars move once it is listening.`]]);
-        await page.evaluate(() => {
-            const store = window.store.getState();
-            window.nativeHandlers.getDesktopInputStatus = () => ({ available: true, detail: '' });
-            store.confirmOnboardingSpelling();
-            store.confirmOnboardingWords(true);
-            window.store.setState({ onboardingTestPassed: true, surface: 'onboarding' });
-        });
-        const handoff = page.locator('.voco-setup__handoff p').first();
-        await handoff.waitFor();
-        assert.ok((await handoff.innerText()).startsWith(`Choose Done, click where you want the text and press ${press.replace("'", '’')}. Press again to finish.`), await handoff.innerText());
-        results.push({ case: `hiding-names-only-keys-that-work-${route}`, passed: true });
-    }
-
     // A typed shortcut that isn't saved yet outlives the same news, whether
     // the person hides VOCO, keeps editing, applies it or cancels.
     for (const choice of ['Save and hide', 'Keep editing', 'Apply shortcut', 'Cancel']) {
@@ -354,34 +331,79 @@ try {
     assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4', 'Alt+D']);
     results.push({ case: 'a-recording-never-applies-the-draft-it-covers', passed: true });
 
-    // A refused shortcut that the person gives up leaves nothing saying that
-    // it couldn't be saved: not on this page, on another or in the popover.
-    const saveError = page.locator('.voco-panel__error');
-    const refused = saveError.filter({ hasText: 'Failed to save settings: Alt+F4 closes windows.' });
-    await button('Change shortcut').click();
-    await page.keyboard.press('Alt+F4');
-    await refused.waitFor();
-    await button('Cancel').click();
-    await button('Change shortcut').waitFor();
-    assert.equal(await saveError.count(), 0, 'Cancel gives the refused shortcut up');
-    assert.equal(await page.locator('.voco-preferences__feedback').count(), 0);
-    await button('Change shortcut').click();
-    await page.keyboard.press('Alt+F4');
-    await refused.waitFor();
-    await button('My words').click();
-    await page.getByRole('heading', { name: 'My words', exact: true }).waitFor();
-    assert.equal(await saveError.count(), 0, 'Another page has its own errors');
-    await button('Shortcut').click();
-    await button('Record keys').click();
-    await page.keyboard.press('Alt+F4');
-    await refused.waitFor();
+    // Where only the desktop's own binding reaches VOCO, the saved Super+X does
+    // nothing: Help, the notice after Hide to tray and setup's last screen say
+    // to press the key the person binds, as Settings and the popover do.
+    const boundKey = 'press the key you bind to voco --toggle.';
+    const notices = () => page.evaluate(() => window.calls.filter(([name, summary]) => name === 'showNotification' && summary === 'Ready to try dictation').map(([, , body]) => body));
+    const howToDictate = page.locator('details').filter({ hasText: 'How to dictate' }).locator('p').first();
+    for (const [route, keys] of [['desktop-binding', boundKey], ['evdev', 'press Super+X.']]) {
+        await settingsWithRoute(route);
+        await button('Help').click();
+        assert.ok((await howToDictate.textContent()).startsWith(`Click where you want your words and ${keys}`), await howToDictate.textContent());
+        await page.evaluate(() => window.store.getState().setSurface('popover'));
+        await button('Hide to tray').click();
+        await page.waitForFunction(() => window.calls.some(([name]) => name === 'showNotification'));
+        assert.deepEqual(await notices(), [`Click where you want the text, then ${keys} VOCO's bars move once it is listening.`]);
+        await load({ onboardingCompleted: false, automaticUpdateChecks: false, hotkey: 'Super+X' });
+        await page.evaluate(route => {
+            const input = { available: true, detail: 'ready' };
+            window.nativeHandlers.getDesktopInputStatus = () => input;
+            window.nativeHandlers.getRuntimeDiagnostics = () => ({
+                sessionType: 'wayland', desktopInput: input,
+                typeSimulation: { available: true, missingCommands: [] }, clipboard: { available: true, missingCommands: [] },
+                ibusShortcut: { setupState: 'not-installed', available: false },
+                shortcut: { hotkey: 'Super+X', route, detail: 'Fixture', state: 'available' },
+            });
+            const { setSurface, confirmOnboardingSpelling, confirmOnboardingWords } = window.store.getState();
+            setSurface('onboarding');
+            confirmOnboardingSpelling();
+            window.store.setState({ onboardingTestPassed: true });
+            confirmOnboardingWords(true);
+        }, route);
+        const lastScreen = page.locator('.voco-setup__handoff');
+        await lastScreen.filter({ hasText: `Choose Done, click where you want the text and ${keys} Press again to finish.` }).waitFor();
+        if (route === 'desktop-binding') assert.equal(await lastScreen.getByText('Super', { exact: false }).count(), 0);
+        await page.screenshot({ path: out + `/setup-last-screen-${route}.png` });
+    }
+    results.push({ case: 'the-desktops-binding-is-never-called-by-the-saved-keys', passed: true });
+
+    // A fresh package install on Debian or Fedora GNOME: no tray, and Super+X
+    // waits for the sign-in that loads the panel. Nothing sends the person to
+    // a tray, Hide to tray calls nothing ready, and the notice still comes
+    // once Super+X works.
+    await load({ onboardingCompleted: true, automaticUpdateChecks: false, hotkey: 'Super+X' });
+    await page.evaluate(() => {
+        window.works = false;
+        window.nativeHandlers.getRuntimeDiagnostics = () => ({
+            sessionType: 'wayland',
+            typeSimulation: { available: true, missingCommands: [] }, clipboard: { available: true, missingCommands: [] },
+            ibusShortcut: { setupState: 'not-installed', available: false },
+            desktopInput: window.works ? { available: true, detail: 'ready' }
+                : { available: true, detail: "Super+X doesn't reach VOCO yet. Sign out and back in.", setupArea: 'panel', shortcutWaitsFor: 'login' },
+            shortcut: { hotkey: 'Super+X', detail: 'Fixture', trayStart: false,
+                ...(window.works ? { route: 'gnome-panel', state: 'available' } : { route: null, state: 'unavailable' }) },
+        });
+        window.store.getState().setSurface('popover');
+    });
+    await page.getByText('Check shortcut setup in Help.', { exact: true }).waitFor();
     await button('Hide to tray').click();
-    await button('Discard and hide').click();
     await page.waitForFunction(() => window.store.getState().surface === 'hidden');
-    await page.evaluate(() => window.store.getState().setSurface('popover'));
-    await button('Help').waitFor();
-    assert.equal(await saveError.count(), 0, 'The popover opens without it');
-    results.push({ case: 'a-refused-save-goes-with-what-was-given-up', passed: true });
+    await page.evaluate(() => window.store.getState().setSurface('settings'));
+    await button('Shortcut').click();
+    assert.equal(await recordingHelp.innerText(), 'Shortcut configured: Super+X. Shortcut help says how to start dictation.');
+    await page.getByText('Shortcut help', { exact: true }).click();
+    await page.screenshot({ path: out + '/shortcut-without-a-tray.png' });
+    await button('Help').click();
+    const notWorking = page.locator('details').filter({ hasText: 'My shortcut is not working' });
+    assert.ok((await notWorking.textContent()).includes("Sign out and back in. Until then, you can assign the command voco --toggle"), await notWorking.textContent());
+    assert.equal(await page.locator('.voco-preferences__page').getByText(/from the tray|tray menu/).count(), 0);
+    await page.evaluate(() => { window.works = true; window.store.getState().setSurface('popover'); });
+    await page.getByText('Click where you want the text, then use your shortcut.', { exact: true }).waitFor();
+    await button('Hide to tray').click();
+    await page.waitForFunction(() => window.calls.some(([name]) => name === 'showNotification'));
+    assert.deepEqual(await notices(), ["Click where you want the text, then press Super+X. VOCO's bars move once it is listening."]);
+    results.push({ case: 'nothing-sends-the-person-to-a-missing-tray', passed: true });
 
     // Start at login: a switch in Settings where Rust says VOCO can, saved by
     // its own patch. A refused save puts the saved setting back and says why.
@@ -468,6 +490,10 @@ try {
     await page.getByRole('button', { name: 'Cancel' }).click();
     assert.deepEqual((await page.evaluate(() => window.updateCalls)).at(-1), ['cancel_update_install', null]);
     await report({ stage: 'verifying', version: '2026.0.66' });
+    // A dictation under way holds the prompt back, and Cancel still counts.
+    await report({ stage: 'waiting', version: '2026.0.66' });
+    await page.getByText('VOCO 2026.0.66 is ready. VOCO installs it when dictation ends.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Cancel' }).count(), 1, 'Cancel while the install waits for dictation');
     await report({ stage: 'authorizing', version: '2026.0.66' });
     await page.getByText('Enter your password to install it.').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Cancel' }).count(), 0, 'No Cancel once the password prompt is up');

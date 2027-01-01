@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 // The engine arms the shortcut for 1 s from each poll-trigger it handles
-// (voco_ibus_engine.py). The lease starts this bound when the reply or error
-// arrives, so it outlasts the engine's arm; readiness starts it before the
-// request, so an Armed status never does.
+// (voco_ibus_engine.py). The lease starts this bound when the reply arrives, so
+// it outlasts the engine's arm; readiness starts it before the request, so an
+// Armed status never does.
 pub const ENGINE_ARM_MS: i64 = 1_000;
 // Retries an arbitration pass the main thread skipped for a concurrent writer.
 const ARBITRATION_REFRESH_MS: i64 = 1_000;
@@ -91,7 +91,7 @@ impl ConsumingLease {
 
     pub fn finish_poll(&self, now: i64, outcome: PollOutcome) {
         match outcome {
-            PollOutcome::Armed | PollOutcome::Uncertain => {
+            PollOutcome::Armed => {
                 self.expires_at
                     .store(now.saturating_add(ENGINE_ARM_MS), Ordering::SeqCst);
                 // Compared after the store, so a close on another thread ends
@@ -100,14 +100,18 @@ impl ConsumingLease {
                     self.expires_at.store(-1, Ordering::SeqCst);
                 }
             }
-            PollOutcome::Disarmed => self.expires_at.store(-1, Ordering::SeqCst),
+            // After an uncertain poll VOCO closes the channel (ibus_shortcut.rs),
+            // which disarms the engine as a disarmed reply says it is.
+            PollOutcome::Disarmed | PollOutcome::Uncertain => {
+                self.expires_at.store(-1, Ordering::SeqCst)
+            }
             // Connection failures before sending a poll cannot renew a lease.
             PollOutcome::Unavailable => {}
         }
         self.polling.store(false, Ordering::SeqCst);
     }
 
-    /// Only a completed Armed/Uncertain reply can change fallback registration.
+    /// Only a completed poll can change fallback registration.
     /// A later pending poll must not revoke an existing consuming X11 grab.
     pub fn has_authority(&self, now: i64) -> bool {
         now < self.expires_at.load(Ordering::SeqCst)
@@ -126,6 +130,27 @@ impl ConsumingLease {
         // Its callback proves the key was delivered to the grabbing client,
         // not the destination's ordinary IBus process_key_event route.
         backend == "evdev" && self.is_current(now)
+    }
+}
+
+/// What the last try to register the fallback failed with. A pass tries again
+/// each second, and another program that holds the shortcut fails every one of
+/// them alike, for as long as it runs.
+pub struct FallbackFailure(Option<String>);
+
+impl FallbackFailure {
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    /// The failure to log: one unlike the last try's.
+    pub fn changed(&mut self, result: Result<(), String>) -> Option<String> {
+        let failure = result.err();
+        if self.0 == failure {
+            return None;
+        }
+        self.0.clone_from(&failure);
+        failure
     }
 }
 
@@ -151,38 +176,17 @@ impl ArbitrationPosts {
     }
 }
 
-/// The last answer to VOCO's own grab of the shortcut. X11 refuses it while
-/// another program holds the keys, and VOCO asks again every second, so the
-/// log gets each refusal once and not once a second.
-pub struct GrabAnswer {
-    refusal: Option<String>,
-}
-
-impl GrabAnswer {
-    pub const fn new() -> Self {
-        Self { refusal: None }
-    }
-
-    /// Keeps the answer, and returns a refusal that differs from the last one.
-    pub fn new_refusal(&mut self, answer: Result<(), String>) -> Option<String> {
-        let last = std::mem::replace(&mut self.refusal, answer.err());
-        self.refusal
-            .clone()
-            .filter(|refusal| last.as_ref() != Some(refusal))
-    }
-
-    pub fn is_refusal(&self) -> bool {
-        self.refusal.is_some()
-    }
-}
-
-pub fn admit_toggle(last: &AtomicI64, now: i64, debounce_ms: i64) -> bool {
+/// Whether a toggle passes the debounce all routes share. `pressed` is when
+/// its press reached VOCO, not when VOCO took it for one: a `voco --toggle`
+/// that waited to be told from a repeat is still the press evdev read a
+/// moment before it.
+pub fn admit_toggle(last: &AtomicI64, pressed: i64, debounce_ms: i64) -> bool {
     let mut observed = last.load(Ordering::SeqCst);
     loop {
-        if observed >= 0 && now.saturating_sub(observed) < debounce_ms {
+        if observed >= 0 && pressed.saturating_sub(observed) < debounce_ms {
             return false;
         }
-        match last.compare_exchange(observed, now, Ordering::SeqCst, Ordering::SeqCst) {
+        match last.compare_exchange(observed, pressed, Ordering::SeqCst, Ordering::SeqCst) {
             Ok(_) => return true,
             Err(current) => observed = current,
         }
@@ -195,6 +199,8 @@ pub fn admit_toggle(last: &AtomicI64, now: i64, debounce_ms: i64) -> bool {
 /// That also takes a press this soon after a held key's last repeat for one,
 /// which only has to be pressed again; a late repeat taken for a press would
 /// start or stop a dictation by itself.
+/// A keyboard set to repeat more slowly than this toggles at each repeat: no
+/// timing tells those from presses without making every press wait as long.
 pub const COMMAND_TRAIN: Duration = Duration::from_millis(150);
 
 /// How long after a `voco --toggle` a paste takes the shortcut's modifier for
@@ -211,24 +217,10 @@ pub const COMMAND_MODIFIER_GRACE: Duration = Duration::from_millis(400);
 pub fn command_modifier_held(last: Option<Instant>, now: Instant) -> Option<bool> {
     (now.saturating_duration_since(last?) < COMMAND_MODIFIER_GRACE).then_some(true)
 }
-
-/// How long a desktop can take to run `voco --toggle` for a key evdev heard
-/// at once. A start of VOCO's program takes about 50 ms, and a few times that
-/// on a busy machine.
-const COMMAND_LAUNCH: Duration = Duration::from_millis(400);
-
-/// Whether a `voco --toggle` that came at `call` is the press that evdev, whose
-/// latest toggle was at `evdev`, already toggled for: the desktop binds the
-/// same keys. It is told by when the call came, since one that could be a
-/// repeat is only decided `COMMAND_TRAIN` later, after the debounce: the press
-/// then toggled twice, and a dictation just started was stopped.
-pub fn command_repeats_evdev(evdev: Option<Instant>, call: Instant) -> bool {
-    evdev.is_some_and(|toggled| call.saturating_duration_since(toggled) < COMMAND_LAUNCH)
-}
-
 /// After this long without a `voco --toggle`, the next is a press: a key
 /// still held would have repeated, since keyboards wait far less than this
-/// before the first repeat, 500 to 660 ms by default.
+/// before the first repeat, 500 to 660 ms by default. Where one is set to wait
+/// as long, its first repeat toggles.
 const COMMAND_QUIET: Duration = Duration::from_secs(2);
 
 /// What one `voco --toggle` is, outside the snap.
@@ -328,11 +320,12 @@ impl CommandCalls {
         }
     }
 
-    /// A call at `now`. The first value says that the call before it, left
-    /// unsettled, was a press after all: nothing followed it in time, and
-    /// its own `settle` hasn't run yet.
-    pub fn note(&mut self, now: Instant) -> (bool, CommandCall) {
-        let (train, earlier, kind) = self.train.call(now, self.serial + 1);
+    /// A call at `now`. The first value is when the call before it came,
+    /// where that one was left unsettled and was a press after all: nothing
+    /// followed it in time, and its own `settle` hasn't run yet.
+    pub fn note(&mut self, now: Instant) -> (Option<Instant>, CommandCall) {
+        let last = self.train.last();
+        let (train, press, kind) = self.train.call(now, self.serial + 1);
         self.train = train;
         let call = match kind {
             CallKind::Press => CommandCall::Press,
@@ -342,15 +335,16 @@ impl CommandCalls {
                 CommandCall::Unsettled(self.serial)
             }
         };
-        (earlier, call)
+        (last.filter(|_| press), call)
     }
 
-    /// `COMMAND_TRAIN` after an unsettled call: true when it was a press,
-    /// false when a repeat followed it or a later call already settled it.
-    pub fn settle(&mut self, serial: u64) -> bool {
+    /// `COMMAND_TRAIN` after an unsettled call: when it came, if it was a
+    /// press, and None when a repeat followed it or a later call already
+    /// settled it.
+    pub fn settle(&mut self, serial: u64) -> Option<Instant> {
         let (train, press) = self.train.timer(serial);
         self.train = train;
-        press
+        train.last().filter(|_| press)
     }
 }
 
@@ -390,31 +384,38 @@ mod tests {
         let train = COMMAND_TRAIN.as_millis() as u64;
         let mut calls = CommandCalls::new();
         let mut toggles = Vec::new();
+        let last = AtomicI64::new(-1);
+        // Counted from when its call came, the debounce takes no press here.
+        let mut toggle = |pressed: Instant, time: u64| {
+            let ms = pressed.duration_since(start).as_millis() as i64;
+            assert!(admit_toggle(&last, ms, crate::TOGGLE_DEBOUNCE_MS));
+            toggles.push(time);
+        };
         let mut waiting: Option<(u64, u64)> = None;
         for &time in times_ms {
             // An unsettled call's timer fires before any call after it is due.
             if let Some((serial, due)) = waiting {
                 if due <= time {
                     waiting = None;
-                    if calls.settle(serial) {
-                        toggles.push(due);
+                    if let Some(pressed) = calls.settle(serial) {
+                        toggle(pressed, due);
                     }
                 }
             }
             let (earlier, call) = calls.note(at(time));
-            assert!(
-                !earlier,
+            assert_eq!(
+                earlier, None,
                 "a timer that fired in time left nothing to settle"
             );
             match call {
-                CommandCall::Press => toggles.push(time),
+                CommandCall::Press => toggle(at(time), time),
                 CommandCall::Repeat => waiting = None,
                 CommandCall::Unsettled(serial) => waiting = Some((serial, time + train)),
             }
         }
         if let Some((serial, due)) = waiting {
-            if calls.settle(serial) {
-                toggles.push(due);
+            if let Some(pressed) = calls.settle(serial) {
+                toggle(pressed, due);
             }
         }
         toggles
@@ -432,15 +433,37 @@ mod tests {
     }
 
     #[test]
-    fn a_held_command_key_toggles_once_at_any_desktop_repeat_timing() {
-        // GNOME's defaults, then KDE's and Sway's, then a slow and a fast keyboard.
-        for (delay, interval) in [(500, 30), (600, 40), (660, 40), (1000, 100), (200, 20)] {
+    fn a_held_command_key_toggles_once_within_the_repeat_timing_vocos_docs_name() {
+        // GNOME's defaults, then KDE's and Sway's, then a slow and a fast
+        // keyboard, then the slowest repeat and the longest delay that count.
+        for (delay, interval) in [
+            (500, 30),
+            (600, 40),
+            (660, 40),
+            (1000, 100),
+            (200, 20),
+            (660, 149),
+            (1_999, 30),
+        ] {
             assert_eq!(
                 command_toggles(&held(0, delay, interval, 3_000)),
                 [0],
                 "{delay} ms, then every {interval} ms"
             );
         }
+        // The docs name ten repeats a second: a call may then start 49 ms
+        // later than the one before it and still read as a repeat.
+        let mut late = held(0, 600, 100, 3_000);
+        for call in late.iter_mut().skip(1).step_by(2) {
+            *call += 49;
+        }
+        assert_eq!(command_toggles(&late), [0]);
+        // Beyond them each repeat, or the first, reads as a press.
+        assert_eq!(
+            command_toggles(&held(0, 500, 150, 1_000)),
+            [0, 650, 800, 950, 1_100]
+        );
+        assert_eq!(command_toggles(&held(0, 2_000, 30, 3_000)), [0, 2_000]);
     }
 
     #[test]
@@ -454,58 +477,6 @@ mod tests {
         assert_eq!(command_toggles(&[0, 1_000, 2_000]), [0, 1_150, 2_150]);
         // A bounce is no second press.
         assert_eq!(command_toggles(&[0, 40]), [0]);
-    }
-
-    /// The toggles, evdev's and the command's, that presses at these times
-    /// make where both hear the same key, the command `launch` ms later.
-    fn toggles_heard_twice(presses_ms: &[u64], launch: u64) -> Vec<(u64, &'static str)> {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let train = COMMAND_TRAIN.as_millis() as u64;
-        let last = AtomicI64::new(-1);
-        let mut calls = CommandCalls::new();
-        let mut toggles = Vec::new();
-        for &press in presses_ms {
-            let mut toggle = |ms: u64, route| {
-                if admit_toggle(&last, ms as i64, 120) {
-                    toggles.push((ms, route));
-                }
-            };
-            toggle(press, "evdev");
-            let call = press + launch;
-            let decided = match calls.note(at(call)).1 {
-                CommandCall::Press => call,
-                CommandCall::Repeat => continue,
-                CommandCall::Unsettled(serial) => {
-                    assert!(calls.settle(serial));
-                    call + train
-                }
-            };
-            if !command_repeats_evdev(Some(at(press)), at(call)) {
-                toggle(decided, "socket");
-            }
-        }
-        toggles
-    }
-
-    #[test]
-    fn a_key_that_evdev_and_a_desktop_shortcut_both_hear_toggles_once_a_press() {
-        // The command of a press within 2 s of the last waits longer than the
-        // debounce, and a busy desktop can take that long to start one.
-        for launch in [10, 130, 300] {
-            assert_eq!(
-                toggles_heard_twice(&[0, 1_200, 8_000], launch),
-                [(0, "evdev"), (1_200, "evdev"), (8_000, "evdev")],
-                "{launch} ms to start the command"
-            );
-        }
-        // Evdev's toggle can also come just after the call.
-        let now = Instant::now();
-        let later = now + Duration::from_millis(5);
-        assert!(command_repeats_evdev(Some(later), now));
-        // A key evdev doesn't hear, or not lately, toggles by its command.
-        assert!(!command_repeats_evdev(None, now));
-        assert!(!command_repeats_evdev(Some(now), now + COMMAND_LAUNCH));
     }
 
     #[test]
@@ -589,20 +560,69 @@ mod tests {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut calls = CommandCalls::new();
-        assert_eq!(calls.note(at(0)), (false, CommandCall::Press));
-        assert_eq!(calls.note(at(500)), (false, CommandCall::Unsettled(1)));
+        assert_eq!(calls.note(at(0)), (None, CommandCall::Press));
+        assert_eq!(calls.note(at(500)), (None, CommandCall::Unsettled(1)));
         // The next call comes before the first one's timer got to run: the
         // first was a press, said here, and its late timer adds no second.
-        assert_eq!(calls.note(at(900)), (true, CommandCall::Unsettled(2)));
-        assert!(!calls.settle(1));
-        assert!(calls.settle(2));
-        assert!(!calls.settle(2));
+        // Each counts from when it came, so the debounce takes neither.
+        assert_eq!(
+            calls.note(at(900)),
+            (Some(at(500)), CommandCall::Unsettled(2))
+        );
+        assert_eq!(calls.settle(1), None);
+        assert_eq!(calls.settle(2), Some(at(900)));
+        assert_eq!(calls.settle(2), None);
         // A repeat settles the call before it as no press.
-        assert_eq!(calls.note(at(1_400)), (false, CommandCall::Unsettled(3)));
-        assert_eq!(calls.note(at(1_430)), (false, CommandCall::Repeat));
-        assert!(!calls.settle(3));
+        assert_eq!(calls.note(at(1_400)), (None, CommandCall::Unsettled(3)));
+        assert_eq!(calls.note(at(1_430)), (None, CommandCall::Repeat));
+        assert_eq!(calls.settle(3), None);
         // After a long silence a call is a press at once.
-        assert_eq!(calls.note(at(9_000)), (false, CommandCall::Press));
+        assert_eq!(calls.note(at(9_000)), (None, CommandCall::Press));
+    }
+
+    /// The toggles that presses at these times in milliseconds make when they
+    /// reach VOCO by two routes: evdev reads the keyboard at once, and the
+    /// desktop's binding of the same keys runs `voco --toggle`, which arrives
+    /// `launch` ms later.
+    fn toggles_over_two_routes(presses_ms: &[u64], launch: u64) -> Vec<(&'static str, u64)> {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let last = AtomicI64::new(-1);
+        let admit = |pressed: Instant| {
+            let ms = pressed.duration_since(start).as_millis() as i64;
+            admit_toggle(&last, ms, crate::TOGGLE_DEBOUNCE_MS)
+        };
+        let mut calls = CommandCalls::new();
+        let mut toggles = Vec::new();
+        for &press in presses_ms {
+            if admit(at(press)) {
+                toggles.push(("evdev", press));
+            }
+            let call = press + launch;
+            let pressed = match calls.note(at(call)).1 {
+                CommandCall::Press => Some(at(call)),
+                CommandCall::Repeat => None,
+                CommandCall::Unsettled(serial) => calls.settle(serial),
+            };
+            if pressed.is_some_and(admit) {
+                toggles.push(("socket", press));
+            }
+        }
+        toggles
+    }
+
+    #[test]
+    fn a_press_that_evdev_and_a_desktop_binding_both_report_toggles_once() {
+        // Start, stop well after, then start again and stop half a second
+        // on: the calls of the last two wait to be told from repeats.
+        let presses = [0, 5_000, 6_500, 7_000];
+        for launch in [0, 30, 119] {
+            assert_eq!(
+                toggles_over_two_routes(&presses, launch),
+                presses.map(|press| ("evdev", press)),
+                "each `voco --toggle` {launch} ms after its press"
+            );
+        }
     }
 
     #[test]
@@ -714,15 +734,19 @@ mod tests {
     }
 
     #[test]
-    fn uncertain_poll_preserves_authority_beyond_normal_debounce() {
+    fn an_uncertain_poll_ends_the_lease_with_the_channel_it_closed() {
         let lease = ConsumingLease::new();
         lease.begin_poll();
-        assert!(lease.is_current(1000));
         lease.finish_poll(1000, PollOutcome::Armed);
         lease.begin_poll();
+        // The engine may still take the chord while the poll is out.
+        assert!(lease.suppresses_backend("evdev", 1399));
         lease.finish_poll(1400, PollOutcome::Uncertain);
-        assert!(lease.is_current(1900));
-        assert!(!lease.is_current(2400));
+        assert!(!lease.has_authority(1400), "the X11 grab comes back");
+        assert!(!lease.suppresses_backend("evdev", 1400));
+        // The reconnects that fail after it bring nothing back.
+        lease.finish_poll(1900, PollOutcome::Unavailable);
+        assert!(!lease.is_current(1900));
     }
 
     #[test]
@@ -763,16 +787,14 @@ mod tests {
 
     #[test]
     fn a_poll_from_before_the_close_cannot_renew_the_lease() {
-        for outcome in [PollOutcome::Armed, PollOutcome::Uncertain] {
-            let lease = ConsumingLease::new();
-            lease.begin_poll();
-            // The channel closes after the engine answered and before the
-            // listener counts the reply.
-            assert!(!lease.channel_closed(990));
-            lease.finish_poll(1000, outcome);
-            assert!(!lease.has_authority(1000));
-            assert!(!lease.is_current(1000));
-        }
+        let lease = ConsumingLease::new();
+        lease.begin_poll();
+        // The channel closes after the engine answered and before the
+        // listener counts the reply.
+        assert!(!lease.channel_closed(990));
+        lease.finish_poll(1000, PollOutcome::Armed);
+        assert!(!lease.has_authority(1000));
+        assert!(!lease.is_current(1000));
     }
 
     #[test]
@@ -797,18 +819,16 @@ mod tests {
     }
 
     #[test]
-    fn armed_and_uncertain_leases_keep_passive_duplicate_guard_until_expiry() {
-        for outcome in [PollOutcome::Armed, PollOutcome::Uncertain] {
-            let lease = ConsumingLease::new();
-            lease.finish_poll(1000, outcome);
-            for now in [1000, 1999] {
-                assert!(lease.has_authority(now));
-                assert!(lease.suppresses_backend("evdev", now));
-                assert!(!lease.suppresses_backend("global_shortcut", now));
-            }
-            assert!(!lease.has_authority(2000));
-            assert!(!lease.suppresses_backend("evdev", 2000));
+    fn an_armed_lease_keeps_the_passive_duplicate_guard_until_expiry() {
+        let lease = ConsumingLease::new();
+        lease.finish_poll(1000, PollOutcome::Armed);
+        for now in [1000, 1999] {
+            assert!(lease.has_authority(now));
+            assert!(lease.suppresses_backend("evdev", now));
+            assert!(!lease.suppresses_backend("global_shortcut", now));
         }
+        assert!(!lease.has_authority(2000));
+        assert!(!lease.suppresses_backend("evdev", 2000));
     }
 
     #[test]
@@ -836,6 +856,24 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_of_the_fallback_is_logged_once_until_it_changes() {
+        let held = |chord: &str| Err(format!("{chord} is held by another program"));
+        let mut failure = FallbackFailure::new();
+        // The start's try, and the pass each second while the program runs.
+        assert_eq!(failure.changed(held("Alt+D")), held("Alt+D").err());
+        for _ in 0..60 {
+            assert_eq!(failure.changed(held("Alt+D")), None);
+        }
+        // Another shortcut fails for its own reason.
+        assert_eq!(failure.changed(held("Super+X")), held("Super+X").err());
+        assert_eq!(failure.changed(held("Super+X")), None);
+        // Free again, and taken again later: that is news.
+        assert_eq!(failure.changed(Ok(())), None);
+        assert_eq!(failure.changed(Ok(())), None);
+        assert_eq!(failure.changed(held("Super+X")), held("Super+X").err());
+    }
+
+    #[test]
     fn arbitration_posts_only_on_a_change_or_once_a_second() {
         let mut posts = ArbitrationPosts::default();
         assert!(posts.should_post(1, true, 0), "the first pass posts");
@@ -850,25 +888,5 @@ mod tests {
             "an unchanged pass retries after 1 s"
         );
         assert!(!posts.should_post(2, true, 1_300));
-    }
-
-    #[test]
-    fn a_grab_refused_every_second_is_logged_once() {
-        let refused = |chord: &str| Err(format!("Failed to register global shortcut {chord}"));
-        let mut posts = ArbitrationPosts::default();
-        let mut grab = GrabAnswer::new();
-        let mut logged = Vec::from_iter(grab.new_refusal(refused("Super+X")));
-        // An hour of the listener's passes while another program holds the keys.
-        for now in (0..3_600_000).step_by(50) {
-            if posts.should_post(1, true, now) {
-                logged.extend(grab.new_refusal(refused("Super+X")));
-            }
-        }
-        assert_eq!(logged.len(), 1);
-        assert!(grab.is_refusal());
-        assert!(grab.new_refusal(refused("Alt+D")).is_some(), "other keys");
-        assert_eq!(grab.new_refusal(Ok(())), None);
-        assert!(!grab.is_refusal());
-        assert!(grab.new_refusal(refused("Alt+D")).is_some(), "refused anew");
     }
 }

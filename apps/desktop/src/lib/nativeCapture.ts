@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createCaptureDescriptor, type CaptureDescriptor } from "@/lib/captureDescriptor";
-import { errorMessage } from "@/lib/dictationRecovery";
-import { captureReason, type NativeCaptureSource } from "@/lib/nativeCaptureSettings";
+import type { NativeCaptureSource } from "@/lib/nativeCaptureSettings";
 
 export interface NativeCaptureIdentity { captureId: string; sessionId: number; generation: number }
 // Rust's protocol::MAX_FRAMES; parseBegin rejects a capture that reports another value.
@@ -66,7 +65,9 @@ function parseBegin(value: unknown, sessionId: number, generation: number, token
       JSON.stringify(r.channelMap) !== '["front-left","front-right"]') throw new Error("Native capture descriptor mismatch");
   const s = object(r.source, ["selectionToken", "name", "label", "index", "objectSerial", "isMonitor"]);
   if (s.selectionToken !== token) throw new Error("Native capture source changed");
-  text(s.selectionToken); text(s.name); text(s.label); text(s.objectSerial); integer(s.index, 4294967294); boolean(s.isMonitor);
+  // A source may have no description: Settings then shows its name.
+  if (typeof s.label !== "string") throw new Error("Invalid native capture text");
+  text(s.selectionToken); text(s.name); text(s.objectSerial); integer(s.index, 4294967294); boolean(s.isMonitor);
   return r as unknown as BeginReply;
 }
 export function parseNativeBatch(value: unknown, identity: NativeCaptureIdentity) {
@@ -111,11 +112,11 @@ export interface NativeCaptureSession {
   stopAndDrain(): Promise<NativeCaptureReceipt>;
   cancel(): Promise<void>;
 }
-async function bounded<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
+async function bounded<T>(operation: Promise<T>, timeoutMs: number, late = "Native capture operation timed out"): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([operation, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Native capture operation timed out")), timeoutMs);
+      timer = setTimeout(() => reject(new Error(late)), timeoutMs);
     })]);
   } finally { if (timer !== undefined) clearTimeout(timer); }
 }
@@ -134,14 +135,27 @@ export async function beginNativeCapture(options: {
   const pollMs = options.pollMs ?? 20, timeoutMs = options.timeoutMs ?? 5000;
   let expired = false;
   const starting = api.begin({ sessionId: options.sessionId, generation: options.generation, selectionToken: options.selectionToken })
-    .then(value => {
-      const parsed = parseBegin(value, options.sessionId, options.generation, options.selectionToken);
-      if (expired) void api.cancel({ captureId: parsed.captureId, sessionId: parsed.sessionId, generation: parsed.generation }).catch(() => {});
-      return parsed;
+    .then(async value => {
+      try {
+        const parsed = parseBegin(value, options.sessionId, options.generation, options.selectionToken);
+        if (expired) throw new Error("Native capture started too late");
+        return parsed;
+      } catch (error) {
+        // Rust records from its answer on, and only this identity cancels that
+        // capture. One whose reply is refused is closed before the refusal is
+        // told, and one whose reply came too late as soon as it came.
+        const captureId = (value as Partial<BeginReply> | null)?.captureId;
+        if (typeof captureId === "string") {
+          await api.cancel({ captureId, sessionId: options.sessionId, generation: options.generation }).catch(() => {});
+        }
+        throw error;
+      }
     });
   let reply: BeginReply;
-  try { reply = await bounded(starting, timeoutMs); }
-  catch (error) { expired = true; throw new Error(captureReason(errorMessage(error)), { cause: error }); }
+  // Rust gives a start as long, but counts from later, so a microphone that
+  // doesn't start is nearly always told here and not by Rust.
+  try { reply = await bounded(starting, timeoutMs, "Native capture start timed out"); }
+  catch (error) { expired = true; throw error; }
   const identity = Object.freeze({ captureId: reply.captureId, sessionId: reply.sessionId, generation: reply.generation });
   const descriptor = createCaptureDescriptor({ backend: "native", sessionId: identity.sessionId, generation: identity.generation,
     sourceSampleRate: reply.sampleRate, sourceChannels: 2, deliveredChannels: 1,
@@ -161,7 +175,7 @@ export async function beginNativeCapture(options: {
   let lastSampleAt = performance.now();
   function interrupt(error: unknown) {
     if (failure || cancelled()) return;
-    failure = captureReason(errorMessage(error));
+    failure = error instanceof Error ? error.message : String(error);
     options.onInterrupted(failure);
   }
   async function drain(budgetMs = timeoutMs): Promise<NativeCaptureReceipt> {

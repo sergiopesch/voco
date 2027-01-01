@@ -29,8 +29,8 @@
 //! refuses it, is asked no more by this process, whose pastes go through
 //! VOCO's uinput keyboard, as before.
 //!
-//! Where VOCO's uinput keyboard types, VOCO asks only for the seat's keymap, to
-//! learn which key is Shift there (paste_keymap.rs).
+//! On Cinnamon VOCO asks only for the seat's keymap, to learn which key is
+//! Shift there (paste_keymap.rs), and its uinput keyboard types.
 
 use std::io;
 use std::os::fd::AsRawFd;

@@ -6,8 +6,9 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-// Every fixture owns a private bus. Tests never send to the user's desktop or
-// mutate the process-wide session bus environment, even under parallel cargo test.
+// Every fixture owns a private bus, which can't start the notification program
+// installed on this machine. Tests never send to the user's desktop or mutate
+// the process-wide session bus environment, even under parallel cargo test.
 struct Fixture {
     daemon: Child,
     address: String,
@@ -29,10 +30,34 @@ fn connect(address: &str) -> gio::DBusConnection {
     .unwrap()
 }
 
+fn ask_bus(connection: &gio::DBusConnection, method: &str, about: glib::Variant) -> glib::Variant {
+    connection
+        .call_sync(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            method,
+            Some(&about),
+            None,
+            gio::DBusCallFlags::NONE,
+            1_000,
+            gio::Cancellable::NONE,
+        )
+        .unwrap()
+}
+
 impl Fixture {
     fn new() -> Self {
+        Self::start(true)
+    }
+
+    fn start(served: bool) -> Self {
         let mut daemon = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
+            .args(["--nofork", "--print-address=1", "--config-file"])
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/desktop_notifications/bus.conf"
+            ))
             .stdout(Stdio::piped())
             .spawn()
             .expect("private notification fixture needs dbus-daemon");
@@ -74,19 +99,9 @@ impl Fixture {
             context
                 .with_thread_default(|| {
                     let connection = connect(&address);
-                    connection
-                        .call_sync(
-                            Some("org.freedesktop.DBus"),
-                            "/org/freedesktop/DBus",
-                            "org.freedesktop.DBus",
-                            "RequestName",
-                            Some(&(SERVICE, 0u32).to_variant()),
-                            None,
-                            gio::DBusCallFlags::NONE,
-                            1_000,
-                            gio::Cancellable::NONE,
-                        )
-                        .unwrap();
+                    if served {
+                        ask_bus(&connection, "RequestName", (SERVICE, 0u32).to_variant());
+                    }
                     let info = gio::DBusNodeInfo::for_xml(
                         r#"
                     <node><interface name="org.freedesktop.Notifications">
@@ -160,19 +175,7 @@ impl Fixture {
     }
 
     fn sender_alive(&self, sender: &str) -> bool {
-        self.observer
-            .call_sync(
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                "org.freedesktop.DBus",
-                "NameHasOwner",
-                Some(&(sender,).to_variant()),
-                None,
-                gio::DBusCallFlags::NONE,
-                1_000,
-                gio::Cancellable::NONE,
-            )
-            .unwrap()
+        ask_bus(&self.observer, "NameHasOwner", (sender,).to_variant())
             .get::<(bool,)>()
             .unwrap()
             .0
@@ -285,59 +288,70 @@ fn unavailable_connection_returns_a_fixed_error() {
     assert_eq!(result, Err(NotificationError::ConnectionUnavailable));
 }
 
-/// The work of the test below, in a process of its own on a private bus.
 #[test]
-fn no_notification_service_child() {
-    if std::env::var_os("VOCO_NO_NOTIFICATIONS_FIXTURE").is_none() {
+fn a_notice_that_must_not_be_lost_waits_for_the_service_and_is_sent_once() {
+    let fixture = Fixture::start(false);
+    let client = connect(&fixture.address);
+    let sent = Arc::new(AtomicU32::new(0));
+    let context = glib::MainContext::new();
+    let sent_after = |wait: Duration, enough: u32| {
+        let deadline = Instant::now() + wait;
+        while sent.load(Ordering::SeqCst) < enough && Instant::now() < deadline {
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sent.load(Ordering::SeqCst)
+    };
+    context
+        .with_thread_default(|| {
+            let count = sent.clone();
+            when_served_on(&client, move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            });
+            // VOCO is up before the notification service, as early in a login.
+            assert_eq!(sent_after(Duration::from_millis(300), 1), 0);
+            ask_bus(
+                &fixture.observer,
+                "RequestName",
+                (SERVICE, 0u32).to_variant(),
+            );
+            assert_eq!(sent_after(Duration::from_secs(5), 1), 1);
+            // A service that restarts gets no second one.
+            ask_bus(&fixture.observer, "ReleaseName", (SERVICE,).to_variant());
+            ask_bus(
+                &fixture.observer,
+                "RequestName",
+                (SERVICE, 0u32).to_variant(),
+            );
+            assert_eq!(sent_after(Duration::from_millis(300), 2), 1);
+        })
+        .unwrap();
+}
+
+/// The next test's child: the window's own command, on that test's private bus.
+#[test]
+fn unserved_window_child() {
+    if std::env::var_os("VOCO_UNSERVED_NOTICE_FIXTURE").is_none() {
         return;
     }
+    let shown = crate::show_notification("Synthetic".into(), "Synthetic notification".into());
     assert_eq!(
-        tauri::async_runtime::block_on(crate::show_notification(
-            "Synthetic".into(),
-            "Synthetic notification".into()
-        )),
+        tauri::async_runtime::block_on(shown),
         Err("desktop_notification_request_failed".into())
     );
 }
 
 #[test]
-fn the_window_hears_that_no_service_shows_notifications() {
-    // As in a Sway or Hyprland session without mako or dunst: a session bus on
-    // which nobody owns the name, and that knows no program to start for it.
-    let folder = std::env::temp_dir().join(format!("voco-no-notices-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    let config = folder.join("bus.conf");
-    std::fs::write(
-        &config,
-        r#"<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>
-<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/>
-<allow own="*"/></policy></busconfig>"#,
-    )
-    .unwrap();
-    let mut daemon = Command::new("dbus-daemon")
-        .arg("--config-file")
-        .arg(&config)
-        .args(["--nofork", "--print-address=1"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("private notification fixture needs dbus-daemon");
-    let mut address = String::new();
-    BufReader::new(daemon.stdout.take().unwrap())
-        .read_line(&mut address)
-        .unwrap();
-    let status = Command::new(std::env::current_exe().unwrap())
+fn the_window_hears_that_no_service_shows_its_notice() {
+    let fixture = Fixture::start(false);
+    let child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "desktop_notifications::tests::no_notification_service_child",
-            "--nocapture",
+            "desktop_notifications::tests::unserved_window_child",
         ])
-        .env("VOCO_NO_NOTIFICATIONS_FIXTURE", "1")
-        .env("DBUS_SESSION_BUS_ADDRESS", address.trim())
+        .env("VOCO_UNSERVED_NOTICE_FIXTURE", "1")
+        .env("DBUS_SESSION_BUS_ADDRESS", &fixture.address)
         .stdout(Stdio::null())
         .status();
-    let _ = daemon.kill();
-    let _ = daemon.wait();
-    let _ = std::fs::remove_dir_all(folder);
-    assert!(status.unwrap().success(), "the window heard nothing");
+    assert!(child.unwrap().success(), "the window heard nothing");
 }
