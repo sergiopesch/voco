@@ -45,7 +45,7 @@ const INSERT: u32 = 0xff63;
 const XTEST: &[u8] = b" XTEST keyboard";
 
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
-const WENT_UNDER: &str = "A modifier key went down with VOCO's paste keys, so the app may not have taken the words. Automatic typing stopped.";
+pub(crate) const WENT_UNDER: &str = "A modifier key went down with VOCO's paste keys, so the app may not have taken the words. Automatic typing stopped.";
 const NOT_SHIFT: &str = "The Shift key VOCO pressed didn't work as Shift, so the app may not have taken the words. Automatic typing stopped.";
 pub const NO_XTEST: &str =
     "This X server has no XTEST extension or no Insert key, so VOCO can't send the paste keys.";

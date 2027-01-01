@@ -3,11 +3,9 @@ import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {SHELL_MAJOR} from './version.js';
 
-// A paste sends only these, evdev codes as VOCO's uinput keyboard declares
-// them, with VOCO's 12 ms between events.
+// A paste sends only these, evdev codes as VOCO's uinput keyboard declares them.
 const KEY_SHIFT = 42;
 const KEY_INSERT = 110;
-const PASTE_GAP_MS = 12;
 // What a held shortcut leaves pressed: Shift+Insert under it is another chord.
 const MODIFIERS = Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK |
     Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK |
@@ -38,13 +36,6 @@ export function shellHasKeyboard() {
             (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK) !== 0);
 }
 
-// Why a paste can't go out now, as PasteRefused tells VOCO, or null.
-function refusal(modifiers = MODIFIERS) {
-    if (!modifiersClear(modifiers))
-        return 'ModifiersHeld';
-    return shellHasKeyboard() ? 'ShellHasKeyboard' : null;
-}
-
 // Types VOCO's paste through one Clutter virtual keyboard inside the Shell: no
 // device to settle, portal dialog or screen-sharing indicator. GNOME disables
 // the extension at the lock screen, so it can't type there.
@@ -53,93 +44,44 @@ export class Paster {
     constructor(report) {
         this._report = report;
         this._keyboard = null;
-        this._paste = null;
     }
 
-    // Shift, Insert and their releases, PASTE_GAP_MS apart, then PasteDone with
-    // the Insert press's monotonic time for VOCO's paste-read detection. A
-    // refusal sends no Insert and says why: before the gesture no key at all,
-    // and under its Shift only that Shift, which comes back up alone.
+    // Shift, Insert and their releases, all in one turn of the Shell's main
+    // loop. Mutter's input thread takes keys that wait together before it reads
+    // the keyboards again, so no key the person presses gets this Shift: with
+    // 12 ms between the keys Super+L became Super+Shift+L, which locks nothing.
+    // Then PasteDone with the Insert press's monotonic time for VOCO's
+    // paste-read detection, or PasteRefused with the reason.
     paste(id) {
-        if (this._paste) {
-            this._report('PasteRefused', new GLib.Variant('(us)', [id, 'Busy']));
-            return;
-        }
-        const refused = refusal();
-        if (refused) {
-            this._report('PasteRefused', new GLib.Variant('(us)', [id, refused]));
-            return;
-        }
+        const refuse = reason => this._report('PasteRefused', new GLib.Variant('(us)', [id, reason]));
         // GNOME 48 and later reach the seat through the stage's context; GNOME 51
         // removed Clutter.get_default_backend(), which GNOME 46 still needs.
         const backend = SHELL_MAJOR >= 48 ? global.stage.context.get_backend() : Clutter.get_default_backend();
         this._keyboard ??= backend.get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-        const keyboard = this._keyboard;
-        const paste = {id, sourceId: 0, held: new Set(), insertUs: 0};
-        this._paste = paste;
-        const key = (code, pressed) => {
-            keyboard.notify_key(GLib.get_monotonic_time(), code,
-                pressed ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
-            if (pressed)
-                paste.held.add(code);
-            else
-                paste.held.delete(code);
-        };
-        const steps = [
-            () => key(KEY_SHIFT, true),
-            () => {
-                // A modifier that went down under this Shift, as the shortcut's
-                // does when it is pressed to stop just as words go out, would
-                // make the paste another chord, which types nothing. A menu that
-                // opened meanwhile would take the Insert.
-                const refusedNow = refusal(MODIFIERS_UNDER_SHIFT);
-                if (refusedNow) {
-                    key(KEY_SHIFT, false);
-                    return refusedNow;
-                }
-                key(KEY_INSERT, true);
-                paste.insertUs = GLib.get_monotonic_time();
-                return null;
-            },
-            () => key(KEY_INSERT, false),
-            () => key(KEY_SHIFT, false),
-        ];
-        let next = 0;
-        const run = () => {
-            paste.sourceId = 0;
-            const refusedNow = steps[next++]();
-            if (refusedNow) {
-                this._paste = null;
-                this._report('PasteRefused', new GLib.Variant('(us)', [id, refusedNow]));
-                return GLib.SOURCE_REMOVE;
-            }
-            if (next < steps.length) {
-                paste.sourceId = GLib.timeout_add(GLib.PRIORITY_HIGH, PASTE_GAP_MS, run);
-                return GLib.SOURCE_REMOVE;
-            }
-            this._paste = null;
-            this._report('PasteDone', new GLib.Variant('(ut)', [id, paste.insertUs]));
-            return GLib.SOURCE_REMOVE;
-        };
-        run();
-    }
-
-    // Stops a gesture in progress and releases what it holds, so no key stays
-    // down. Returns its request ID, which VOCO must hear was cut short, or null.
-    cancel() {
-        const paste = this._paste;
-        if (!paste)
-            return null;
-        this._paste = null;
-        if (paste.sourceId)
-            GLib.Source.remove(paste.sourceId);
-        for (const code of paste.held)
-            this._keyboard.notify_key(GLib.get_monotonic_time(), code, Clutter.KeyState.RELEASED);
-        return paste.id;
+        const key = (code, state) => this._keyboard.notify_key(GLib.get_monotonic_time(), code, state);
+        if (shellHasKeyboard()) {
+            refuse('ShellHasKeyboard');
+            return;
+        }
+        // The last thing before the keys: a modifier would make the paste another
+        // chord, which types nothing.
+        if (!modifiersClear()) {
+            refuse('ModifiersHeld');
+            return;
+        }
+        key(KEY_SHIFT, Clutter.KeyState.PRESSED);
+        key(KEY_INSERT, Clutter.KeyState.PRESSED);
+        const insertUs = GLib.get_monotonic_time();
+        key(KEY_INSERT, Clutter.KeyState.RELEASED);
+        key(KEY_SHIFT, Clutter.KeyState.RELEASED);
+        // One that went down since may have been ahead of them.
+        if (modifiersClear(MODIFIERS_UNDER_SHIFT))
+            this._report('PasteDone', new GLib.Variant('(ut)', [id, insertUs]));
+        else
+            refuse('ModifierWentDown');
     }
 
     destroy() {
-        this.cancel();
         this._keyboard = null;
     }
 }

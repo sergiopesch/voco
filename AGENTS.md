@@ -521,7 +521,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   100 ms for the clipboard manager of Mutter, or of Muffin, its fork, which reads each new CLIPBOARD once
   through the server: the new helper answering it proves the switch. Nothing
   reads PRIMARY that way, so PRIMARY is copied first and its request is usually
-  out well before CLIPBOARD's, but that isn't proof. Without the read in time
+  out well before CLIPBOARD's, but that isn't proof. So VOCO waits 12 ms more
+  before the keys, as long as its Shift used to be down before Insert: without
+  them a terminal pasted the phrase before again once PRIMARY's helper was a
+  millisecond late. Without the read in time
   the keys go anyway. A CLIPBOARD helper
   that never starts is a `no-mutation` failure whose error says when PRIMARY
   already holds the text. The keyboard that sends the keys reports when its
@@ -684,15 +687,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   change of its state, in order, or with nothing after 20 s. For a paste the
   companion types from inside the Shell with one Clutter virtual keyboard per
   enable: no device to settle, no portal dialog and no screen-sharing indicator.
-  It refuses while a modifier is held or another paste is in flight. Otherwise
-  it sends Shift, Insert and their releases, 12 ms apart and never another key,
+  It refuses while a modifier is held, which would make the paste another chord
+  that types nothing. Otherwise
+  it sends Shift, Insert and their releases in one turn of the Shell's main loop
+  and never another key,
   then reports the Insert press's monotonic time with `PasteDone`; a refusal
-  reports its reason with `PasteRefused`. From version 25 it reads the
-  modifiers once more just before Insert, as the portal's keyboard does: one
-  that went down under its Shift would make the paste another chord that types
-  nothing while VOCO counted the words as typed. Shift then comes back up
-  alone and the paste is refused. From version 26 it also refuses, at both
-  moments, while the Shell has the keyboard itself (`shellHasKeyboard`): with a
+  reports its reason with `PasteRefused`. Never put a wait between those keys.
+  Mutter's input thread takes keys that wait together before it reads the
+  keyboards again; before version 27 they came 12 ms apart, and a key the person
+  pressed in between got VOCO's Shift. Super+L was then Super+Shift+L: in one try
+  of four the screen didn't lock, the app got an L and VOCO kept listening. So the
+  modifiers are read last of all before the keys, and once more after them: one
+  that landed in between, within some hundredths of a millisecond, makes the
+  paste `ModifierWentDown`, which is uncertain. From version 26 the companion also
+  refuses while the Shell has the keyboard itself (`shellHasKeyboard`): with a
   menu, a dialog or the overview open, or a window or text being dragged, no app
   got the keys and the words were lost. Ask who takes the keys, as Mutter does:
   an actor with the key focus, or with none a modal grab or a drag. Neither
@@ -708,8 +716,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   attached Shell and only for its open request. A refusal, a companion that isn't
   attached, or one without a pending request, sent no Insert: `no-mutation`
   though the clipboard changed, its text pending like any other. No
-  report within 1 s, or a gesture cut short when the companion is disabled, is
-  uncertain; disabling releases any key it holds. GNOME disables the companion
+  report within 1 s, or a gesture cut short when a companion before version 27 is
+  disabled, is uncertain. GNOME disables the companion
   at the lock screen, since its metadata names no session modes and
   `ScreenShield.activate()` pushes `unlock-dialog`. VOCO's origin and lock checks
   still run before the copy and before the request.
@@ -894,10 +902,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   Mutter's. A hosted runner sometimes stretches the three slowest pastes of
   one side while the medians agree, so the suite measures up to three times:
   every paste of every measurement must land, and one measurement within the
-  bound passes. A paste answered with a modifier held, while another is in flight,
+  bound passes. A paste answered with a modifier held,
   in the `unlock-dialog` session mode or after the companion is disabled sends
-  no key. A modifier pressed under the companion's Shift gets no Insert and a
-  refusal, never a paste reported done that typed nothing. Nor does a paste with
+  no key. A letter typed at any moment of a paste never gets its Shift, and a
+  modifier that goes down with its keys gets a refusal, never a paste reported
+  done that typed nothing. No key comes from a paste with
   VOCO's menu, the calendar, quick settings or the overview open, the top bar
   focused or the app's text being dragged, and it lands once that is over; the
   search, Alt+F2 and an app with its own menu open still get one. A paste lands after the menu was opened, an item chosen and VOCO's
@@ -1226,7 +1235,7 @@ and the update check. [The snap](#the-snap) lists its rules.
 - Every route that VOCO itself holds also takes the shortcut with Shift while a
   dictation is under way: the X11 grab (`sync_shifted_shortcut`), the companion's
   grab, the IBus engine and, in the snap on GNOME Wayland, a second custom
-  shortcut in GNOME (`gnome_shortcut::hold_shifted`). A paste holds Shift for about 36 ms, and a press
+  shortcut in GNOME (`gnome_shortcut::hold_shifted`). A paste can hold Shift for a moment, and a press
   to stop often lands as the last words go out: it was Super+Shift+X, which
   nothing held, so the app got an X and the microphone stayed on. The shifted
   chord toggles exactly as the plain one, and a press that starts under Shift

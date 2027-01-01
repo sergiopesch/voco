@@ -346,7 +346,7 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    server gets its request, and an app pasting before the server has it gets the
    previous copy. The manager reads through the server, so its read, answered by
    the new helper, shows CLIPBOARD has switched; PRIMARY, which nothing reads
-   that way, has only its head start. On X11 VOCO asks the server itself who
+   that way, has only its head start and 12 ms more before the keys. On X11 VOCO asks the server itself who
    owns both selections, before the copy and after it, and waits at most 500 ms
    until both owners have changed. Ubuntu and Debian ship xclip 0.13, which
    names the request it waits for from the start and doesn't count a query for
@@ -380,11 +380,13 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    Hyprland, VOCO's keyboard in Sway or the virtual keyboard on Wayland, and
    through the XTEST extension on its own connection to the X server on X11
    (`x11_keyboard.rs`), with the Shift key that its keymap leaves for it.
-   The companion, the portal's keyboard connection and the virtual keyboard send
+   The portal's keyboard connection and the virtual keyboard send
    the keys 12 ms apart, read the modifiers once more just before Insert and send
-   none with one down, so the text stays pending. On X11 VOCO reads them just
-   before the first key, and the four keys then go out in one write, so nothing
-   the person types comes between them and arrives under VOCO's Shift. The same
+   none with one down, so the text stays pending. On X11 and through the companion
+   they are read just before the first key, and the four keys then go out at once,
+   so nothing the person types comes between them and arrives under VOCO's Shift,
+   which made Super+L a chord that locks nothing. The companion looks once more
+   after them, and with a modifier down the paste is uncertain. On X11 the same
    write asks what was down under Insert: with another modifier, or with a Shift
    the server didn't count as one, the paste is uncertain. Chromium can
    leave the text it asked for unread until the X server sends it something more,
@@ -611,17 +613,17 @@ the paste thread hands it work through that thread's main context, and takes
 back work no call has taken there, so withdrawn work can never still be typed.
 
 The companion types with one Clutter virtual keyboard per enable, inside the
-Shell, so there's no device to settle. It refuses while a modifier is held,
-another paste is in flight or the Shell has the keyboard itself, and says why
-with `PasteRefused`. Otherwise it sends Shift, Insert and their releases, 12 ms
-apart, and reports the Insert press's monotonic time with `PasteDone`, which VOCO reads as the press for step 7. Just
-before Insert it looks again: with a modifier down under its Shift, or a menu
-opened, it sends no Insert, releases Shift and refuses, and VOCO keeps the words
-for the next paste. VOCO
+Shell, so there's no device to settle. It refuses while a modifier is held
+or the Shell has the keyboard itself, and says why
+with `PasteRefused`; VOCO keeps the words for the next paste. Otherwise it sends
+Shift, Insert and their releases at once, in one turn of the Shell's main loop,
+and reports the Insert press's monotonic time with `PasteDone`, which VOCO reads
+as the press for step 7. Mutter's input thread takes those keys before it reads
+the person's keyboard again. A modifier that is down right after them may have been ahead of them, so the
+companion then reports the paste as uncertain. VOCO
 accepts a report only from the attached Shell and only for its open request, and
-waits up to 1 second for it. GNOME disables the companion at the lock screen,
-and disabling it mid-gesture releases any key it holds and reports the paste
-cut short. Until the attached companion's first `NextRequest`, the `.deb` and
+waits up to 1 second for it. GNOME disables the companion at the lock screen.
+Until the attached companion's first `NextRequest`, the `.deb` and
 RPM keep VOCO's own keyboard. The screen lock and origin checks run on this route too.
 
 A failed paste has one of three outcomes:
@@ -630,7 +632,7 @@ A failed paste has one of three outcomes:
 | --- | --- | --- |
 | No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window or no app's window had the keyboard on X11, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held, or went down just before the keys or under VOCO's Shift, no app had read the paste before, GNOME Shell had the keyboard itself, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
-| Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, a modifier went down with the keys or their Shift was none on X11, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
+| Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, a modifier went down with the keys on X11 or through the companion, their Shift was none on X11, or the companion didn't answer within 1 second, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
 When typing stops, VOCO notifies "VOCO stopped typing" and keeps listening.
 Recognition runs through Stop, so the full transcript is still available.
@@ -716,7 +718,7 @@ tray or panel stays one.
 
 While a dictation is under way, the companion, the X11 grab, the IBus engine and,
 for the snap on GNOME Wayland, a second GNOME keyboard shortcut take the shortcut
-with Shift held too. A paste holds Shift for about 36 ms, and
+with Shift held too. A paste can hold Shift for a moment, and
 a press to stop that lands there is Super+Shift+X rather than Super+X: without
 this it was lost, its letter reached the app and VOCO kept recording. The rest
 of the time that chord belongs to the desktop and the app.

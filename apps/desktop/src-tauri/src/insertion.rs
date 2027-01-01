@@ -1977,6 +1977,9 @@ fn observed_transaction(
             // helper answering it proves the switch. Without it in time the
             // keys go anyway, and the read rule below keeps the fixed settle.
             owners.wait_clipboard_served(MUTTER_READ_WAIT);
+            // Nothing proves PRIMARY's switch, which a terminal pastes: wait for
+            // it here, before the keys, because they all go out at once.
+            std::thread::sleep(crate::virtual_keyboard::KEY_GAP);
             Ok(owners)
         },
         before_paste,
@@ -3036,14 +3039,20 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 std::thread::sleep(Duration::from_millis(40));
+                let reads = Instant::now();
                 signal(&program, Selection::Clipboard, "serve");
+                reads
             })
         };
         let app = std::sync::Mutex::new(None);
+        let mut keys = Instant::now();
         let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
-            || Ok(()),
+            || {
+                keys = Instant::now();
+                Ok(())
+            },
             |_| {
                 // The app reads 10 ms after the Insert press.
                 let inserted = Instant::now();
@@ -3056,7 +3065,9 @@ mod tests {
             },
         )
         .unwrap();
-        mutter.join().unwrap();
+        // PRIMARY, which no read proves, still gets its moment after Mutter's.
+        let reads = mutter.join().unwrap();
+        assert!(keys - reads >= crate::virtual_keyboard::KEY_GAP);
         if let Some(app) = app.lock().unwrap().take() {
             app.join().unwrap();
         }

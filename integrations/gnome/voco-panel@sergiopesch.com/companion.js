@@ -55,11 +55,7 @@ export class Companion {
     }
 
     destroy() {
-        // A gesture cut short is uncertain to VOCO. Sent without the cancellable
-        // that is about to be cancelled.
-        const cancelled = this._paster.cancel();
-        if (cancelled !== null)
-            this._send('PasteRefused', new GLib.Variant('(us)', [cancelled, 'Disabled']));
+        // Sent without the cancellable that is about to be cancelled.
         this._send('Detach', null);
         this._disconnect();
         this._cancellable.cancel();
