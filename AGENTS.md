@@ -676,10 +676,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   never another key. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
   down under its Shift would make the paste another chord, so Shift comes back
-  up alone and the paste is `no-mutation`, its text pending. A modifier that
-  lands after that read, in the one round trip before Insert, still loses that
-  paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
-  nothing: `no-mutation`, and the paste check, which sends no key, refuses
+  up alone and the paste is `no-mutation`, its text pending. So it does where
+  the server holds no Shift by then, since Insert alone pastes nothing: with the
+  keyboard option that lets Shift cancel Caps Lock, VOCO's Shift is another key
+  while Caps Lock is on. That press ends it, so the text goes at the next try;
+  on a layout whose left Shift never is one, Stop copies the words. A modifier
+  that lands after that read, in the one round trip before Insert, still loses
+  that paste. A server that doesn't answer, or has no XTEST or no Insert key,
+  typed nothing: `no-mutation`, and the paste check, which sends no key, refuses
   Start there. A key that fails after Shift went out is uncertain, and VOCO
   then releases Shift and drops the connection. The server keeps a key down
   after the client that pressed it has gone, so VOCO's exit, on SIGINT and
@@ -689,7 +693,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   the paste without end, so Insert never goes out without its release. A Shift
   left down alone, for which the 12 ms before Insert are enough, puts every key
   under Shift until VOCO's next start in that X11 session lets go of it
-  (`let_go_of_left_keys`).
+  (`let_go_of_left_keys`). Where the person's own tap on that key made the server
+  list it as up, the first paste finds no Shift instead, and lets go of it as
+  above.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with

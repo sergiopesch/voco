@@ -39,6 +39,7 @@ assert not companion or os.path.samefile('/dev/uinput', '/dev/null')
 fixtures = Path(__file__).with_name('fixtures')
 results = []; processes = []; windows = []
 HELD_BACK_TEST = 'x11_keyboard::tests::a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
+CAPS_LOCK_TEST = 'x11_keyboard::tests::a_shift_that_cancels_caps_lock_gets_no_insert_from_a_real_server'
 UNREAD_TEST = 'x11_keyboard::tests::what_a_real_server_tells_unasked_does_not_pile_up'
 QUIT_TEST = 'x11_keyboard::tests::an_exit_during_a_paste_leaves_no_key_down_on_a_real_server'
 KILL_TEST = 'x11_keyboard::tests::a_kill_during_a_paste_leaves_no_key_down_on_a_real_server'
@@ -58,6 +59,12 @@ def paste(text):
 def key(*keys):
     """Test-only keys that read the result back; delivery never sends these."""
     subprocess.run(['xdotool', 'key', '--clearmodifiers', *keys], env=keyboard, check=True, timeout=5)
+
+
+def keyboard_option(option):
+    """The US layout of the private Xvfb, with this option of setxkbmap's or none."""
+    subprocess.run(['/usr/bin/python3', str(fixtures/'x11-keyboard-layout.py'), 'set', 'us', '', option], env=keyboard, check=True, timeout=5,
+                   stderr=subprocess.DEVNULL)
 
 
 def wait_for(read, expected, what, timeout=10):
@@ -175,7 +182,8 @@ def real_server(test):
 
 def modifier_under_shift():
     """A modifier that goes down under VOCO's Shift gets no Insert, and the words land once it is up.
-    A VOCO that quits with its Shift down ends that paste first, and one that is killed repeats none."""
+    So does a Shift that is none, as the keyboard option makes it while Caps Lock is on. A VOCO that
+    quits with its Shift down ends that paste first, and one that is killed repeats none."""
     fixture = launch('gtk3', ['/usr/bin/python3', str(fixtures/'delivery-native.py'), 'gtk3'], stdout=subprocess.PIPE)
     def ask(command='read'):
         fixture.stdin.write(command.encode() + b'\n')
@@ -194,11 +202,15 @@ def modifier_under_shift():
     assert ask() == empty, 'A key reached the field though VOCO held its paste back'
     paste('Typed once.')
     wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.', 'document': ''}, 'The words after the modifier came up')
+    keyboard_option('shift:both_capslock_cancel')
+    real_server(CAPS_LOCK_TEST)
+    wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.' * 2, 'document': ''}, 'The paste after Shift canceled Caps Lock')
+    keyboard_option('')
     real_server(QUIT_TEST)
-    wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.' * 2, 'document': ''}, 'The paste VOCO quit in')
+    wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.' * 3, 'document': ''}, 'The paste VOCO quit in')
     real_server(KILL_TEST)
     time.sleep(.6)  # Longer than the keyboard's repeat delay.
-    killed = {'focus': 'entry', 'entry': 'Typed once.' * 4, 'document': ''}
+    killed = {'focus': 'entry', 'entry': 'Typed once.' * 5, 'document': ''}
     assert ask() == killed, 'A VOCO killed during its paste, two of three times after Insert, repeated or lost it'
 
 

@@ -336,7 +336,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    through the XTEST extension on its own connection to the X server on X11
    (`x11_keyboard.rs`). The companion, the portal's keyboard connection, the
    virtual keyboard and XTEST read the modifiers once more just before Insert
-   and send none with one down, so the text stays pending; Hyprland and Sway
+   and send none with one down, so the text stays pending; XTEST sends none
+   either where the X server took VOCO's Shift for another key. Hyprland and Sway
    send under Shift alone, so they read none. Toolkits paste CLIPBOARD and
    terminals paste PRIMARY.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
@@ -485,7 +486,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window or no app's window had the keyboard on X11, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window or no app's window had the keyboard on X11, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, that Shift was none on X11, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
