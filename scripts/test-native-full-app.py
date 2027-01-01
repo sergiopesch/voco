@@ -401,6 +401,33 @@ def states_asked_once_mapped_again(xid, act):
         return asked
     return with_x_display(run)
 
+def maximized(xid):
+    """Say on a window that it is maximized, as a window manager that maximized it does."""
+    def run(xlib, display):
+        xlib.XInternAtom.restype, xlib.XInternAtom.argtypes = ctypes.c_ulong, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        xlib.XChangeProperty.argtypes = [ctypes.c_void_p] + [ctypes.c_ulong] * 3 + [ctypes.c_int] * 2 + [ctypes.c_void_p, ctypes.c_int]
+        xlib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        atom = lambda name: xlib.XInternAtom(display, name, 0)
+        states = (ctypes.c_ulong * 2)(atom(b'_NET_WM_STATE_MAXIMIZED_VERT'), atom(b'_NET_WM_STATE_MAXIMIZED_HORZ'))
+        # XA_ATOM, 32 bits, PropModeReplace.
+        xlib.XChangeProperty(display, int(xid), atom(b'_NET_WM_STATE'), 4, 32, 0, states, 2)
+        xlib.XSync(display, 0)
+    with_x_display(run)
+
+def ask_to_close(xid):
+    """Ask a window to close, as a window manager does for its close button and Alt+F4."""
+    def run(xlib, display):
+        xlib.XInternAtom.restype, xlib.XInternAtom.argtypes = ctypes.c_ulong, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        event = XEvent()
+        event.message.type, event.message.window, event.message.format = 33, int(xid), 32
+        event.message.message_type = xlib.XInternAtom(display, b'WM_PROTOCOLS', 0)
+        event.message.data[0] = xlib.XInternAtom(display, b'WM_DELETE_WINDOW', 0)
+        xlib.XSendEvent(display, int(xid), 0, 0, ctypes.byref(event))
+    with_x_display(run)
+
+def is_maximized(xid):
+    return '_NET_WM_STATE_MAXIMIZED' in subprocess.run(['xprop', '-id', str(xid), '_NET_WM_STATE'], capture_output=True, text=True).stdout
+
 def keyboard_follows_the_pointer():
     """The X server gives the keyboard to the window under the pointer, as a window manager can."""
     def run(xlib, display):
@@ -766,6 +793,14 @@ try:
                 'Settings isn\'t in the middle of its workarea: %r' % (settings_window,)
             assert smallest == (760, 560) and not fixed, \
                 'Settings can\'t be made smaller again a second after it opened: %r' % (settings_window,)
+            # Settings maximized, and hidden so. Mapped again to give the keyboard back, the window said that it
+            # was maximized still, and under Marco the next popover covered the whole screen (window_size.rs).
+            maximized(panel['window'])
+            pump(.5)
+            ask_to_close(panel['window'])
+            wait_for(lambda: not popover_shown(), 'the maximized Settings to hide', timeout=10)
+            pump(.5)
+            assert not is_maximized(panel['window']), 'The hidden window is still maximized'
         else:
             # Well past the frontend's readiness, when a launcher start has already opened.
             for _ in range(30):

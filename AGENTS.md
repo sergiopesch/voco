@@ -227,7 +227,10 @@ where no window manager runs and the X server passes the keyboard on, and
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
-smaller. Hiding the window removes it. A resize alone can be lost: VOCO moves
+smaller. Hiding the window removes it, and ends its being maximized: after a
+maximized Settings the popover covered the screen under Marco, and lay in its
+corner in GNOME on Wayland, where VOCO ends it only as the popover opens.
+A resize alone can be lost: VOCO moves
 the window right after it resizes it, and GTK takes the window manager's
 answer to that move, which carries the old size, for the answer to the
 resize. A window that isn't resizable and has no size request then tells the

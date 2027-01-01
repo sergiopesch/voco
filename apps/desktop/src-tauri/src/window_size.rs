@@ -28,12 +28,19 @@
 //!
 //! A Wayland surface takes a new size at once, with no answer to wait for, so
 //! there the window keeps the size tao sets.
+//!
+//! On either, a maximized window takes neither size nor place. Settings hidden
+//! while maximized left the window so, and the next popover covered the whole
+//! screen under Marco and lay in the screen's corner in GNOME on Wayland. So
+//! the window stops being maximized as it hides on X11, where it stays mapped,
+//! and before the popover shows. A Wayland compositor has no time to answer a
+//! window that hides, and GTK would map it maximized again.
 
 use std::cell::RefCell;
 use std::time::Duration;
 
 use gtk::gdk::prelude::*;
-use gtk::prelude::WidgetExt;
+use gtk::prelude::{GtkWindowExt, WidgetExt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SizeRequest {
@@ -85,17 +92,22 @@ thread_local! {
     static SETTLED: RefCell<Option<gtk::glib::SourceId>> = const { RefCell::new(None) };
 }
 
-/// Makes this size the window's size request, where the session is X11.
-/// Main thread only, like every GTK call.
+/// Makes this size the window's size request, where the session is X11, and
+/// the popover's window one that isn't maximized. Main thread only, like
+/// every GTK call.
 pub(crate) fn fix(
     window: &tauri::WebviewWindow<tauri::Wry>,
     width: u32,
     height: u32,
     hold: Hold,
 ) -> Result<(), String> {
-    let Some(gtk_window) = x11_window(window)? else {
+    let gtk_window = gtk_window(window)?;
+    if hold == Hold::WhileShown && gtk_window.is_maximized() {
+        gtk_window.unmaximize();
+    }
+    if !on_x11(&gtk_window) {
         return Ok(());
-    };
+    }
     request(
         &gtk_window,
         SizeRequest::from_physical(width, height, gtk_window.scale_factor()),
@@ -111,9 +123,14 @@ pub(crate) fn fix(
     Ok(())
 }
 
-/// Removes the window's size request. Main thread only.
+/// Removes the window's size request, as it hides, and lets it take the size
+/// of a hidden window. Main thread only.
 pub(crate) fn release(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), String> {
-    if let Some(gtk_window) = x11_window(window)? {
+    let gtk_window = gtk_window(window)?;
+    if on_x11(&gtk_window) {
+        if gtk_window.is_maximized() {
+            gtk_window.unmaximize();
+        }
         request(&gtk_window, SizeRequest::Unset);
     }
     Ok(())
@@ -129,17 +146,16 @@ fn request(gtk_window: &gtk::ApplicationWindow, size: SizeRequest) {
     gtk_window.set_size_request(width, height);
 }
 
-/// VOCO's GTK window where the session is X11, and nothing on Wayland.
-fn x11_window(
-    window: &tauri::WebviewWindow<tauri::Wry>,
-) -> Result<Option<gtk::ApplicationWindow>, String> {
-    let gtk_window = window
+fn gtk_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<gtk::ApplicationWindow, String> {
+    window
         .gtk_window()
-        .map_err(|e| format!("Failed to reach VOCO's window: {e}"))?;
-    let on_x11 = gtk_window
+        .map_err(|e| format!("Failed to reach VOCO's window: {e}"))
+}
+
+fn on_x11(gtk_window: &gtk::ApplicationWindow) -> bool {
+    gtk_window
         .window()
-        .is_some_and(|surface| surface.display().backend().is_x11());
-    Ok(on_x11.then_some(gtk_window))
+        .is_some_and(|surface| surface.display().backend().is_x11())
 }
 
 #[cfg(test)]
