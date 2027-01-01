@@ -193,6 +193,18 @@ pub fn admit_toggle(last: &AtomicI64, pressed: i64, debounce_ms: i64) -> bool {
     }
 }
 
+/// How long a desktop can take to run `voco --toggle` for a press that evdev
+/// read at once. A start of VOCO's program takes about 50 ms, and a few times
+/// that on a busy computer.
+const COMMAND_LAUNCH_MS: i64 = 400;
+
+/// Whether a `voco --toggle` that came at `pressed` is the press evdev last
+/// toggled for, at `evdev`, -1 before any: the desktop binds the same keys. A
+/// slow start of the program outlasts the debounce, and the press toggled twice.
+pub fn command_repeats_evdev(evdev: i64, pressed: i64) -> bool {
+    evdev >= 0 && pressed.saturating_sub(evdev) < COMMAND_LAUNCH_MS
+}
+
 /// A held key's repeats follow each other at the keyboard's repeat interval,
 /// 20 to 50 ms on the desktops VOCO supports, and a busy desktop can run one
 /// late. A `voco --toggle` this soon after another is taken for a repeat.
@@ -587,25 +599,29 @@ mod tests {
     fn toggles_over_two_routes(presses_ms: &[u64], launch: u64) -> Vec<(&'static str, u64)> {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
-        let last = AtomicI64::new(-1);
-        let admit = |pressed: Instant| {
+        let (last, last_evdev) = (AtomicI64::new(-1), AtomicI64::new(-1));
+        let admit = |route, pressed: Instant| {
             let ms = pressed.duration_since(start).as_millis() as i64;
-            admit_toggle(&last, ms, crate::TOGGLE_DEBOUNCE_MS)
+            crate::admit_press(&last, &last_evdev, ms, route, || false, || false)
         };
+        let mut heard: Vec<(u64, &str)> = presses_ms
+            .iter()
+            .flat_map(|press| [(*press, "evdev"), (press + launch, "socket")])
+            .collect();
+        heard.sort_by_key(|(ms, _)| *ms);
         let mut calls = CommandCalls::new();
         let mut toggles = Vec::new();
-        for &press in presses_ms {
-            if admit(at(press)) {
-                toggles.push(("evdev", press));
-            }
-            let call = press + launch;
-            let pressed = match calls.note(at(call)).1 {
-                CommandCall::Press => Some(at(call)),
-                CommandCall::Repeat => None,
-                CommandCall::Unsettled(serial) => calls.settle(serial),
+        for (ms, route) in heard {
+            let pressed = match route {
+                "evdev" => Some(at(ms)),
+                _ => match calls.note(at(ms)).1 {
+                    CommandCall::Press => Some(at(ms)),
+                    CommandCall::Repeat => None,
+                    CommandCall::Unsettled(serial) => calls.settle(serial),
+                },
             };
-            if pressed.is_some_and(admit) {
-                toggles.push(("socket", press));
+            if pressed.is_some_and(|pressed| admit(route, pressed)) {
+                toggles.push((route, ms));
             }
         }
         toggles
@@ -613,16 +629,33 @@ mod tests {
 
     #[test]
     fn a_press_that_evdev_and_a_desktop_binding_both_report_toggles_once() {
-        // Start, stop well after, then start again and stop half a second
-        // on: the calls of the last two wait to be told from repeats.
-        let presses = [0, 5_000, 6_500, 7_000];
-        for launch in [0, 30, 119] {
+        // Start, stop well after, then start again, stop half a second on and
+        // start at once: the calls of the last three wait to be told from
+        // repeats. A busy desktop takes longer than the debounce to run them.
+        let presses = [0, 5_000, 6_500, 7_000, 7_200];
+        for launch in [0, 30, 119, 130, 300, 399] {
             assert_eq!(
                 toggles_over_two_routes(&presses, launch),
                 presses.map(|press| ("evdev", press)),
                 "each `voco --toggle` {launch} ms after its press"
             );
         }
+    }
+
+    #[test]
+    fn only_a_press_evdev_toggled_for_takes_a_later_command() {
+        // No keyboard VOCO reads, or a key it doesn't know: the command's own.
+        assert!(!command_repeats_evdev(-1, 5));
+        assert!(!command_repeats_evdev(1_000, 1_400));
+        // Evdev's toggle can come just after the call, which waited.
+        assert!(command_repeats_evdev(1_005, 1_000));
+        // Another route's toggle takes one for the debounce alone.
+        let (last, last_evdev) = (AtomicI64::new(-1), AtomicI64::new(-1));
+        let press =
+            |route, ms| crate::admit_press(&last, &last_evdev, ms, route, || false, || false);
+        assert!(press("tray", 1_000) && !press("socket", 1_100) && press("socket", 1_120));
+        // Evdev's own next press counts as soon as the debounce is over.
+        assert!(press("evdev", 2_000) && press("evdev", 2_120) && !press("socket", 2_519));
     }
 
     #[test]

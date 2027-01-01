@@ -931,9 +931,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   each counted from when its press reached VOCO. Where evdev reads keys that
   the desktop also binds to `voco --toggle`, one press comes by both, and the
   command's can wait 150 ms to be told from a repeat: counted from the end of
-  that wait, it stopped the dictation the same press had just started. A command
-  that takes 120 ms or longer to reach VOCO still toggles again: it stops what
-  the press started, or starts the next dictation behind the press that stopped
+  that wait, it stopped the dictation the same press had just started. The
+  desktop starts a program for it, which on a busy computer outlasts the
+  debounce too, so a command that comes within 400 ms of evdev's own toggle is
+  that press (`command_repeats_evdev`). No other toggle starts those 400 ms: on
+  X11, in the snap and where VOCO reads no keyboard, each press of the command
+  counts. A command that takes longer still toggles again: it stops what the
+  press started, or starts the next dictation behind the press that stopped
   this one.
 - What a press of the shortcut does to a running session
   (`dictationSession.ts`). One that comes during a start queues its Stop and

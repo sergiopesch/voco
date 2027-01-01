@@ -123,6 +123,8 @@ static RENDERER_EPOCH: AtomicU64 = AtomicU64::new(1);
 // This collapses duplicate keyboard backends and duplicate evdev devices
 // without eating legitimate quick user toggles.
 static LAST_TOGGLE_MS: AtomicI64 = AtomicI64::new(-1);
+/// Evdev's own last toggle, for a desktop that binds the same keys.
+static LAST_EVDEV_TOGGLE_MS: AtomicI64 = AtomicI64::new(-1);
 
 // The evdev listener's preset, encoded by `Preset::encode`; a custom shortcut disables it.
 static EVDEV_PRESET: AtomicU8 = AtomicU8::new(Preset::SuperX as u8);
@@ -2055,11 +2057,12 @@ fn start_refused_locked(event: &str, backend_used: &str) -> bool {
 }
 
 /// Whether a press goes on to the renderer. Two routes can hear one press, and
-/// the first two checks drop the second copy: the debounce goes by `pressed`,
-/// when the press reached VOCO. `refused` may tell the person why nothing
-/// starts, so it is asked last, for the one that is left.
+/// the checks before `refused` drop the second copy: they go by `pressed`, when
+/// the press reached VOCO. `refused` may tell the person why nothing starts, so
+/// it is asked last, for the one that is left.
 fn admit_press(
     last: &AtomicI64,
+    last_evdev: &AtomicI64,
     pressed: i64,
     backend_used: &str,
     suppressed: impl FnOnce() -> bool,
@@ -2068,9 +2071,15 @@ fn admit_press(
     if suppressed() {
         return false;
     }
-    if !shortcut_arbitration::admit_toggle(last, pressed, TOGGLE_DEBOUNCE_MS) {
+    let evdev = last_evdev.load(Ordering::SeqCst);
+    let repeats_evdev =
+        backend_used == "socket" && shortcut_arbitration::command_repeats_evdev(evdev, pressed);
+    if repeats_evdev || !shortcut_arbitration::admit_toggle(last, pressed, TOGGLE_DEBOUNCE_MS) {
         trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
         return false;
+    }
+    if backend_used == "evdev" {
+        last_evdev.store(pressed, Ordering::SeqCst);
     }
     !refused()
 }
@@ -2079,7 +2088,7 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     eval_press_with_backend(app_handle, backend_used, Instant::now());
 }
 
-/// A toggle whose press reached VOCO at `pressed`, which the debounce goes by.
+/// A toggle whose press reached VOCO at `pressed`, which `admit_press` goes by.
 fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pressed: Instant) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
@@ -2091,6 +2100,7 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
     let refused = || false;
     if !admit_press(
         &LAST_TOGGLE_MS,
+        &LAST_EVDEV_TOGGLE_MS,
         shortcut_monotonic_ms_at(pressed),
         backend_used,
         || suppress_passive_shortcut(app_handle, backend_used),
@@ -3498,7 +3508,9 @@ mod tests {
             said.set(said.get() + 1);
             true
         };
-        let press = |now, suppressed| admit_press(&last, now, "test", || suppressed, refused);
+        let evdev = AtomicI64::new(-1);
+        let press =
+            |now, suppressed| admit_press(&last, &evdev, now, "test", || suppressed, refused);
         // The second copy is dropped by its route's lease, or by the debounce.
         assert!(!press(1_000, true) && !press(1_000, false) && !press(1_005, false));
         assert_eq!(said.get(), 1);
@@ -3506,7 +3518,7 @@ mod tests {
         assert!(!press(1_000 + TOGGLE_DEBOUNCE_MS, false));
         assert_eq!(said.get(), 2);
         // Nothing refuses it: one copy goes on.
-        let free = |now| admit_press(&last, now, "test", || false, || false);
+        let free = |now| admit_press(&last, &evdev, now, "test", || false, || false);
         assert!(free(5_000) && !free(5_005));
     }
 

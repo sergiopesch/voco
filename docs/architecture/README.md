@@ -555,9 +555,11 @@ comes meanwhile was meant to stop it, so it starts nothing.
 Every route ends in `admit_toggle`, which ignores a second toggle within 120 ms.
 It counts each from when its press reached VOCO, so a press that both evdev and
 `voco --toggle` report toggles once, also when the command waits to be told from
-a repeat. Only a command that takes 120 ms or longer to reach VOCO still toggles
-again: after a press that starts, it stops that dictation, and after one that
-stops, it asks for the next.
+a repeat. A busy desktop can take longer than that to start the command, so one
+that comes within 400 ms of evdev's own toggle is the same press too
+(`command_repeats_evdev`). Only a command that takes 400 ms or longer to reach
+VOCO still toggles again: after a press that starts, it stops that dictation,
+and after one that stops, it asks for the next.
 One toggle that arrives before the renderer is ready is kept and applied once
 it is, unless the screen locks first. While VOCO can't read its settings none is
 kept: each press is answered with the **Dictation paused** notification, so that
@@ -1010,7 +1012,7 @@ cases are easy to miss, each checked with TLC by `scripts/check-specs.sh`:
 | `NativeCapture` | `nativeCapture.ts` | Polling starts only at activation, one report of an interruption, and a stopped capture is a complete one |
 | `UpdateCheck` | `updateCheckCoordinator.ts` | "Checking" is never left on screen once every check has ended, whatever order they end in |
 | `UpdateInstall` | `Install` and `Gate` in `update_install.rs` | An accepted Cancel stops the install, no recognition starts at the prompt or after, and installed is final |
-| `CommandCalls` | `CommandTrain` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, no call toggles twice, and neither does a press that another route reports within the debounce |
+| `CommandCalls` | `CommandTrain`, `admit_toggle` and `command_repeats_evdev` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, no call toggles twice, and neither does a press that another route reports within the debounce, or that evdev reads and the command reports within 400 ms |
 | `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | A held chord of the snap's GNOME shortcut toggles once, also when GNOME delivers its press twice, and at most once more when its first repeat comes late |
 
 A model covers the decisions of its state machine, not the code around it:
