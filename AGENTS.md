@@ -16,7 +16,7 @@ setup and pull requests.
   rules, before any code.
 - No account, subscription, telemetry or cloud transcription. Update checks read
   GitHub's public releases API and download nothing. The automatic check at
-  startup has an off switch. Only **Install update**, which the user chooses,
+  startup, asked again only until it gets an answer, has an off switch. Only **Install update**, which the user chooses,
   downloads: the newer release's package for this installation and its signed
   checksums, from that release on GitHub. VOCO installs it only after the
   signature verifies with its release key and the package's SHA-256 matches,

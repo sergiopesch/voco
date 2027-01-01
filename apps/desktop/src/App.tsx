@@ -40,7 +40,7 @@ import {
   writeCachedUpdateState,
 } from "@/lib/updates";
 import { DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, DiagnosticsRequestGate, sameJsonValue, shortcutPresentation, startLaunchDiagnostics, unknownShortcut, withTimeout } from "@/lib/shortcutPresentation";
-import { UpdateCheckCoordinator } from "@/lib/updateCheckCoordinator";
+import { UNANSWERED_CHECK_RETRY_MS, UpdateCheckCoordinator } from "@/lib/updateCheckCoordinator";
 import { createPanelLevelSender } from "@/lib/audioLevel";
 import { useGlobalShortcut } from "@/hooks/useGlobalShortcut";
 import { useDictation } from "@/hooks/useDictation";
@@ -966,6 +966,19 @@ export function App() {
 
     void runUpdateCheck(config.updateChannel);
   }, [config?.automaticUpdateChecks, config?.updateChannel, initComplete, runUpdateCheck, updateCheckCoordinator, updatesByStore]);
+
+  // A check gets no answer where VOCO starts with the session and the network
+  // comes later. Left at that, VOCO said nothing of a new release until its
+  // next start, which fails alike.
+  useEffect(() => {
+    if (updateState.status !== "error" || updatesByStore !== false || !config?.updateChannel || !config.automaticUpdateChecks ||
+        updateCheckCoordinator.lastCheckedChannel !== null) {
+      return;
+    }
+    const channel = config.updateChannel;
+    const retry = setTimeout(() => { void runUpdateCheck(channel); }, UNANSWERED_CHECK_RETRY_MS);
+    return () => clearTimeout(retry);
+  }, [config?.automaticUpdateChecks, config?.updateChannel, runUpdateCheck, updateCheckCoordinator, updateState, updatesByStore]);
 
   useEffect(() => {
     if (runtimeStatusEpoch === null || status !== "recording") return;

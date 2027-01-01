@@ -792,9 +792,11 @@ After startup, and when you change the update channel, the renderer reuses
 an answer younger than 6 hours from `update-cache.json`, which Rust reads and
 writes. Otherwise it asks the GitHub releases API for the 12 newest releases,
 with 15 seconds for the whole answer. A file it can't read counts as no answer,
-and an answer it can't write there is shown all the same. Both of those
+and an answer it can't write there is shown all the same. An automatic check
+that gets no answer, as when VOCO starts before the network is up, asks again
+every 10 minutes until one comes. These
 automatic checks happen only while `automaticUpdateChecks` is on: with **Only
-when I choose**, neither runs, and turning automatic checks back on checks at
+when I choose**, none runs, and turning automatic checks back on checks at
 once. **Check for updates** in Settings always asks. The check only tells you a
 release exists. In the snap the Snap Store updates VOCO, so `store_updates`
 tells the renderer to check nothing, and Settings shows only the installed version.

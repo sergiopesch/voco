@@ -345,7 +345,8 @@ folder, which your system clears when you sign out.
 
 With the `.deb` or RPM, VOCO's only network request asks GitHub which releases
 exist. It runs when VOCO starts, reusing an answer for up to six hours, and
-when you choose **Check for updates**. To check only when you choose, open
+when you choose **Check for updates**. Where no answer comes, as before your
+network is up, it runs again every ten minutes until one does. To check only when you choose, open
 **Update settings** on the **Updates** page and set **Update checks** to
 **Only when I choose**. When a newer release exists, **Install update** on the
 **Updates** page downloads it from GitHub, checks it was signed with VOCO's
