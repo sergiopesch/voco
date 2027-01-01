@@ -206,10 +206,14 @@ voco_install_rpm_package() {
   VOCO_INSTALL_ERROR="" VOCO_INSTALL_NOTE=""
   rpm_file="$(realpath -- "${rpm_file}")" || return 1
   # As with APT's --reinstall, put back the files of a release that is installed
-  # already. DNF has its own command for that, which installs nothing new.
-  local action=install
-  if voco_verify_installed_rpm "${expected_version}" "${expected_architecture}"; then action=reinstall; fi
-  VOCO_INSTALL_ERROR=""
+  # already. DNF has its own command for that, which installs nothing new. It also
+  # mends a run that was stopped at its very end, which leaves the earlier release
+  # recorded beside this one: "install" has nothing to do then.
+  local action=install installed
+  installed="$(LC_ALL=C rpm -q --queryformat '%{VERSION}-%{RELEASE}\t%{ARCH}\n' voco 2>/dev/null)" || installed=""
+  case $'\n'"${installed}"$'\n' in
+    *$'\n'"${expected_version}"$'\t'"${expected_architecture}"$'\n'*) action=reinstall ;;
+  esac
   # No "--" here: DNF 5 refuses it as an unknown argument. The path is absolute,
   # so DNF can't read it as an option.
   local -a install_command=(sudo dnf "${action}" -y)

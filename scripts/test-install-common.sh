@@ -245,14 +245,15 @@ voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECT
 grep -Fxq $'dnf\tinstall -y '"${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
   fail "installer did not ask DNF to resolve exactly the local RPM"
 # DNF calls an installed release done, whatever its files: only "reinstall" puts
-# them back, and only when exactly that release is installed.
-for installed in '2026.0.20-1 install' "${MOCK_EXPECTED_VERSION} reinstall"; do
+# them back, and only when exactly that release is installed. An installation
+# stopped at its very end leaves the earlier release beside it.
+for installed in '2026.0.20-1 install' "${MOCK_EXPECTED_VERSION} reinstall" "2026.0.20-1 ${MOCK_EXPECTED_VERSION} reinstall"; do
   reset_mock_rpm_case
-  printf '%s\t%s\n' "${installed% *}" "${MOCK_EXPECTED_ARCHITECTURE}" > "${MOCK_PACKAGE_STATE}"
+  printf "%s\t${MOCK_EXPECTED_ARCHITECTURE}\n" ${installed% *} > "${MOCK_PACKAGE_STATE}"
   voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
     fail "DNF install over ${installed% *} was rejected: ${VOCO_INSTALL_ERROR}"
-  grep -Fxq $'dnf\t'"${installed#* } -y ${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
-    fail "installer did not ask DNF to ${installed#* } over ${installed% *}"
+  grep -Fxq $'dnf\t'"${installed##* } -y ${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
+    fail "installer did not ask DNF to ${installed##* } over ${installed% *}"
 done
 if grep -Eq $'^rpm\t(-i|-U|--install|--upgrade)' "${MOCK_PACKAGE_LOG}"; then
   fail "installer bypassed DNF dependency resolution"

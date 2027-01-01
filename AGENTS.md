@@ -1377,7 +1377,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
   reinstall a release that is unpacked but not configured, as after a package's
   script failed, and `dnf reinstall` installs nothing where that release isn't
-  installed. Decide again before APT's second run under sudo-rs.
+  installed. Where rpm lists this release beside an earlier one, as after a DNF
+  that was stopped at its very end, only `dnf reinstall` leaves one. Decide again
+  before APT's second run under sudo-rs.
 - What would make an installation pointless stops the installer before the
   download: a system VOCO can't run on, an account that isn't allowed to use
   `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
