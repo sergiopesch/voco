@@ -24,7 +24,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use update_verify::{
     PackageKind, Version, CHECKSUMS, MAX_MANIFEST_BYTES, MAX_PACKAGE_BYTES, SIGNATURE,
 };
@@ -227,7 +227,8 @@ fn installed_text(kind: PackageKind) -> Option<String> {
 }
 
 /// Exactly `apt-get install` or `dnf install` on the staged copy. APT waits up
-/// to two minutes for another program's lock, such as an automatic update's.
+/// to two minutes for another program's lock, such as an automatic update's;
+/// for DNF, `install` waits.
 fn install_command(kind: PackageKind, package: &Path) -> Command {
     let mut command = match kind {
         PackageKind::Deb => {
@@ -291,22 +292,77 @@ fn run_to_the_end(
     status
 }
 
+/// The file that rpm locks for a transaction. DNF waits for another DNF, but
+/// where any other program holds this lock it fails at once without a terminal,
+/// and it has no option to wait.
+fn rpm_lock() -> Option<PathBuf> {
+    let output = system_command("/usr/bin/rpm")
+        .args(["--eval", "%{_dbpath}"])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let folder = PathBuf::from(OsStr::from_bytes(output.stdout.trim_ascii_end()));
+    folder.is_absolute().then(|| folder.join(".rpm.lock"))
+}
+
+/// Whether another program holds rpm's lock `path`, which this leaves alone.
+fn is_held(path: &Path) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    // SAFETY: flock is plain data; fcntl only fills it in, for an open file.
+    unsafe {
+        let mut lock: libc::flock = std::mem::zeroed();
+        lock.l_type = libc::F_WRLCK as libc::c_short;
+        libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut lock) == 0
+            && lock.l_type != libc::F_UNLCK as libc::c_short
+    }
+}
+
+/// Wait until no other program holds `lock`. False once `end` has passed.
+fn wait_for(lock: &Path, end: Instant) -> bool {
+    while is_held(lock) {
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    true
+}
+
 fn install(kind: PackageKind, package: &Path) -> Outcome {
+    let lock = match kind {
+        PackageKind::Deb => None,
+        PackageKind::Rpm => rpm_lock(),
+    };
+    // As long as APT waits for its lock.
+    let end = Instant::now() + Duration::from_secs(120);
     // The package manager's own output goes to VOCO's log, never to stdout,
     // which carries only the stages.
-    let status = run_to_the_end(install_command(kind, package), io::stderr()).map_err(|error| {
-        (
-            INSTALL_FAILED,
-            format!("can't run the package manager: {error}"),
-        )
-    })?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err((
-            INSTALL_FAILED,
-            format!("the package manager exited with {status}"),
-        ))
+    install_once_free(lock.as_deref(), end, || {
+        run_to_the_end(install_command(kind, package), io::stderr())
+    })
+}
+
+/// Run `install` once no other program holds `lock`, and once more where one
+/// took it before DNF came to its transaction.
+fn install_once_free(
+    lock: Option<&Path>,
+    end: Instant,
+    mut install: impl FnMut() -> io::Result<ExitStatus>,
+) -> Outcome {
+    let failed = |reason: String| Err((INSTALL_FAILED, reason));
+    let mut again = true;
+    loop {
+        if lock.is_some_and(|lock| !wait_for(lock, end)) {
+            return failed("another program is still installing software".into());
+        }
+        match install() {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(_) if again && lock.is_some_and(is_held) => again = false,
+            Ok(status) => return failed(format!("the package manager exited with {status}")),
+            Err(error) => return failed(format!("can't run the package manager: {error}")),
+        }
     }
 }
 
@@ -575,7 +631,7 @@ mod tests {
         let (sender, lines) = mpsc::channel();
         let mut command = system_command("/bin/sh");
         command.args(["-c", "sleep 20 & echo $!; exit 3"]);
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let status = run_to_the_end(command, Lines(sender)).unwrap();
         assert!(started.elapsed() < Duration::from_secs(15));
         assert_eq!(status.code(), Some(3));
@@ -585,6 +641,80 @@ mod tests {
             unsafe { libc::kill(service.trim().parse().unwrap(), libc::SIGKILL) },
             0
         );
+    }
+
+    #[test]
+    fn dnf_waits_for_a_program_that_holds_rpms_lock() {
+        let folder = Dir::new(0o700);
+        let lock = folder.0.join(".rpm.lock");
+        // As rpm locks it, until its stdin ends or the seconds are over.
+        let hold = |seconds: &str| {
+            let mut holder = Command::new("python3")
+                .args(["-c", "import fcntl, select, sys\nlock = open(sys.argv[1], 'w')\nfcntl.lockf(lock, fcntl.LOCK_EX)\nprint(flush=True)\nselect.select([0], [], [], float(sys.argv[2]))"])
+                .arg(&lock)
+                .arg(seconds)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut line = [0; 1];
+            holder
+                .stdout
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut line)
+                .unwrap();
+            holder
+        };
+        let shell = |code: &str| Command::new("/bin/sh").args(["-c", code]).status();
+        let soon = || Instant::now() + Duration::from_secs(30);
+        assert!(!is_held(&lock), "no such file");
+
+        let mut holder = hold("30");
+        assert!(is_held(&lock));
+        let ended = install_once_free(Some(&lock), Instant::now(), || unreachable!());
+        assert_eq!(
+            ended.unwrap_err(),
+            (
+                INSTALL_FAILED,
+                "another program is still installing software".into()
+            )
+        );
+        drop(holder.stdin.take());
+        holder.wait().unwrap();
+        assert!(!is_held(&lock));
+
+        let mut holder = hold("1");
+        install_once_free(Some(&lock), soon(), || {
+            assert!(!is_held(&lock), "DNF started while the lock was held");
+            shell("exit 0")
+        })
+        .unwrap();
+        holder.wait().unwrap();
+
+        // Taken between the look and DNF's transaction, once and then again.
+        for held in [1, 2] {
+            let mut holders = Vec::new();
+            let ended = install_once_free(Some(&lock), soon(), || {
+                if holders.len() < held {
+                    holders.push(hold("1"));
+                    shell("exit 1")
+                } else {
+                    shell("exit 0")
+                }
+            });
+            assert_eq!(ended.is_ok(), held == 1, "{ended:?}");
+            for mut holder in holders {
+                holder.wait().unwrap();
+            }
+        }
+        // Any other failure is DNF's own.
+        let mut runs = 0;
+        let ended = install_once_free(Some(&lock), soon(), || {
+            runs += 1;
+            shell("exit 1")
+        });
+        assert!(ended.is_err() && runs == 1);
     }
 
     #[test]

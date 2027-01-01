@@ -872,8 +872,9 @@ voco_dpkg_locked() {
   grep -q ":${inode} " /proc/locks 2>/dev/null
 }
 
-# DNF waits for another program's transaction without a word and without end, so
-# the installer waits first, as long as APT does, and says so.
+# rpm waits for another program's transaction without a word and without end, and
+# so does DNF, unless the other program is DNF too. So the installer waits first,
+# as long as APT does, and says so.
 voco_wait_for_rpm() {
   local lock said=false end=$((SECONDS + 120))
   lock="${1:-$(rpm --eval '%{_dbpath}' </dev/null 2>/dev/null)/.rpm.lock}"
