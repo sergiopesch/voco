@@ -228,27 +228,28 @@ focuses every window it maps would give the keyboard straight back for ever, so
 each hand-back is remembered for two seconds, one after another, and with eight
 remembered the window is left alone (`step`). With three, an app on MATE or
 Cinnamon that closed four windows at once left the keyboard with VOCO. Nine
-closed at once look like such a window manager, so a window left alone looks once
-more two and a half seconds later, and only once until every hand-back is
-forgotten. As long
-as the hidden window has the keyboard, for whichever reason, every paste is
-`no-mutation`, checked with the lock before the copy and again just before the
-keys (`check_own_window`): the text would go into VOCO's own window and count as
-typed. The same holds while no app's window has the keyboard, as before the
-first one opens or once the only one has closed, whether or not VOCO's had it in
-between: hidden on another workspace, it never does. Mutter then keeps the
-keyboard in a window of its own off the screen, where a desktop shows icons
-the window manager gives it to their window, which has EWMH's desktop type, and
-dwm, bspwm and others leave it at the screen itself, whose keys go to the
-window under the pointer or to none (`Keyboard::Nobody`). The text would be
-lost in all three. It waits for the next
-window that gets the keyboard, and Stop copies what still waits. A text box on
-the desktop, as a note's or a file's new name, looks the same to the X server,
-so its words wait too: Stop's copy keeps them, and a paste among the icons would
-lose them. So do words for a launcher that only grabs the keys, as rofi and
-dmenu do, while no window is open. Whether someone holds a grab can't decide
-it: GNOME's overview holds one too, and before anything is typed there a paste
-is lost. Once mapped again, the window asks again to be left out of the
+closed at once look like such a window manager, so a window left alone looks
+once more two and a half seconds later, and only once until every hand-back is
+forgotten. As long as the hidden window has the keyboard, for whichever reason,
+no paste goes out: the text would go into VOCO's own window and count as typed.
+VOCO waits up to 3 s before the copy (`wait_for_app`). Then the paste is
+`no-mutation` with `heldBack` `no-app`, VOCO notifies that it waits, and every
+later try looks once. It looks again with the lock, before the copy and just
+before the keys (`check_app`). The same holds while no app's window has the
+keyboard, as before the first one opens or once the only one has closed, whether
+or not VOCO's had it in between: hidden on another workspace, it never does.
+Mutter then keeps the keyboard in a window of its own off the screen, where a
+desktop shows icons the window manager gives it to their window, which has
+EWMH's desktop type, and dwm, bspwm and others leave it at the screen itself,
+whose keys go to the window under the pointer or to none (`Keyboard::Nobody`).
+The text would be lost in all three. It waits for the next window that gets the
+keyboard, and Stop copies what still waits, as does a failed microphone. A text
+box on the desktop, as a note's or a file's new name, looks the same to the X
+server, so its words wait too: Stop's copy keeps them, and a paste among the
+icons would lose them. So do words for a launcher that only grabs the keys, as
+rofi and dmenu do, while no window is open. Whether someone holds a grab can't
+decide it: GNOME's overview holds one too, and before anything is typed there a
+paste is lost. Once mapped again, the window asks again to be left out of the
 taskbar and the pager: Mutter clears the state of a window that is unmapped, and
 GNOME would announce "VOCO is ready" and list the hidden window in Alt+Tab and
 the overview. It asks on the GDK window, since
@@ -515,7 +516,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   destination token, focus probe, terminal detection or per-app route. A paste
   waits because of where the keyboard is only while no text field can have it:
   on X11 at VOCO's own hidden window or at no app's window, the desktop's icons
-  included (`check_own_window`), and with GNOME Shell itself (below).
+  included (`wait_for_app`), and with GNOME Shell itself (below).
   Desktop setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
   and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
@@ -1202,9 +1203,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   failure adds no words.
 - A failed microphone ends the dictation without a Stop, and the words it hadn't
   typed are dropped, as a rule the last letter. But words that wait for an app to
-  take the last paste (`DictationStream.waiting`) can be the whole dictation, and
-  VOCO said that a Stop copies them, so they are copied, or kept in Review, as at
-  Stop.
+  take the last paste, for GNOME Shell or for an app to get the keyboard
+  (`DictationStream.waiting`) can be the whole dictation, and VOCO said that a Stop
+  copies them, so they are copied, or kept in Review, as at Stop.
 - When a desktop dictation's whole final text went out, with no cancel or
   failed or uncertain paste, and it ends a sentence (`endsSentence`: . ? ! or …,
   perhaps before closing quotes or brackets), Stop pastes one space on its own
