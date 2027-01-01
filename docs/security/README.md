@@ -411,8 +411,15 @@ that setup adds and Reset removes, so the focused app never receives it. VOCO
 adds or moves that entry only when no other GNOME shortcut uses the keys, and
 never changes another. Its command only calls the running VOCO's `Toggle`. On X11 VOCO types through its own connection to the X server, as for the
 packages. Until `login-session-observe` is connected, logind refuses
-the snap, and it sends no paste keys; until `audio-record` is connected, the
-snap opens no microphone and names the `snap connect` command.
+the snap, which then can't see the screen lock: it sends no paste keys and opens
+no microphone, not for the voice test, Say it or the microphone test either.
+Taken away while VOCO listens, it closes the microphone within two seconds, as a
+lock does. Until `audio-record` is connected, the snap opens no microphone and
+names the `snap connect` command.
+An update that goes in during a dictation takes away VOCO's right to change the
+old revision's folder, so that dictation's checkpoint stays there until snapd
+removes the revision. snapd copied it for the new revision, which offers its
+text in Review.
 
 ## Chromium extension
 

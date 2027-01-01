@@ -72,6 +72,8 @@ interface ControlPanelProps {
   onDraftStateChange?: (dirty: boolean) => void;
   onShortcutCaptureChange?: (active: boolean) => void;
   closeRequestId?: number;
+  /** Goes up when the microphone test must close its microphone. */
+  soundCheckStops?: number;
   requestedSection: PanelSection;
   requestedSectionRequestId: number;
   selectedDeviceId: string | null;
@@ -196,6 +198,7 @@ export function ControlPanel({
   onDraftStateChange,
   onShortcutCaptureChange,
   closeRequestId = 0,
+  soundCheckStops = 0,
   requestedSection,
   requestedSectionRequestId,
   selectedDeviceId,
@@ -433,6 +436,9 @@ export function ControlPanel({
   }, [surface, activeSection]);
 
   useEffect(() => { setMicrophoneChecked(false); }, [selectedDeviceId]);
+
+  // The same page, with Test microphone in the test's place.
+  useEffect(() => { setActiveSection((section) => section === "Audio" ? "General" : section); }, [soundCheckStops]);
 
   useEffect(() => {
     if (surface === "settings") {

@@ -476,7 +476,8 @@ every route, and neither a shortcut nor the Chromium extension starts dictation.
 stops it and notifies "Dictation stopped"; words it couldn't type go to the
 clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open. The voice
-test and Say it end the same way.
+test and Say it end the same way, with a notification only where the stop brings
+a reason of its own (`stop_detail`), since no locked screen explains that one.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
 keyboard", with only Shift and Insert. VOCO creates it at startup in a Wayland
@@ -946,8 +947,11 @@ from the token in the background (8–90 ms on GNOME 50), and
 after Stop's last paste and space; the lock watch, a replaced renderer and exit
 close it too. GNOME
 shows its orange remote-access icon while a session exists. Its Stop closes the
-session: the `Closed` signal clears it and sends the tray's stop request, so the
-dictation ends as Stop does and copies the rest. A paste sends Shift, Insert
+session, and so does GNOME's lock screen: the `Closed` signal clears it and asks
+the renderer to stop, so the dictation ends as Stop does and copies the rest.
+GNOME tells logind of the lock only after that, so the snap reads the lock when
+its dictation has already ended. The renderer then says that the screen locked
+if the session was closed under a recording less than five seconds before. A paste sends Shift, Insert
 and their releases; one before the session has started waits up to 400 ms, then
 typed nothing.
 
@@ -1051,14 +1055,25 @@ only once it is, so a refusal logs no AppArmor denial at each poll. So
 `voco --check-desktop-input` sees the refusal, and a plug connected a moment
 ago counts at once. The once-a-second read stops at its first refusal for the
 same reason, and goes on once a paste check, or a look at the plug every ten
-seconds, finds logind answering again.
+seconds, finds logind answering again. That first refusal, whichever question
+logind refused, also stops a dictation as a lock does (`Locker::Unseen`): no lock
+could stop it from then on. The one timer that reads every session the snap
+follows says so once, however many there are, and the stop brings its own
+sentence, since no screen locked. It never counts as a lock, so a later press
+reaches the paste check, which names the `snap connect` command. A snap that
+started without the plug has bound no session to read yet: its watch tries again
+within a second of logind answering (`wait_for_logind`), whichever check asked,
+and not only when its wait of up to 30 s is over. A try that logind answered
+without naming a session to follow is repeated no sooner than elsewhere.
 
 Until the store auto-connects `login-session-observe` and `audio-record`, a user
-connects them. So before each recording, the voice test and Say it included, the snap
-asks `snapctl is-connected audio-record` (`microphone_access`): while the plug
+connects them. The voice test, Say it and the microphone test paste nothing, so
+no paste check refuses them: `recording_access`, which each asks as it starts,
+refuses one while logind refuses the snap, since no lock could stop it. Before
+that it asks `snapctl is-connected audio-record` (`microphone_access`): while the plug
 isn't connected, the recording fails before any microphone opens and names
-`snap connect voco:audio-record`. A `snapctl` that can't answer leaves the
-capture to report its own failure. Native capture asks the same before it
+`snap connect voco:audio-record`. A `snapctl` that can't answer, as while snapd
+is stopped, leaves the capture to report its own failure. Native capture asks the same before it
 connects to PipeWire, which settles what a snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
@@ -1071,8 +1086,26 @@ server nothing and leaves the recording to its window. WebKit lists its
 microphones once, through its own PipeWire connection, so there a plug
 connected after VOCO started needs a restart. Its remedy says to quit and reopen VOCO after `snap connect`, and a
 plug connected since startup is refused with "Quit VOCO and open it again" until
-VOCO restarts. The microphone test and the access retry ask the same before
-they open a microphone.
+VOCO restarts. The microphone test and the access retry, which Settings offers
+where the window records, ask `recording_access` before they open a microphone,
+and in the snap a lock also closes the one the test holds open for its level.
+
+snapd can update the snap under a running VOCO. The snap's AppArmor profile
+allows changes only in the folder of the revision it was loaded for, so the old
+process still runs and reads but can save nothing: not a setting, a
+dictation's checkpoint or the restore token GNOME replaces at each session, which
+the new VOCO would then ask for again. `confinement::replaced` compares the
+folder it runs from (`SNAP`) with the `current` link beside it, which is read at
+each question, and takes a missing link, as for a moment during an update, for no
+answer. A replaced VOCO reports desktop input and the microphone as unavailable,
+so each start is refused with `REPLACED_DETAIL`, and a refused save of the
+settings gives it as the reason. A dictation that was running isn't stopped:
+`finish_crash_journal` returns true where the checkpoint had to stay, and the
+renderer says **VOCO was updated** once instead of calling the dictation
+interrupted. It may still lose its last words: in a virtual machine the end of one
+was neither typed nor copied, for a reason not yet known. The checkpoint snapd
+copied for the new revision holds the words up to the update, and the reopened
+VOCO offers them in Review.
 
 The snap can't ask GNOME Shell about extensions, nor enable one, so
 `panel_setup.rs` reports its companion active once it asks for work, and

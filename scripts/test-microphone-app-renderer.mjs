@@ -14,9 +14,12 @@ try {
     await routeTauriModules(page, 'export async function invoke(name) { if (name === "native_capture_capabilities") return {enabled:false}; if(name === "get_crash_journal_epoch") return 1; if(name.endsWith("_crash_journal")) return; throw new Error("Unexpected native command: " + name); }');
     await routeAppShell(page, isolatedShell);
     await installRendererMocks(page);
+    await page.addInitScript(() => {
+        if (new URLSearchParams(location.search).get('store') === '1') window.nativeHandlers.storeUpdates = () => true;
+    });
     // Each case starts a fresh App and enters the actual Microphone settings.
-    const load = async (failPreview = false, resumeMode = 'normal') => {
-        await page.goto(origin + '/app-microphone-check');
+    const load = async (failPreview = false, resumeMode = 'normal', query = '') => {
+        await page.goto(origin + '/app-microphone-check' + query);
         await page.waitForFunction(() => window.store?.getState().availableDevices.length === 1);
         await page.evaluate(({failPreview, resumeMode}) => {
             window.store.getState().setSurface('settings');
@@ -249,6 +252,24 @@ try {
     assert.notEqual(await page.evaluate(() => window.store.getState().availableDevices[0]?.deviceId), 'obsolete');
     results.push({
         case: 'enumeration-after-unmount',
+        passed: true
+    });
+    // The snap's lock ends the test as Test microphone began it. While VOCO
+    // can't see the lock, no other test opens a microphone.
+    await load(false, 'normal', '?store=1');
+    await page.waitForFunction(() => window.tracks.at(-1)?.readyState === 'live');
+    const opened = await page.evaluate(() => {
+        window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } });
+        return window.tracks.length;
+    });
+    await page.waitForFunction(() => window.tracks.every(track => track.readyState === 'ended'), null, {timeout: 2000});
+    const unseen = "The VOCO snap can't see whether the screen is locked, so it opens no microphone.";
+    await page.evaluate(detail => { window.nativeHandlers.recordingAccess = () => ({ allowed: false, detail }); }, unseen);
+    await page.getByRole('button', { name: 'Test microphone', exact: true }).click();
+    await page.getByText(unseen, { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.tracks.length), opened);
+    results.push({
+        case: 'the-snaps-sound-check-ends-at-the-lock',
         passed: true
     });
     // The actual ControlPanel owns the preview stream. Retry first probes and closes

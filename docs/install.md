@@ -128,6 +128,12 @@ it.
 - **Other Wayland desktops:** it can't type, and setup says so. Use the Debian
   package or the RPM.
 
+**With a screen reader, install the [Debian package](#guided-install), not the
+snap.** A screen reader finds the snap's window but nothing in it, neither
+setup nor Settings: confinement refuses the part of WebKit that draws the window
+its name on the desktop's accessibility bus, and no permission allows it. The
+Debian package isn't confined, and there a screen reader finds every control.
+
 The snap also leaves out the IBus input source and the Chromium extension. Its
 settings live in `~/snap/voco`, apart from the packages', so moving between the
 snap and a package starts setup again. Install only one of them: both claim the
@@ -136,7 +142,10 @@ installer stops before its download while the snap is installed.
 
 The Snap Store updates the snap in the background. While VOCO runs, snapd holds
 an update back and notifies you that it is pending: choose **Quit VOCO** in the
-tray or panel menu so the update can apply, then open VOCO again.
+tray or panel menu so the update can apply, then open VOCO again. snapd waits
+14 days at most. Then the update goes in while VOCO runs, and VOCO starts no
+dictation until you do the same: it says **VOCO was updated. Quit VOCO and open
+it again.**
 
 If you turn off the microphone or session permission, VOCO says which one it
 needs. Turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or run

@@ -524,6 +524,15 @@ try {
       await page.getByText('No speech detected.',{exact:false}).waitFor();
       await noOutput();
       results.push({case:'silence-does-not-complete-onboarding',passed:true});
+      // A stop for the lock that brings its own reason says it in setup too.
+      await loadTest();
+      await page.getByRole('button',{name:'Start test',exact:true}).click();
+      await page.waitForFunction(()=>window.ack===4);
+      const unseen='VOCO stopped listening because the snap can no longer see whether the screen is locked.';
+      await page.evaluate(detail=>{window.calls=[];window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail}});},unseen);
+      await page.waitForFunction(()=>window.store.getState().status==='idle');
+      assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',unseen]]);
+      results.push({case:'a-stop-for-the-lock-says-its-reason-in-setup',passed:true});
       await loadTest();
       await page.evaluate(()=>{window.silentFixture=true;window.mutedFixture=true;});
       await page.getByRole('button',{name:'Start test',exact:true}).click();
@@ -574,21 +583,24 @@ try {
       await noOutput();
       results.push({case:'alt-d-stops-test-and-keeps-setup-open',passed:true});
       // The test shows "starting" and its microphone isn't open yet. The person's
-      // shortcut there finishes the test once it is; the screen lock opens none.
-      for (const [trigger, begins] of [[null, 1], ['session:locked', 0]]) {
+      // shortcut there finishes the test once it is; the screen lock opens none,
+      // and says why only where its stop brings a reason.
+      for (const [trigger, begins, detail] of [[null, 1], ['session:locked', 0], ['session:locked', 0, 'One of your desktops was locked.']]) {
         await loadTest();
         await page.evaluate(() => {
-          const held=new Promise(resolve=>{window.releaseMicrophoneAccess=resolve;});
-          window.nativeHandlers.microphoneAccess=async()=>{await held;return {allowed:true};};
+          const held=new Promise(resolve=>{window.releaseRecordingAccess=resolve;});
+          window.nativeHandlers.recordingAccess=async()=>{await held;return {allowed:true};};
         });
         await page.getByRole('button',{name:'Start test',exact:true}).click();
         await page.waitForFunction(()=>window.store.getState().status==='starting');
-        await page.evaluate(trigger=>window.listeners['voco:toggle-dictation']({payload:trigger?{triggerId:trigger,action:'stop'}:null}),trigger);
+        await page.evaluate(stop=>window.listeners['voco:toggle-dictation']({payload:stop}),trigger?{triggerId:trigger,action:'stop',detail}:null);
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-        await page.evaluate(()=>window.releaseMicrophoneAccess());
+        await page.evaluate(()=>window.releaseRecordingAccess());
         await page.waitForFunction(()=>window.store.getState().status==='idle');
         assert.equal(await page.evaluate(()=>window.nativeCommands.filter(c=>c.name==='native_capture_begin').length),begins,
           `A voice test stopped by ${trigger??'the shortcut'} as it starts must open the microphone ${begins} time(s)`);
+        if(trigger)assert.equal(await page.evaluate(()=>window.store.getState().captureNotice),detail??'VOCO stopped listening when the screen locked.');
+        assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),detail?[['showNotification','Dictation stopped',detail]]:[]);
         assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
         await noOutput();
       }
@@ -973,6 +985,33 @@ try {
       assert.deepEqual(await page.evaluate(()=>window.calls.filter(call=>call[0]==='showNotification').map(call=>call.slice(1))),[[title,body]],end);
       expected.push(end+'-keeps-the-next-dictation-from-starting');record(expected.at(-1));
     }
+    // The snap stops a dictation with no lock to blame when it can no longer
+    // see one, and says that instead of that the screen locked.
+    await activate();const blind='VOCO stopped listening because the snap can no longer see whether the screen is locked.';
+    await page.evaluate(detail=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail}}),blind);
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',blind]]);
+    expected.push('a-stop-for-the-lock-says-the-reason-it-brings');record(expected.at(-1));
+    // GNOME closes the snap's typing session at the lock, before VOCO can read
+    // that the screen is locked: the dictation ends at once and the lock, read
+    // later, still says why. GNOME's own Stop closes it too, with no lock.
+    const stopEvent=triggerId=>page.evaluate(triggerId=>window.listeners['voco:toggle-dictation']({payload:{triggerId,action:'stop'}}),triggerId);
+    const stoppedNotices=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1,3)));
+    await activate();await stopEvent('typing:closed');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
+    assert.deepEqual(await stoppedNotices(),[]);
+    await stopEvent('session:locked');
+    await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'));
+    // One lock is one notice, and a person's own Stop before a lock is none.
+    await stopEvent('session:locked');await page.waitForTimeout(100);
+    assert.deepEqual(await stoppedNotices(),[['Dictation stopped','VOCO stopped listening when the screen locked.']]);
+    await activate();await stopEvent('tray:stop');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    await stopEvent('session:locked');await page.waitForTimeout(100);
+    assert.deepEqual(await stoppedNotices(),[]);
+    expected.push('a-lock-read-after-gnome-closed-the-typing-session-is-named');record(expected.at(-1));
     await activate();await page.evaluate(()=>window.transcriptionError=true);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);

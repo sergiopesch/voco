@@ -58,7 +58,7 @@ import {
   deriveStatusLabel,
 } from "@/lib/dictationPresentation";
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
-import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, LOCK_AFTER_CLOSE_MS, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
 import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
@@ -277,9 +277,12 @@ export function App() {
     id: number;
   }>({ section: "General", id: 0 });
   const [closeRequestId, setCloseRequestId] = useState(0);
+  const [soundCheckStops, setSoundCheckStops] = useState(0);
   const draftsDirtyRef = useRef(false);
   const shortcutCaptureRef = useRef(false);
   const shortcutCaptureReleasedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** When GNOME last ended a dictation by closing the snap's typing session. */
+  const typingClosedAtRef = useRef(Number.NEGATIVE_INFINITY);
   const handleDraftStateChange = useCallback((dirty: boolean) => {
     draftsDirtyRef.current = dirty;
   }, []);
@@ -381,6 +384,8 @@ export function App() {
           stopSession !== `${runtimeStatusEpoch}:${dictationSessionId}`) return false;
       return toggle(triggerId, action, dictationSessionId);
     }
+    // In the snap the lock ends the sound check as it ends a recording.
+    if (triggerId === "session:locked" && updatesByStore) setSoundCheckStops((stops) => stops + 1);
     const rejectBrowserStart = () => {
       if (action === "start" && isBrowserTrigger(triggerId)) {
         void releaseBrowserRecording(triggerId).catch(() => {});
@@ -411,12 +416,16 @@ export function App() {
     // The lock's Stop keeps its own id: it cancels a start in flight, where a
     // person's waits for the microphone to open.
     const locked = triggerId === "session:locked";
+    const sayStopped = () => showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {});
+    // The window shows what the voice test or Say it heard. Where no locked
+    // screen says why it ended, the lock's own `detail` does.
     if (currentState.surface === "onboarding" && currentState.dictationPurpose === "onboarding" && isDictationActive(currentState.status)) {
       if (!canStopOnboardingTest(triggerId)) {
         rejectBrowserStart();
         return true;
       }
-      toggle(locked ? triggerId : "onboarding:test", "stop");
+      toggle(locked ? triggerId : "onboarding:test", "stop", undefined, detail);
+      if (detail) await sayStopped();
       return true;
     }
     // The shortcut ends a Say it check the way it ends dictation.
@@ -425,7 +434,8 @@ export function App() {
         rejectBrowserStart();
         return true;
       }
-      toggle(locked ? triggerId : "words:check", "stop");
+      toggle(locked ? triggerId : "words:check", "stop", undefined, detail);
+      if (detail) await sayStopped();
       return true;
     }
     const currentSurface = currentState.surface;
@@ -452,7 +462,14 @@ export function App() {
     // session has begun counts here too: a Stop that comes in that moment, as
     // the screen lock's does, is queued for it and never dropped.
     const dictationActive = isDictationActive(currentState.status) || dictationInProgress();
-    if (!dictationActive && action === "stop") return true;
+    // GNOME's lock closed the typing session first, which ended the dictation,
+    // so what is left for the lock is to say why.
+    const endedAtLock = triggerId === "session:locked" && performance.now() - typingClosedAtRef.current < LOCK_AFTER_CLOSE_MS;
+    if (triggerId === "session:locked") typingClosedAtRef.current = Number.NEGATIVE_INFINITY;
+    if (!dictationActive && action === "stop") {
+      if (endedAtLock) await sayStopped();
+      return true;
+    }
     const captureState = useStore.getState();
     if (!dictationActive && captureState.captureBackendMode !== "webkit") {
       const request = { cancelled: false, triggerId };
@@ -485,11 +502,10 @@ export function App() {
       return true;
     }
     const stopped = toggle(triggerId, action, undefined, detail);
-    if (triggerId === "session:locked" && stopped) {
-      await showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {});
-    }
+    if (triggerId === "typing:closed" && stopped) typingClosedAtRef.current = performance.now();
+    if (triggerId === "session:locked" && (stopped || endedAtLock)) await sayStopped();
     return true;
-  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle]);
+  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle, updatesByStore]);
   const handleStartTest = useCallback(async () => {
     const state = useStore.getState();
     if (startRequestRef.current || isDictationActive(state.status) || state.surface !== "onboarding") return;
@@ -1362,6 +1378,7 @@ export function App() {
         onDraftStateChange={handleDraftStateChange}
         onShortcutCaptureChange={handleShortcutCaptureChange}
         closeRequestId={closeRequestId}
+        soundCheckStops={soundCheckStops}
         requestedSection={settingsRequest.section}
         requestedSectionRequestId={settingsRequest.id}
         selectedDeviceId={selectedDeviceId}

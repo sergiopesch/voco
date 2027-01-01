@@ -3298,6 +3298,7 @@ pub fn run() -> Result<(), String> {
             update_install::update_install_status,
             update_install::dismiss_update_install,
             confinement::microphone_access,
+            confinement::recording_access,
             processor::speech_processor_problem,
             crash_recovery::list_crash_recovery,
             crash_recovery::get_crash_journal_epoch,
@@ -3408,7 +3409,7 @@ pub fn run() -> Result<(), String> {
                 // dictation and ignores it otherwise, so a lock never starts one.
                 desktop_session::watch_lock(move |said| {
                     trace_hotkey_event("session_locked_stop", Some(said));
-                    // GNOME doesn't end a remote desktop session at the lock.
+                    // GNOME closed it at its own lock, but not for the rest.
                     portal_keys::end();
                     // A toggle still waiting for the renderer came before the lock.
                     if let Ok(mut pending_backend) = PENDING_TOGGLE_BACKEND.lock() {

@@ -129,7 +129,7 @@ export interface DictationRecordingEnv {
   debugNativeCaptureEnabled: () => Promise<boolean>;
   beginNativeCapture: typeof beginNativeCapture;
   releaseBrowserRecording: (triggerId: string) => Promise<void>;
-  microphoneAccess: () => Promise<MicrophoneAccess>;
+  recordingAccess: () => Promise<MicrophoneAccess>;
   speechProcessorProblem: () => Promise<string | null>;
 }
 
@@ -190,7 +190,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     debugNativeCaptureEnabled,
     beginNativeCapture,
     releaseBrowserRecording,
-    microphoneAccess,
+    recordingAccess,
     speechProcessorProblem,
   } = env;
 
@@ -219,6 +219,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const finished = owned.finish().finally(() => {
       clearTimeout(timer);
       if (owned.cleanupComplete && journal === owned) journal = null;
+      if (owned.leftByUpdate && journalTold !== owned) {
+        journalTold = owned;
+        void showNotification("VOCO was updated", "Quit VOCO and open it again.").catch(() => {});
+      }
     });
     const cleanup = finished.catch(() => {});
     journalCleanup = cleanup;
@@ -465,7 +469,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           throw new Error("Desktop dictation is unavailable. Complete desktop input setup before recording.");
         }
         if (!paste.available) {
-          startFailureTitle = "Dictation setup incomplete";
+          startFailureTitle = paste.updated ? "Dictation could not start" : "Dictation setup incomplete";
           destinationSetupFailure = true;
           traceDictationEvent("dictation_desktop_paste_unavailable").catch(() => {});
           throw new Error(paste.detail);
@@ -487,9 +491,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       clearTranscript();
       setStatus("starting");
       startFailureTitle = "Microphone could not start";
-      // The snap opens no microphone until its audio-record plug is connected.
-      // Any other answer, or none, leaves the capture to report its own failure.
-      const access = await microphoneAccess().catch(() => null);
+      // The snap opens no microphone until its audio-record plug is connected,
+      // nor while no lock could stop the recording. Any other answer, or none,
+      // leaves the capture to report its own failure.
+      const access = await recordingAccess().catch(() => null);
       assertOutputAllowed(startingSessionId);
       if (access?.allowed === false) throw new Error(access.detail ?? "Microphone access is blocked.");
       const captureSelection = captureSelectionRef.current?.() ?? { backend: "webkit" as const };

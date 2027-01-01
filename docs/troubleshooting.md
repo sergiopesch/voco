@@ -182,6 +182,11 @@ stops it, and it says **VOCO stopped listening because one of your desktops on
 this computer was locked or no longer in front**. The shortcut then says what to
 do, as in [The shortcut does nothing](#the-shortcut-does-nothing).
 
+The snap also stops a dictation when you turn its session permission off, and
+says **VOCO stopped listening because the snap can no longer see whether the
+screen is locked**. Turn the permission on again, as in
+[The VOCO snap](#the-voco-snap), then start again.
+
 If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it
 sees and gives a lock script for any other.
@@ -520,15 +525,26 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | `The VOCO snap can't use the microphone yet. …, then try again.` | In Settings, open **Apps**, then **VOCO**, and allow the microphone. Or run `snap connect voco:audio-record`, which asks for your password. Then start dictation again. |
 | `The VOCO snap can't use the microphone yet. … Then quit VOCO and open it again.` | In an X11 session, a VOCO that couldn't use the microphone when it started lists microphones once, at startup. Allow the microphone in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:audio-record`. Then quit VOCO and open it again. |
 | `The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. …` | Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then dictate again. VOCO checks the session before each paste. |
+| `The VOCO snap can't see whether the screen is locked, so it opens no microphone. …` | The voice test, **Say it** and **Test microphone** need the same permission: nothing else could close the microphone when the screen locks. Allow it as above, then try again. |
+| `VOCO stopped listening because the snap can no longer see whether the screen is locked. …` | Its session permission was turned off while VOCO listened, for a dictation, the voice test or **Say it**, so VOCO could no longer stop when the screen locks. Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then start again. |
+| `VOCO was updated. Quit VOCO and open it again.` | The Snap Store updated VOCO while it ran, and the running one can't save anything any more. Choose **Quit VOCO** in the tray or panel menu, then open VOCO again. If a dictation was under way, check its last words; **Review** in the new VOCO has them up to the update. |
 | `VOCO types into your apps through GNOME, which asks you once. …` | Choose **Allow typing** in setup or on the **Help** page. In GNOME's **Remote Desktop** dialog, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `GNOME didn't remember the permission. …` | **Remember This Selection** was unticked in GNOME's dialog, so its answer counted once only. Choose **Allow typing** again, leave that box ticked, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `VOCO isn't allowed to type yet. …` | The same: choose **Allow typing** on the **Help** page and allow it in GNOME's dialog. |
 | `GNOME's Stop ended VOCO's typing, so it sent no paste keys.` | You chose **Stop** on GNOME's orange icon. VOCO stopped and copied the rest of your words; paste them with Shift+Insert or Ctrl+V. The next dictation connects again by itself. |
 | `The VOCO snap types only on GNOME and in X11 sessions. …` | The snap can't type on other Wayland desktops. Install the `.deb` or RPM from VOCO's [GitHub releases](https://github.com/sergiopesch/voco/releases) instead. |
 
+A screen reader reads nothing in the snap's window, and no permission changes
+that. Install the `.deb` instead, as in
+[Snap Store](install.md#snap-store).
+
 The Snap Store updates the snap. While VOCO runs, snapd holds an update back and
 notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu
-so the update can apply, then open VOCO again.
+so the update can apply, then open VOCO again. After 14 days the update goes in
+even while VOCO runs, as
+[Snapcraft's page on refresh awareness](https://snapcraft.io/docs/explanation/how-snaps-work/refresh-awareness/)
+describes, and the VOCO that still runs has to be reopened before it dictates
+again.
 
 ## Performance logs
 

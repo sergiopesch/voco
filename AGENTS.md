@@ -623,7 +623,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   paste and space, at a lock, when the renderer is replaced and at quit; it never
   holds one while idle. GNOME shows its orange remote-access icon while a session
   exists, at least 5 s, and its Stop closes the session: VOCO then stops the
-  dictation as Stop does, copying the rest. On GNOME 48 and later, which VOCO
+  dictation as Stop does, copying the rest. GNOME closes it as the screen locks
+  too, before logind says so, so a lock read within 5 s of such a close still
+  says that it stopped the dictation. On GNOME 48 and later, which VOCO
   tells by the GlobalShortcuts portal that came with it and binds nothing
   through, the session asks for GNOME's keyboard connection with
   `ConnectToEIS` (`portal_eis.rs`, libei's protocol through
@@ -1692,11 +1694,38 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictation and closes any portal session when it reads the origin locked or
   no longer active. Until `login-session-observe` is
   connected, both checks reject (`no-mutation`), on X11 as on Wayland, and
-  Start is refused with the `snap connect` remedy. AppArmor logs each read it
+  Start is refused with the `snap connect` remedy. The voice test, Say it and
+  the Settings microphone test open no microphone then either
+  (`confinement::recording_access`), since no lock could close it; with the
+  permission, a lock closes the microphone test too. AppArmor logs each read it
   refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
-  every ten seconds, and at each check, whether the plug is back.
+  every ten seconds, and at each check, whether the plug is back. A refusal
+  during a dictation stops it as a lock does and names the permission: from
+  then on no lock could stop it. In a snap that started without the plug, the
+  lock watch binds within about a second of logind answering it, and doesn't
+  wait out its up to 30 s, since a recording may start from then on. Where
+  logind answers and VOCO's window is in no login it knows, as on a VNC desktop,
+  the tries stay up to 30 s apart, as everywhere else.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
+- A screen reader finds only the frame of the snap's window. Since 2.48,
+  WebKitGTK's web process puts the page in the accessibility tree only once it
+  owns a name on the accessibility bus
+  (`<application id>.Sandboxed.WebProcess-<UUID>`), WebKit's sandbox on or off.
+  Of snapd's interfaces only `desktop-legacy` and `unity7` have rules for that
+  bus, and neither allows RequestName; a `dbus` slot takes only the session or
+  system bus. So neither the recipe nor a store request can allow it. The docs
+  and the store listing send people who use a screen reader to the `.deb`; take
+  that back only once a screen reader reads the snap in a VM.
+- An update can go in under a running VOCO: snapd waits for it to quit for 14
+  days at most, and not at all when told to ignore it. The snap's profile then
+  lets only the new revision change its own folders, so the old process can
+  save no setting, checkpoint or typing permission. It knows by the `current`
+  link beside its revision (`confinement::replaced`), starts nothing any more
+  and says `VOCO was updated. Quit VOCO and open it again.` A dictation under way
+  isn't stopped for it and ends with that said in a notification. Promise
+  nothing about its last words: in a VM the end of one was lost, and why isn't
+  known.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left
   holding the selections (`confinement::end_clipboard_helpers`). snapd counts
   every process in the app's cgroup as the app still running and holds a

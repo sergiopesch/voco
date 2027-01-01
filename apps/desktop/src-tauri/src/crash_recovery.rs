@@ -557,9 +557,20 @@ pub async fn update_crash_journal(
     off_the_runtime(move || state().current(epoch)?.update(&id, sequence, text)).await
 }
 #[tauri::command]
-pub async fn finish_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    off_the_runtime(move || state().finish(&id, epoch)).await
+pub async fn finish_crash_journal(id: String, epoch: u64) -> Result<bool, String> {
+    off_the_runtime(move || finished(state().finish(&id, epoch), crate::confinement::replaced))
+        .await
 }
+
+/// Whether the checkpoint stays because snapd updated the snap under this
+/// process, which may no longer delete it, now or before the next recording.
+fn finished(result: Result<(), String>, replaced: impl FnOnce() -> bool) -> Result<bool, String> {
+    match result {
+        Err(_) if replaced() => Ok(true),
+        result => result.map(|()| false),
+    }
+}
+
 #[tauri::command]
 pub async fn keep_crash_journal(id: String, epoch: u64) -> Result<(), String> {
     off_the_runtime(move || state().keep(&id, epoch)).await
@@ -616,6 +627,15 @@ mod tests {
         }
         drop(syncing);
     }
+    #[test]
+    fn an_updated_snap_leaves_its_checkpoint_to_the_restart() {
+        let refused = || Err("Cannot remove recovery file".to_string());
+        // Another failure is retried before the next recording.
+        assert!(finished(refused(), || false).is_err());
+        assert_eq!(finished(refused(), || true), Ok(true));
+        assert_eq!(finished(Ok(()), || panic!("asked snapd")), Ok(false));
+    }
+
     #[test]
     fn crash_only_text_survives_and_clean_capture_keeps_previous_crash() {
         let root = root();

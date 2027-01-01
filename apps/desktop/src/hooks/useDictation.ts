@@ -32,7 +32,7 @@ import {
   getDesktopPasteStatus,
   getDiagnosticLogging,
   logDictationFailure,
-  microphoneAccess,
+  recordingAccess,
   pasteDesktopText,
   releaseBrowserRecording,
   saveDebugNativeRetainedSource,
@@ -486,7 +486,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       debugNativeCaptureEnabled,
       beginNativeCapture,
       releaseBrowserRecording,
-      microphoneAccess,
+      recordingAccess,
       speechProcessorProblem,
     });
   }

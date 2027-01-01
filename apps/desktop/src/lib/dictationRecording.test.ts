@@ -124,7 +124,7 @@ function harness() {
     debugNativeCaptureEnabled: vi.fn(async () => false),
     beginNativeCapture: vi.fn(),
     releaseBrowserRecording: vi.fn(async () => {}),
-    microphoneAccess: vi.fn(async () => ({ ...microphone })),
+    recordingAccess: vi.fn(async () => ({ ...microphone })),
     speechProcessorProblem: vi.fn(async () => processor.problem),
   } as unknown as DictationRecordingEnv;
   const recording = createDictationRecording(env);
@@ -164,6 +164,8 @@ async function journaledRecording(h: ReturnType<typeof harness>, finish: () => P
 it.each([
   { change: { enabled: false }, title: "Dictation could not start", notice: "Desktop dictation is unavailable. Complete desktop input setup before recording." },
   { change: { available: false, detail: "Sign out and back in once after installing VOCO." }, title: "Dictation setup incomplete", notice: "Sign out and back in once after installing VOCO." },
+  // The snap updated under a running VOCO has its setup still.
+  { change: { available: false, detail: "VOCO was updated. Quit VOCO and open it again.", updated: true }, title: "Dictation could not start", notice: "VOCO was updated. Quit VOCO and open it again." },
   { change: { streamingEnabled: false }, title: "Dictation could not start", notice: "Streaming dictation is disabled in the desktop environment." },
 ])("explains missing desktop input before capture without an error screen: $notice", async ({ change, title, notice }) => {
   const h = harness();
@@ -223,7 +225,7 @@ it.each([
   h.processor.problem = problem;
   await h.startRecording(trigger);
   expect(h.pasteStatus).not.toHaveBeenCalled();
-  expect(h.env.microphoneAccess).not.toHaveBeenCalled();
+  expect(h.env.recordingAccess).not.toHaveBeenCalled();
   expect(h.captureSelection).not.toHaveBeenCalled();
   expect(ipc.mock.calls.some(([command]) => command === "speech_stream")).toBe(false);
   expect(h.current.current.phase).toBe("error");
@@ -254,7 +256,7 @@ it("records when the processor check can't answer, and asks again next time", as
 
 it("leaves the microphone to the capture when its access check can't answer", async () => {
   const h = harness();
-  vi.mocked(h.env.microphoneAccess).mockRejectedValueOnce(new Error("no snapctl"));
+  vi.mocked(h.env.recordingAccess).mockRejectedValueOnce(new Error("no snapctl"));
   await h.startRecording();
   // The fixture reaches source selection, past the check.
   expect(h.captureSelection).toHaveBeenCalledOnce();
@@ -792,6 +794,37 @@ it("names a checkpoint that can't be deleted once, however long the second try t
   disk.resolve();
   await new Promise(resolve => setTimeout(resolve));
   expect(h.notify).toHaveBeenCalledOnce();
+});
+
+it("ends a dictation the snap was updated under as done, and says to reopen VOCO", async () => {
+  const h = harness();
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (command: string, args?: { request?: object }) => command === "finish_crash_journal" ? true : answer(command, args));
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  expect(h.notify.mock.calls).toEqual([["VOCO was updated", "Quit VOCO and open it again."]]);
+  // Only the restarted VOCO can delete the checkpoint: this one tries once.
+  await h.startRecording();
+  expect(journalDeletions()).toHaveLength(1);
+});
+
+it("says once to reopen an updated VOCO, however long the disk takes to refuse its checkpoint", async () => {
+  const h = harness();
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (command: string, args?: { request?: object }) => command === "finish_crash_journal" ? true : answer(command, args));
+  const disk = slowDisk("finish_crash_journal");
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  // The next start tries the same checkpoint again while the first try runs.
+  await h.startRecording();
+  expect(journalDeletions()).toHaveLength(2);
+  disk.resolve();
+  const updated = () => h.notify.mock.calls.filter(([title]) => title === "VOCO was updated");
+  await vi.waitFor(() => expect(updated()).toHaveLength(1));
+  await new Promise(resolve => setTimeout(resolve));
+  expect(updated()).toHaveLength(1);
 });
 
 it("a checkpoint that still cannot be deleted does not block the next Start", async () => {

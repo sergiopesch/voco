@@ -219,6 +219,8 @@ pub struct DesktopPasteStatus {
     pub enabled: bool,
     pub available: bool,
     pub detail: String,
+    /// Only a restart helps: snapd updated the snap under this process.
+    pub updated: bool,
 }
 
 pub fn desktop_paste_enabled() -> bool {
@@ -261,6 +263,16 @@ fn paste_disabled_status() -> DesktopInputStatus {
 }
 
 fn input_status_with(preflight: &InputPreflight) -> DesktopInputStatus {
+    // An updated snap's old process starts nothing: it couldn't save the typing
+    // permission GNOME would hand it, and the new one would have to ask again.
+    if crate::confinement::replaced() {
+        return DesktopInputStatus {
+            available: false,
+            detail: crate::confinement::REPLACED_DETAIL.into(),
+            setup_area: None,
+            shortcut_waits_for: None,
+        };
+    }
     // The clipboard check covers the whole paste path: its helper, plus the key
     // helper on X11 or the virtual keyboard on Wayland.
     let support = &preflight.diagnostics.clipboard;
@@ -289,6 +301,7 @@ fn paste_status_for(input: DesktopInputStatus) -> (DesktopInputStatus, DesktopPa
         enabled: desktop_paste_enabled(),
         available: input.available,
         detail: input.detail.clone(),
+        updated: input.detail == crate::confinement::REPLACED_DETAIL,
     };
     (input, paste)
 }
@@ -1835,6 +1848,18 @@ mod tests {
         assert_eq!(snap_keys_ready(true, false, true), Ok(()));
         assert_eq!(snap_keys_ready(true, false, false), Err(SNAP_NEEDS_TYPING));
         assert!(SNAP_NEEDS_TYPING.contains("Allow typing"));
+    }
+
+    #[test]
+    fn an_updated_snap_is_no_unfinished_setup() {
+        let status = |detail: &str| DesktopInputStatus {
+            available: false,
+            detail: detail.into(),
+            ..paste_disabled_status()
+        };
+        let updated = |detail| paste_status_for(status(detail)).1.updated;
+        assert!(updated(crate::confinement::REPLACED_DETAIL));
+        assert!(!updated(SNAP_NEEDS_TYPING));
     }
 
     #[test]
