@@ -56,8 +56,8 @@ def info(n, depth=0, text=True):
     except Exception: r["actions"] = []
     if text and "Text" in has:
         try:
-            c = n.get_character_count()
-            if c: r["text"] = n.get_text(0, min(c, 300))
+            c = Atspi.Text.get_character_count(n)      # the accessible's own get_text() is another, older call and takes no range
+            if c: r["text"] = Atspi.Text.get_text(n, 0, min(c, 1500)).replace("\ufffc", "").strip()
         except Exception: pass
     try:
         a = n.get_attributes() or {}

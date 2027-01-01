@@ -1,0 +1,35 @@
+{
+ "about": "VOCO's own windows, tray and panel, third round, on the fixed product and with the second round's own mistakes corrected. Asks whether each fault of the first two rounds is gone, with a rate: a popover that stays open after an early click elsewhere (X11), the keyboard going to the hidden window after the front window closes (GNOME X11), VOCO opened from the overview while it runs, words said while the panel's or the Shell's menu is open, Settings that comes scrolled to its bottom or taller than a 200 % screen, setup that goes back a step, a black corner without a compositor, a dictation ended by Quit, a sign-out or a kill and then told of once and found in Review, the bars on a light panel. Then what the fixes may have broken or left: VOCO started while somebody types, the shortcut with the popover open, setup left open, files left behind, the processor VOCO can't run on. Ubuntu 26.04 GNOME Wayland (new), Debian 13 GNOME X11, and Ubuntu 24.04 Xfce X11 with the published 2026.0.82 beside it.",
+ "defaults": {"minutes": 170},
+ "vms": [
+  {"name": "Ubuntu 26.04 GNOME Wayland, every window, the top bar and setup", "distro": "ubuntu2604", "session": "wayland",
+   "scenarios": ["ui_tray", "ui_open", "ui_popover", "ui_windows", "ui_setup", "ui_surfaces", "ui_notify", "ui_looks", "ui_cpu"],
+   "params": {
+    "ui_open": {"times": 24, "size": "1920x1080"},
+    "ui_popover": {"cycles": 40, "settings": 12},
+    "ui_notify": {"parts": ["no microphone", "killed in mid-dictation", "companion off"]},
+    "ui_looks": {"motion": false, "looks": ["large-text-150", "high-contrast", "light", "dark", "1366x768", "1920x1080-200"], "pages": ["large-text-150", "1920x1080-200"]}}},
+  {"name": "Debian 13 GNOME X11, every window and the top bar", "distro": "debian13", "session": "x11", "packages": "x11-utils wmctrl xdotool",
+   "scenarios": ["ui_windows", "ui_popover", "ui_tray", "ui_open", "ui_notify", "ui_looks", "ui_surfaces"],
+   "params": {
+    "ui_windows": {"fallback": 6, "starts": 4, "overview": 4},
+    "ui_popover": {"cycles": 40, "settings": 12},
+    "ui_open": {"times": 16},
+    "ui_notify": {"parts": ["no microphone", "window process killed", "killed in mid-dictation"]},
+    "ui_looks": {"motion": false, "looks": ["large-text-150", "high-contrast", "light", "800x600", "1920x1080-200"], "pages": ["1920x1080-200"]}}},
+  {"name": "Ubuntu 24.04 Xfce X11, popovers, the tray and the published VOCO", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce", "packages": "x11-utils wmctrl xdotool",
+   "scenarios": ["ui_windows", "ui_popover", "ui_tray", "ui_open", "ui_looks", "ui_notify", "ui_surfaces", "ui_released"],
+   "params": {
+    "ui_windows": {"fallback": 4, "starts": 4},
+    "ui_popover": {"cycles": 120, "settings": 24},
+    "ui_open": {"times": 12},
+    "ui_notify": {"parts": ["no microphone", "killed in mid-dictation"]},
+    "ui_looks": {"motion": false, "looks": ["large-text-150", "high-contrast", "1024x600", "1366x768", "1920x1080-200"], "pages": ["1024x600", "1920x1080-200"]},
+    "ui_released": {"scenarios": {
+     "ui_popover": {"parts": ["away"]},
+     "ui_windows": {"parts": ["fallback", "painted"]},
+     "ui_open": {"times": 6},
+     "ui_looks": {"motion": false, "looks": ["1920x1080-200"], "pages": []},
+     "ui_setup": {"parts": ["cuts"], "cases": [["words", "hide"], ["words", "close"]]}}}}}
+ ]
+}

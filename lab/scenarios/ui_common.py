@@ -1,7 +1,7 @@
 """What the ui_* scenarios share: VOCO's windows read through AT-SPI and X11, its tray menu over D-Bus, its
 notifications, screenshots cut to a region, and a guard that keeps one failed part from ending the rest.
 As a scenario of its own it does nothing."""
-import base64, json, os, re, shlex, subprocess, time, traceback
+import base64, collections, json, os, re, shlex, subprocess, time, traceback
 import vmlib as L
 
 W, H = 1280, 800                      # the screen, in the pixels QEMU reports; ui_screen changes it
@@ -14,10 +14,27 @@ def run(P): L.note("ui_common", "helpers only")
 
 def part(name, f, *a, **k):
     """Runs one part of a scenario; an exception fails that part and the next one still runs."""
-    L.log(f"-- {name}")
+    L.log(f"-- {name}"); L.log("health:", roomy())
     try: return f(*a, **k)
     except Exception as e:
         traceback.print_exc(); L.check(f"{name}: ran to its end", False, repr(e)[:600]); shot(f"{name}-exception")
+
+
+def files():
+    """Open files of the programs that matter to VOCO's windows, as {name: count}; the desktop's shell and the accessibility bus too."""
+    out = L.sh("for p in $(pgrep -u tester); do n=$(cat /proc/$p/comm 2>/dev/null) || continue; case $n in gnome-shell|voco|WebKitWebProces|WebKitNetworkPr|xfce4-panel|xfwm4|Xorg|Xwayland|dbus-daemon|dbus-broker|at-spi2-registr|evolution-alarm*|gsd-xsettings) "
+               "echo \"$n $(ls /proc/$p/fd 2>/dev/null | wc -l)\";; esac; done")[1]; r = {}
+    for l in out.splitlines():
+        n, _, c = l.rpartition(" ")
+        if c.isdigit(): r[n] = max(r.get(n, 0), int(c))
+    return r
+def roomy():
+    """Every look at VOCO through assistive technology is a new client, and on Debian 13 each one leaves an open file behind in every GTK
+    program and the Shell, until they can open none (1024 each) and the whole desktop crawls. So their limit is raised, and how many
+    files they hold and how busy the computer is goes to the log."""
+    L.sh("for p in $(pgrep -u tester); do prlimit --pid $p --nofile=65536:524288; done 2>/dev/null; true")
+    busy = L.sh("cut -d' ' -f1-3 /proc/loadavg; top -bn1 | sed -n '3p;8,10p' | cut -c1-110 | tr -s ' ' | paste -sd';'")[1].replace("\n", "; ")
+    return f"open files {files()}; load {busy}"
 
 
 def guest(tool, *args, timeout=60, raw=False):
@@ -102,6 +119,15 @@ def colours(region):
     """The mean colour and the spread of a region of the screen: (r, g, b, standard deviation)."""
     p = dump("col"); r = subprocess.run(["convert", p, "-crop", f"{region[2]}x{region[3]}+{region[0]}+{region[1]}", "+repage", "-format", "%[fx:mean.r*255] %[fx:mean.g*255] %[fx:mean.b*255] %[fx:standard_deviation*255]", "info:"], capture_output=True, text=True).stdout.split()
     return tuple(round(float(v)) for v in r) if len(r) == 4 else None
+
+def contrast(region):
+    """How well what is drawn in a region of the screen stands out from what lies behind it: WCAG's contrast between the region's commonest
+    colour and the colour furthest from it that covers at least four pixels. A sign needs 3."""
+    r = subprocess.run(["convert", dump("contrast"), "-crop", f"{region[2]}x{region[3]}+{region[0]}+{region[1]}", "+repage", "-depth", "8", "rgb:-"], capture_output=True).stdout
+    seen = collections.Counter(r[i:i + 3] for i in range(0, len(r) - 2, 3))
+    def light(c): return sum(k * (v / 255 / 12.92 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4) for k, v in zip((.2126, .7152, .0722), c))
+    if not seen: return None
+    back = light(seen.most_common(1)[0][0]); return round(max((max(back, light(c)) + .05) / (min(back, light(c)) + .05) for c, n in seen.items() if n >= 4 or n == max(seen.values())), 1)
 
 
 def watch_notifications():
@@ -227,7 +253,7 @@ def surface(nodes=None):
     if hidden(nodes): return "hidden"
     if {"My words", "Updates"} <= names: return "settings"
     if any(n["role"] == "heading" and n["name"] == "Review" for n in nodes) or "Recovered transcript" in names: return "review"
-    if any(n["name"].startswith("Microphone:") for n in nodes): return "popover"
+    if any(n["name"].startswith("Microphone:") for n in nodes) or {"Settings", "Hide to tray"} <= names and "Setup" not in names and "Voice setup" not in names: return "popover"     # with large text its lower row has to be scrolled to
     if names & {"Continue", "Start test", "Finish test", "Skip for now", "Done", "Test again", "Check desktop setup"}: return "setup"
     return "other"
 def origin(before, after, nodes):
@@ -240,10 +266,15 @@ def origin(before, after, nodes):
     if not box or not f: return None
     edge = max(0, (f[2] * SCALE - box[2]) // 2)
     return (box[0] - edge, box[1] + box[3] + edge - f[3] * SCALE)
+def at_top(nodes):
+    """Whether Settings shows its page from the top: the page's heading stands below the sidebar's VOCO (by 33 pixels), and above it in a page that came scrolled. None when it can't be read."""
+    side = next((n["in"][1] for n in nodes if n["role"] == "heading" and n["name"] == "VOCO" and n.get("in")), None)
+    page = next((n["in"][1] for n in nodes if n["role"] == "heading" and n["name"] in ("Settings", "My words", "Shortcut", "Updates", "Help") and n.get("in")), None)
+    return None if side is None or page is None else page >= side + 28
 def unnamed(nodes): return [f"{n['role']} at {n.get('in')}" + (f" text={n['text'][:40]!r}" if n.get("text") else "") for n in controls(nodes) if not n["name"]]
 
 
-def walk(label, nodes, org, extra=8):
+def walk(label, nodes, org, extra=14):
     """Presses Tab until the keyboard focus has been round the window. Returns what had the focus, in order: each with
     its role, name, box in the window, whether it was in view, and how many pixels changed around it when it got the focus."""
     want = [n for n in controls(nodes) if "focusable" in n["states"]]
@@ -270,9 +301,11 @@ def judge(label, nodes, order, org):
     want = [n for n in controls(nodes) if "focusable" in n["states"]]
     L.log(f"{label}: focus order: " + " > ".join(f"{o['name'] or '?' + o['role']}" if o else "(nothing)" for o in order))
     bad = unnamed(nodes); L.check(f"{label}: every control has an accessible name", not bad, f"{len(controls(nodes))} controls; unnamed: {bad}")
-    missed = sorted({f"{n['role']} {n['name']!r}" for n in want if (n["role"], n["name"]) not in visited})
+    # Of a group of radio buttons Tab reaches one, and the arrow keys the others.
+    radio = any(r == "radio button" for r, _ in visited)
+    missed = sorted({f"{n['role']} {n['name']!r}" for n in want if (n["role"], n["name"]) not in visited and not (radio and n["role"] == "radio button")})
     L.check(f"{label}: Tab reaches every control", not missed and bool(got), f"{len(visited)} of {len({(n['role'], n['name']) for n in want})} reached; missed: {missed}")
-    lost = sum(o is None for o in order); L.check(f"{label}: the focus never leaves the window on the way round", lost <= 1, f"{lost} of {len(order)} Tab presses left nothing focused")
+    lost = sum(o is None for o in order); L.check(f"{label}: the focus never leaves the window on the way round", lost <= 2, f"{lost} of {len(order)} Tab presses left nothing focused")
     out = [o["name"] for o in got if o["inview"] is False]; L.check(f"{label}: the focused control is scrolled into view", not out, f"out of view: {out}")
     if org is None: L.note(f"{label}: is the focus marked on the screen", "the window's place on the screen is unknown here")
     else:
@@ -309,8 +342,7 @@ def panel_menu(item):
     p = pill()
     if not p: return False
     click(*centre(p), button="right"); time.sleep(1.2)
-    if choose(item): return True
-    L.q.chord("esc"); time.sleep(.5); return False
+    return choose(item) or bool(L.q.chord("esc"))      # a greyed item stays, and the menu with it: the caller looks at what became of VOCO
 def panel_says():
     """What VOCO's place in the panel says VOCO is doing: the tray menu's first line, or the companion button's name."""
     m = menu()

@@ -3,7 +3,8 @@ from the launcher; setup is walked to one of its steps and then cut short: VOCO 
 Hide to tray, the window closed with Alt+F4, the screen locked, the launcher clicked again. After each: is the
 microphone closed, does setup come back, and at which step. Then the voice test with silence, with noise, with no
 microphone, with Finish on the heels of Start; each step read as assistive technology reads it and walked with Tab;
-and at the end setup is finished for good and a dictation must arrive.
+setup left open for a while, when no notice may come down over it; and at the end setup is finished for good and a
+dictation must arrive.
 params: cases (list of [step, cut] pairs; default CASES), parts (default all of PARTS)."""
 import random, struct, time, wave
 import vmlib as L
@@ -37,8 +38,8 @@ def to_step(step):
 def where(words=None):
     """Which step of setup the window shows, from its words."""
     w = " | ".join(C.texts() if words is None else words)
-    for mark, step in (("Finish test", "listening"), ("Listening", "listening"), ("Voice test complete", "tested"), ("VOCO heard you", "tested"), ("No speech detected", "tested without speech"),
-                       ("Skip for now", "words"), ("Your voice, ready", "done"), ("Check desktop setup", "done"), ("Start test", "test"), ("Ready when you are", "test")):
+    for mark, step in (("Your voice, ready", "done"), ("Skip for now", "words"), ("Finish test", "listening"), ("Listening", "listening"), ("VOCO heard you", "tested"), ("Voice test complete", "tested"), ("No speech detected", "tested without speech"),
+                       ("icrophone is available", "no microphone"), ("Ready when you are", "test"), ("Test again", "test again"), ("Check desktop setup", "done"), ("Start test", "test")):
         if mark in w: return step
     return "spelling" if "Continue" in w else "?"
 
@@ -52,15 +53,18 @@ def cut(step, how):
     elif how == "close": L.q.chord("alt+f4"); time.sleep(2.5); row["hidden"] = C.hidden(); row["runs"] = bool(L.voco_pid()); row["refused"] = not row["hidden"] and row["runs"]
     elif how == "lock": row["locked"] = L.lock(); time.sleep(4); row["microphone open while locked"] = L.recording(); row["unlocked"] = L.unlock(); time.sleep(2)
     elif how == "launch again": C.open_popover("launcher"); time.sleep(3)
+    if how == "quit" and not row["gone"]:
+        # While the voice test listens the menu's Quit VOCO is greyed out, and the window asks to finish the test first.
+        row["refused"] = True; row["window says"] = [w for w in C.texts() if "inish the test" in w]; L.q.chord("esc"); time.sleep(.5)
     time.sleep(1); row["microphone open after"] = L.recording(); row["was open"] = mic_before
-    if how in ("kill", "quit") or not L.voco_pid():
+    if how == "kill" or not L.voco_pid():
         left = L.me("pgrep -af stream_worker | grep -v pgrep | cut -c1-80")[1]; row["worker left"] = bool(left)
         L.me("pkill -9 -f stream_worker.py; true"); L.launch(seconds=40); L.ready(90); time.sleep(6)
     elif C.hidden(): C.open_popover("launcher"); time.sleep(3.5)
     words = C.texts(); row["window after"] = C.surface(); row["shown after"] = where(words); row["config"] = (L.config() or {}).get("onboardingCompleted")
     if row["window after"] != "setup" or row["microphone open after"]: C.shot(f"setup-{step}-{how}"); L.log("after", step, how, ":", words[:14])
     # Can the person go on from here? The step's own button must be there and take a press.
-    go = {"spelling": "Continue", "test": "Start test", "tested": "Continue", "tested without speech": "Test again", "words": "Skip for now", "done": None, "listening": "Finish test"}.get(row["shown after"])
+    go = {"spelling": "Continue", "test": "Start test", "tested": "Continue", "tested without speech": "Test again", "test again": "Test again", "no microphone": "Test again", "words": "Skip for now", "done": None, "listening": "Finish test"}.get(row["shown after"])
     row["goes on"] = C.press(go) if go else row["shown after"] == "done"
     time.sleep(1.5)
     if L.recording(): C.press("Finish test"); time.sleep(3)
@@ -75,13 +79,13 @@ def cuts(P):
         L.log("cut:", rows[-1])
     ran = [r for r in rows if r.get("reached") and not r.get("refused")]
     L.check("setup could be walked to each step before it was cut", all(r.get("reached") for r in rows), [(r["step"], r["cut"], r.get("shown before"), r.get("error")) for r in rows if not r.get("reached")])
-    L.note("cuts the window did not take (Hide to tray is off while the test listens; a window that stays at Alt+F4)", [(r["step"], r["cut"], r.get("shown after"), "microphone open" if r.get("microphone open after") else "") for r in rows if r.get("refused")])
+    L.note("cuts the window did not take (Hide to tray is off while the test listens; a window that stays at Alt+F4)", [(r["step"], r["cut"], r.get("shown after"), "microphone open" if r.get("microphone open after") else "", r.get("window says", "")) for r in rows if r.get("refused")])
     L.check("after every cut the microphone is closed", not [r for r in ran if r["microphone open after"]], [(r["step"], r["cut"]) for r in ran if r["microphone open after"]])
     L.check("while the screen is locked the voice test's microphone is closed", not [r for r in ran if r.get("microphone open while locked")], [(r["step"], r["cut"]) for r in ran if r.get("microphone open while locked")])
     L.check("after every cut setup comes back, and its step's button takes a press", not [r for r in ran if r["window after"] != "setup" or not r["goes on"]], [(r["step"], r["cut"], r["window after"], r["shown after"], r["goes on"]) for r in ran if r["window after"] != "setup" or not r["goes on"]])
     L.check("a killed or quit VOCO leaves no speech worker behind", not [r for r in ran if r.get("worker left")], [(r["step"], r["cut"]) for r in ran if r.get("worker left")])
     kept = [(r["step"], r["cut"], r["shown after"]) for r in ran if r["cut"] in ("hide", "close", "lock", "launch again")]
-    L.check("hidden, closed, locked or launched again, setup is where the person left it", all(a == b or (a == "listening" and b in ("test", "tested", "tested without speech", "listening")) for a, _, b in kept), kept)
+    L.check("hidden, closed, locked or launched again, setup is where the person left it", all(a == b or (a == "listening" and b in ("test", "test again", "tested", "tested without speech", "listening")) for a, _, b in kept), kept)
     L.note("where setup begins again after VOCO was killed or quit", [(r["step"], r["cut"], r["shown after"]) for r in ran if r["cut"] in ("kill", "quit")])
     L.check("no cut marks setup as finished", not [r for r in ran if r["config"]], [(r["step"], r["cut"]) for r in ran if r["config"]])
 
@@ -110,7 +114,7 @@ def voice_tests(P):
     hasty = []
     for gap in (0, .15, .3, .6, 1.0):
         C.press("Test again") or C.press("Start test"); time.sleep(gap); C.press("Finish test"); time.sleep(4); hasty.append((gap, where(), L.recording()))
-    L.check("Finish on the heels of Start: the microphone closes and the test can be run again", all(not m and s in ("tested", "tested without speech", "test") for _, s, m in hasty), hasty)
+    L.check("Finish on the heels of Start: the microphone closes and the test can be run again", all(not m and s in ("tested", "tested without speech", "test", "test again") for _, s, m in hasty), hasty)
     if L.recording(): C.press("Finish test"); time.sleep(3)
     # No microphone at all.
     card = L.me("pactl list cards short | awk '{print $2}' | head -1")[1].strip(); prof = L.me("pactl list cards | grep -m1 'Active Profile' | sed 's/.*Active Profile: //'")[1].strip()
@@ -136,6 +140,13 @@ def steps_read(P):
     return bare
 
 
+def left_open(P):
+    """Setup open for three quarters of a minute, as by a person who reads: VOCO's notices about its shortcut or its place in the panel wait."""
+    L.quit_voco(); L.me("pkill -9 -x voco; pkill -9 -f stream_worker.py; true"); time.sleep(1); L.me(f"rm -rf {L.CONFIG_DIR} {L.STATE_DIR}")
+    t = C.guest_time(); L.launch(seconds=40); L.ready(90); time.sleep(45); said = C.said(t); C.shot("setup-left-open")
+    L.check("while first-run setup is open no notice comes down over it", C.surface() == "setup" and not said, f"{C.surface()}; {said}")
+
+
 def finish(P):
     """Setup from the first screen to Done, and a dictation after it."""
     surf = first_run(); ok = to_step("done"); C.shot("setup-last-screen"); words = C.texts()
@@ -146,7 +157,7 @@ def finish(P):
     L.check("after setup the shortcut dictates", live and L.good(ref, got), f"live={live} wer={L.wer(ref, got):.2f} got={got!r}"); C.close_term()
 
 
-PARTS = {"cuts": cuts, "voice tests": voice_tests, "steps read": steps_read, "finish": finish}
+PARTS = {"cuts": cuts, "voice tests": voice_tests, "steps read": steps_read, "left open": left_open, "finish": finish}
 def run(P):
     L.me("mkdir -p ~/.config/environment.d; echo VOCO_HOTKEY_TRACE=1 > ~/.config/environment.d/voco-ui.conf; systemctl --user set-environment VOCO_HOTKEY_TRACE=1"); C.TRACED = True
     C.watch_notifications()

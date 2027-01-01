@@ -1,9 +1,10 @@
 """The published 2026.0.82 put in place of this branch's package on the same computer, for the same questions about its
-windows: which of the faults seen here are already with people. Every result is marked RELEASED.
-params: parts (open, away, cycles, surfaces), times (24), cycles (40)."""
-import time
+windows: which of the faults seen here are already with people. Every result is marked RELEASED, and a fault of that
+release fails here too.
+params: scenarios ({name of a ui_ scenario: its params}; default a few of ui_popover's and ui_open's questions)."""
+import importlib, time
 import vmlib as L
-from scenarios import ui_common as C, ui_open, ui_popover, ui_surfaces
+from scenarios import ui_common as C
 
 
 def run(P):
@@ -15,10 +16,8 @@ def run(P):
     def labelled(name, ok, detail=""): return checked("RELEASED 2026.0.82: " + name, ok, detail)
     L.restart(); L.ready(90); time.sleep(8)      # GNOME Shell loads the companion that came with the package only when a session starts
     if not put: return
-    L.check = labelled
+    L.check = labelled; C.TRACED = False      # a session's autostart doesn't always read environment.d, so VOCO is started with its trace once more
     try:
-        for part in P.get("parts", ["open", "away"]):
-            if part == "open": C.part("released: open", ui_open.run, {"times": P.get("times", 24)})
-            elif part == "surfaces": C.part("released: surfaces", ui_surfaces.run, {})
-            else: C.part(f"released: {part}", ui_popover.run, {"parts": [part], "cycles": P.get("cycles", 40)})
+        for name, params in P.get("scenarios", {"ui_popover": {"parts": ["away"]}, "ui_open": {"times": 8}}).items():
+            C.part(f"released: {name}", importlib.import_module(f"scenarios.{name}").run, params)
     finally: L.check = checked; C.ensure_hidden()

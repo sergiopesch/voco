@@ -2,8 +2,9 @@
 its size, place and hints as the window manager sees them; whether it shows in the task bar, the pager or Alt+Tab;
 whether it paints anything on the screen, with the compositor on and off; whether a click passes through it. On
 every desktop: a dictation never moves the keyboard out of the terminal; when the window in front closes after
-the popover was used, the keyboard goes to the other real window and not to VOCO's hidden one; GNOME's overview
-finds VOCO by name and opens it."""
+the popover was used, the keyboard goes to the other real window and not to VOCO's hidden one; a VOCO that starts takes
+the keyboard from nobody; GNOME's overview finds VOCO by name and opens it. params: fallback (3 rounds after the
+popover), overview (3), starts (3), parts (names of the parts to run; default all of this desktop's)."""
 import time
 import vmlib as L
 from scenarios import ui_common as C
@@ -24,8 +25,8 @@ def hidden_facts():
     L.log("VOCO's windows:", x.get("voco")); L.log("active", x.get("active"), "focus", x.get("focus"), "work area", x.get("work"), "screen", x.get("screen"))
     L.log("clients:", x.get("clients")); L.me("wmctrl -l -x -G 2>&1 | head -20", quiet=False)
     if not w: return L.check("the hidden window is known to the X server", False, x.get("voco"))
-    # It keeps a small see-through square at the corner that lets clicks through; painted() clicks and looks there.
-    L.check("hidden, VOCO's window is no more than a 200 pixel square hanging off the screen's corner", w["w"] <= 200 and w["h"] <= 200 and w["x"] <= 0 and w["y"] <= 0, f"{w['w']}x{w['h']} at {w['x']},{w['y']}, {w['map']}")
+    # It keeps a small see-through square at the corner that lets clicks through (Mutter keeps it below its top bar); painted() clicks and looks there.
+    L.check("hidden, VOCO's window is no more than a 200 pixel square in the screen's corner", w["w"] <= 200 and w["h"] <= 200 and w["x"] <= 0 and w["y"] <= 40, f"{w['w']}x{w['h']} at {w['x']},{w['y']}, {w['map']}")
     L.check("hidden, it asks to be left out of the task bar and the pager", "SKIP_TASKBAR" in w["state"] and "SKIP_PAGER" in w["state"], f"state {w['state']!r} type {w['type']!r} desktop {w['desktop']!r}")
     act = (x.get("active") or {}).get("id"); foc = (x.get("focus") or {}).get("id")
     L.check("hidden, it is neither the active window nor the one with the keyboard", w["id"] not in (act, foc) and int(w["id"], 16) not in (int(act or "0", 16), int(foc or "0", 16)), f"window {w['id']} active {x.get('active')} focus {x.get('focus')}")
@@ -87,10 +88,10 @@ def second_window():
 def close_second(): L.me("pkill -f '[s]leep 98765'; true"); time.sleep(3)     # its program ends, so its window closes; Ptyxis is one program for all its windows
 
 
-def fallback():
-    """The window in front closes: where does the keyboard go? Once plainly, once after the popover was shown and hidden over that window."""
+def fallback(P):
+    """The window in front closes: where does the keyboard go? Once plainly, then again and again after the popover was shown and hidden over that window."""
     rows = {}
-    for label in ("plain", "after the popover"):
+    for label in ("plain", *(f"after the popover, {i + 1}" for i in range(P.get("fallback", 3)))):
         C.click(640, 420); time.sleep(.5); a = C.typed(C.term_text, "a")
         second_window(); b = C.typed(C.term_text, "b")          # goes to the second window
         if label != "plain":
@@ -102,19 +103,33 @@ def fallback():
         if "d" not in d: C.shot(f"windows-fallback-{label.replace(' ', '-')}")
         C.ensure_hidden(); C.click(640, 420); time.sleep(.5)
     L.log("focus fallback:", rows)
-    plain, pop = rows["plain"], rows["after the popover"]
+    plain = rows["plain"]; pop = [r for k, r in rows.items() if k != "plain"]
     if not (plain["second window took it"] and plain["after the second closed, a letter reached the first"]):
         return L.note("where the keyboard goes when the window in front closes", f"this desktop doesn't hand it to the other window even without VOCO's popover: {rows}")
-    L.check("after the popover was used, the keyboard still goes to the other window when the one in front closes", pop["after the second closed, a letter reached the first"], rows)
-    L.check("and the next dictation arrives there", pop["then a dictation arrived there"], rows)
+    L.check("after the popover was used, the keyboard still goes to the other window when the one in front closes", all(r["after the second closed, a letter reached the first"] for r in pop), f"{sum(r['after the second closed, a letter reached the first'] for r in pop)} of {len(pop)}; {rows}")
+    L.check("and the next dictation arrives there", all(r["then a dictation arrived there"] for r in pop), f"{sum(r['then a dictation arrived there'] for r in pop)} of {len(pop)}")
 
 
-def overview():
+def starts(P):
+    """VOCO started while the person types in a terminal, as at sign-in or after an update: the keyboard must stay where it is."""
+    rows = []
+    for i in range(P.get("starts", 3)):
+        C.ensure_hidden(); L.quit_voco(); time.sleep(1.5); C.term_has_keyboard() or C.click(640, 420); time.sleep(.6); t = C.guest_time(); before = C.term_text(); L.start_voco()
+        for c in "abcdefghij" * 2: L.q.chord(c, .03); time.sleep(.5)
+        L.ready(60); time.sleep(4); got = C.term_text()[len(before):]; rows.append((got, [g for _, g in C.term_focus(t)]))
+    L.check(f"{len(rows)} starts of VOCO while the person types: every letter stays in the terminal", all(r[0] == "abcdefghij" * 2 and False not in r[1] for r in rows), rows)
+
+
+def overview(P):
+    for i in range(P.get("overview", 3)): overview_once(i)
+
+
+def overview_once(i):
     """GNOME's overview: VOCO by name, and no window of VOCO's among the windows."""
-    C.ensure_hidden(); L.q.chord("meta_l"); time.sleep(2); C.shot("windows-overview")
+    C.ensure_hidden(); L.q.chord("meta_l"); time.sleep(2); i == 0 and C.shot("windows-overview")
     seen = [(n["role"], n["name"], n["at"]) for n in C.find("VOCO", "gnome-shell") if "showing" in n["states"]]
     L.note("the overview before a search (a window or a running app called VOCO would be a fault)", seen)
-    L.q.type("voco"); time.sleep(2.2); C.shot("windows-overview-search")
+    L.q.type("voco"); time.sleep(2.2); i == 0 and C.shot("windows-overview-search")
     hits = [(n["role"], n["name"]) for n in C.find("VOCO", "gnome-shell") if "showing" in n["states"]]
     n = C.count(C.state(), "interactive_surface_shown"); L.q.chord("ret"); s = C.wait_count("interactive_surface_shown", n, 10); time.sleep(1); surf = C.surface()
     L.check("GNOME's overview finds VOCO by name and opens it", s is not None and surf == "popover", f"search shows {hits}; then {surf}")
@@ -126,10 +141,7 @@ def overview():
 def run(P):
     C.trace(); C.ensure_hidden(); time.sleep(1); L.me("gsettings set org.gnome.desktop.interface cursor-blink false 2>/dev/null; true")
     C.open_term(); C.park()
-    if X11: C.part("hidden window", hidden_facts)
-    C.part("task bar and Alt+Tab", lists)
-    C.part("dictations keep the keyboard where it is", steady)
-    C.part("focus when the window in front closes", fallback)
-    if L.DE == "gnome": C.part("overview", overview)
-    if X11: C.part("painted", painted)
+    parts = {"hidden": ("hidden window", hidden_facts), "lists": ("task bar and Alt+Tab", lists), "steady": ("dictations keep the keyboard where it is", steady),
+             "fallback": ("focus when the window in front closes", fallback, P), "starts": ("starts keep the keyboard where it is", starts, P), "overview": ("overview", overview, P), "painted": ("painted", painted)}
+    for name in P.get("parts", [n for n in parts if (X11 or n not in ("hidden", "painted")) and (L.DE == "gnome" or n != "overview")]): C.part(*parts[name])
     C.ensure_hidden(); close_second(); C.close_term()
