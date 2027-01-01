@@ -151,7 +151,7 @@ message under **My words are not appearing**.
 | Desktop input helpers are ready. VOCO pastes into whichever app has keyboard focus. | Everything VOCO can check is in place. |
 | VOCO can't open /dev/uinput, so it can't send the paste keys. … | VOCO can't open `/dev/uinput` for reading and writing, usually because your session doesn't have [access](#access-to-devuinput) yet. |
 | Pasting on … requires: … | A helper program is missing. Install its package. |
-| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. On X11 also where a layout option makes Insert the Compose key. |
+| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. |
 | With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | The same, but only while that lock is on. |
 | With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. … | On GNOME, or in an X11 session, Slow Keys is on in the accessibility settings. |
 | Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. … | On GNOME, or in an X11 session, Bounce Keys is on with a delay above 1 second. |

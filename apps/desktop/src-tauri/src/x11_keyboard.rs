@@ -186,27 +186,20 @@ impl Keymap {
         })
     }
 
-    /// The key that types Insert with `locked` on, under Shift as without it, or
-    /// why there is none: the one that is Insert by itself goes first, since a
-    /// letter key can type it too, as Neo's V does with Num Lock on. Where a key
-    /// is Insert only under Shift, as with the option that makes it Compose, most
-    /// apps take Shift for used up by that and paste nothing.
-    fn insert(&self, locked: ModMask) -> Result<u8, &'static str> {
+    /// The key that types Insert under Shift with `locked` on: the one that is
+    /// Insert by itself goes first, since a letter key can type it too, as Neo's
+    /// V does with Num Lock on.
+    fn insert(&self, locked: ModMask) -> Option<u8> {
         let types_it = |key, mods| matches!(self.press(key, mods), Some((INSERT, _)));
-        let under_shift = |key| types_it(key, locked | ModMask::SHIFT);
-        let pastes = |key| under_shift(key) && types_it(key, locked);
+        let pastes = |key| types_it(key, locked | ModMask::SHIFT);
         self.first_key(|key| pastes(key) && types_it(key, ModMask::default()))
             .or_else(|| self.first_key(pastes))
-            .ok_or_else(|| match self.first_key(under_shift) {
-                Some(_) => NO_SHIFT,
-                None => NO_XTEST,
-            })
     }
 
     /// The keycodes of Shift and Insert with the modifiers `locked` on, or why
     /// there are none to paste with.
     fn paste_keys(&self, locked: ModMask) -> Result<[u8; 2], &'static str> {
-        let insert = self.insert(locked)?;
+        let insert = self.insert(locked).ok_or(NO_XTEST)?;
         match self.shift(locked) {
             Some(shift) => Ok([shift, insert]),
             None if self.shift(ModMask::default()).is_some() => Err(LOCKED),
@@ -985,10 +978,9 @@ mod tests {
                 Err(LOCKED),
             ),
             ("us -option shift:breaks_caps", 0, caps, Ok(LEFT)),
-            // Insert only with Shift down: sent like that, GTK 4 alone pasted,
-            // and xterm, GTK 3, Chromium and WebKitGTK didn't.
-            ("us -option compose:ins", 0, none, Err(NO_SHIFT)),
-            // A V that types Insert too.
+            // Insert only with Shift down, which pastes in half the programs
+            // (paste_keymap.rs), and a V that types it too.
+            ("us -option compose:ins", 0, none, Ok(LEFT)),
             ("de -variant neo", 0, num, Ok(LEFT)),
         ] {
             choose_layout(&person, layout, in_use);
