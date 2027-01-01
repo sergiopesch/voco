@@ -495,11 +495,11 @@ try:
 
     def priority():
         # The portal must take the request for what it is. Here it can only
-        # refuse it, for want of RealtimeKit, and its test hook couldn't name
-        # the snap's process either: the grant itself needs a real snap.
-        answered = voco.ask('raise-priority')
-        assert 'RealtimeKit was not found' in answered.get('error', ''), answered
-        return answered['error']
+        # refuse it, for want of RealtimeKit or of the snap's process, which
+        # its test hook leaves out: the grant itself needs a real snap.
+        refusal = voco.ask('raise-priority').get('error', '')
+        assert 'RealtimeKit was not found' in refusal or 'no pidfd provided' in refusal, refusal
+        return refusal
     check('priority', priority)
 
     def shortcut():
