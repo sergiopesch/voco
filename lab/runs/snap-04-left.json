@@ -1,0 +1,15 @@
+{
+ "about": "The snap, fourth round: what round 3 couldn't ask. On Ubuntu 26.04 a sleep left the computer hung before the lock, the screen reader's experiment, the panel, the removals and the two Wayland desktops that aren't GNOME; Debian 13 was never set up, because the lab didn't read setup's Continue button, which it now presses by its accessible name. And the faults round 3 found, asked closer: why no paste arrives any more once snapd has updated the snap under a dictation, and whether every word survives; a press to stop held just past the keyboard's first repeat, after silence and after words; a start on a busy computer; what VOCO says while snapd doesn't answer; the words up to the stop that VOCO makes itself when its session permission goes; and the shortcut GNOME keeps after Quit in the middle of a dictation.",
+ "defaults": {"package": "snap-branch", "session": "wayland"},
+ "vms": [
+  {"name": "Snap, Ubuntu 26.04: the update under a dictation, lock, reader, panel, removal, other desktops", "distro": "ubuntu2604", "minutes": 195, "disk": "40G",
+   "scenarios": ["snap_ready", "snap_stop", "snap_under", "snap_refresh", "snap_reader", "snap_panel", "snap_lock", "snap_plugs", "snap_stall", "snap_end", "snap_denials", "snap_remove", "snap_next"],
+   "params": {"snap_stop": {"times": 4, "busy": 12}, "snap_under": {"times": 2}, "snap_refresh": {"held": false, "rest": 1, "middle": 3}, "snap_lock": {"panel": true, "without": 2, "plain": 2}, "snap_plugs": {"lock": false}, "snap_stall": {"frozen": [], "gone": false, "restarts": 1},
+    "snap_end": {"rest": 1, "middle": 3}, "snap_remove": {"times": 2}, "snap_next": {"steps": [{"desktop": "cinnamon-wayland", "session": "wayland"}, {"desktop": "kde", "session": "wayland"}]}}},
+  {"name": "Snap, Debian 13: GNOME Wayland, then X11", "distro": "debian13", "minutes": 165, "packages": "snapd && snap install snapd",
+   "scenarios": ["snap_ready", "snap_facts", "snap_twice", "snap_portal", "snap_plugs", "snap_quiet", "snap_end", "snap_lock", "snap_refresh", "snap_rude", "snap_first", "snap_reader", "snap_many", "snap_denials", "snap_next"],
+   "params": {"snap_twice": {"times": 2, "busy": false, "just_past": 1, "quick_repeat": false, "impatient": 0}, "snap_plugs": {"lock": false}, "snap_quiet": {"watcher": false, "seconds": 60}, "snap_end": {"rest": 1, "middle": 2}, "snap_lock": {"without": 1},
+    "snap_refresh": {"times": 1}, "snap_rude": {"ended": 1, "killed": 1, "sleep": false}, "snap_first": {"times": 1}, "snap_many": {"quick": 40, "spoken": 15},
+    "snap_next": {"steps": [{"desktop": "gnome", "session": "x11", "parts": ["dictates", "presses", "lock", "end", "plugs"], "locks": 1, "end": {"rest": 1, "middle": 1}}]}}}
+ ]
+}
