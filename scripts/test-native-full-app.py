@@ -321,6 +321,17 @@ def least_size(xid):
     assert hints.flags & 16, 'VOCO\'s window names no smallest size'
     return (hints.min_width, hints.min_height), only_size(xid) is not None
 
+def size_on_screen(xid):
+    """The size of the one part of a window its bounding shape leaves on the screen, or None without a shape."""
+    def run(xlib, display):
+        shaped = [ctypes.c_int() for _ in range(3)] + [ctypes.c_uint() for _ in range(2)]
+        clipped = [ctypes.c_int() for _ in range(3)] + [ctypes.c_uint() for _ in range(2)]
+        query = ctypes.CDLL('libXext.so.6').XShapeQueryExtents
+        query.argtypes = [ctypes.c_void_p, ctypes.c_ulong] + [ctypes.POINTER(type(value)) for value in shaped + clipped]
+        assert query(display, int(xid), *(ctypes.byref(value) for value in shaped + clipped)), 'VOCO\'s window is gone'
+        return (shaped[3].value, shaped[4].value) if shaped[0].value else None
+    return with_x_display(run)
+
 def answer_with_old_size(xid, old, wanted, timeout=8):
     """Wait until a window has the wanted size, then tell it once that it has the old size, as a window
     manager's answer to a move does when the move reached it before the resize. The server is grabbed from the
@@ -658,10 +669,15 @@ try:
             # clicked in another window (window_focus.rs).
             wait_for(voco_has_keyboard, 'the popover a launcher start opened to have the keyboard', timeout=5)
             hidden_window = popup['window']
+            assert size_on_screen(hidden_window) is None, 'Part of the popover is cut off: %r' % (size_on_screen(hidden_window),)
             def leave_popover():
                 subprocess.run(['xdotool', 'key', 'Escape'], check=True)
                 wait_for(lambda: not popover_shown(), 'Escape to hide the popover', timeout=10)
                 wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back', timeout=5)
+                # A window manager keeps the hidden window larger than VOCO asks, over a corner of the screen.
+                # Without a compositor it was a black box there, and in the frame xfwm4, Openbox and i3 put it
+                # in once it is mapped again it took that corner's clicks (pointer_region.rs).
+                assert size_on_screen(hidden_window) == (1, 1), 'The hidden window is still on the screen: %r' % (size_on_screen(hidden_window),)
             # GNOME announced and listed the hidden window: Mutter clears a window's state as it is unmapped.
             asked = states_asked_once_mapped_again(hidden_window, leave_popover)
             assert asked == {'SKIP_TASKBAR', 'SKIP_PAGER'}, \
@@ -758,6 +774,8 @@ try:
             assert not requested and not counts()['launcher_activation_presented'], 'A login autostart was taken as a launcher click'
             assert not popover_shown(), 'A login autostart opened the popover'
             assert not counts()['interactive_surface_shown'], 'A login autostart showed a window'
+            resting = max(app_windows(), key=lambda w: w['width'] * w['height'])
+            assert size_on_screen(resting['window']) == (1, 1), 'A login autostart left VOCO\'s window on the screen: %r' % (resting,)
             wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
             tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         # No idle recording: opening VOCO, or starting it in the tray, never captures.

@@ -1468,6 +1468,8 @@ fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), 
             .hide()
             .map_err(|e| format!("Failed to hide VOCO window: {e}"));
     }
+    #[cfg(target_os = "linux")]
+    pointer_region::conceal(window)?;
     window
         .set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
             HIDDEN_WINDOW_SIZE,
