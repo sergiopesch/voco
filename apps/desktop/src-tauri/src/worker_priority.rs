@@ -155,6 +155,13 @@ fn ask(grantor: Grantor, process: u32, threads: &[u32]) -> Result<(), String> {
     Ok(())
 }
 
+/// The snap's request, for this process, and the portal's answer.
+#[cfg(test)]
+pub(crate) fn ask_as_the_snap() -> Result<(), String> {
+    let process = std::process::id();
+    ask(grantor(true), process, &[process])
+}
+
 /// The threads of `process` that have used a processor. The worker's others
 /// only wait, and RealtimeKit counts each request against what it grants a
 /// user in 20 seconds, sound included.
