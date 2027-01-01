@@ -31,25 +31,28 @@ const SECOND_LOOK: Duration = Duration::from_millis(450);
 /// many: a desktop is never quite idle.
 const TOLERANCE: f64 = 0.7;
 
-/// Looks at how much of the processors is free now, and chooses.
+/// Looks at how many of the processors VOCO may use are free now, and chooses.
 pub(crate) fn choose() -> Threads {
-    let processors = std::thread::available_parallelism().map_or(1, usize::from);
-    choose_from(std::env::var_os(VARIABLE).is_some(), processors, free_share)
+    let allowed = allowed_processors();
+    choose_from(
+        std::env::var_os(VARIABLE).is_some(),
+        allowed.len(),
+        |look| free_processors(&allowed, look),
+    )
 }
 
 fn choose_from(
     set_by_hand: bool,
-    processors: usize,
-    mut free_share: impl FnMut(Duration) -> Option<f64>,
+    allowed: usize,
+    mut free_processors: impl FnMut(Duration) -> Option<f64>,
 ) -> Threads {
     // The worker's own choice: configure_cpu_threads in worker_main.py.
-    let usual = processors.saturating_sub(1).clamp(1, 4);
+    let usual = allowed.saturating_sub(1).clamp(1, 4);
     if set_by_hand || usual == 1 {
         return Threads::Usual;
     }
-    let mut taken = |look| {
-        free_share(look).is_some_and(|share| share * processors as f64 + TOLERANCE < usual as f64)
-    };
+    let mut taken =
+        |look| free_processors(look).is_some_and(|free| free + TOLERANCE < usual as f64);
     if taken(FIRST_LOOK) && taken(SECOND_LOOK) {
         Threads::One
     } else {
@@ -82,30 +85,58 @@ impl Lull {
     }
 }
 
-/// The share of all processor time that nothing used during `look`, or None
+/// The processors VOCO and its worker may run on, or none when the system
+/// doesn't say. Someone who keeps processors for a virtual machine or a game
+/// leaves VOCO only the others, and room elsewhere is no room for the worker.
+fn allowed_processors() -> Vec<usize> {
+    // SAFETY: the set is plain bits, for which zero is valid, and the kernel
+    // writes no more than the size it is given.
+    let set = unsafe {
+        let mut set: libc::cpu_set_t = std::mem::zeroed();
+        if libc::sched_getaffinity(0, size_of_val(&set), &mut set) != 0 {
+            return Vec::new();
+        }
+        set
+    };
+    (0..libc::CPU_SETSIZE as usize)
+        // SAFETY: every number is below the size of the set.
+        .filter(|processor| unsafe { libc::CPU_ISSET(*processor, &set) })
+        .collect()
+}
+
+/// How many of the `allowed` processors nothing used during `look`, or None
 /// when the system doesn't say.
-fn free_share(look: Duration) -> Option<f64> {
-    let read = || processor_time(&std::fs::read_to_string("/proc/stat").ok()?);
+fn free_processors(allowed: &[usize], look: Duration) -> Option<f64> {
+    let read = || processor_time(&std::fs::read_to_string("/proc/stat").ok()?, allowed);
     let (free_before, all_before) = read()?;
     std::thread::sleep(look);
     let (free, all) = read()?;
     let passed = all.checked_sub(all_before).filter(|passed| *passed > 0)?;
-    Some(free.saturating_sub(free_before) as f64 / passed as f64)
+    let free_share = free.saturating_sub(free_before) as f64 / passed as f64;
+    Some(free_share * allowed.len() as f64)
 }
 
-/// Free and total processor time since boot, from the first line of /proc/stat:
-/// user, nice, system, idle, iowait, irq, softirq and steal. The guest times
-/// that follow are part of user and nice already.
-fn processor_time(stat: &str) -> Option<(u64, u64)> {
-    let times = stat
-        .lines()
-        .next()?
-        .strip_prefix("cpu ")?
-        .split_whitespace()
-        .take(8)
-        .map(|field| field.parse().ok())
-        .collect::<Option<Vec<u64>>>()?;
-    (times.len() == 8).then(|| (times[3] + times[4], times.iter().sum()))
+/// Free and total time of the `allowed` processors since boot, from the line
+/// /proc/stat has for each: user, nice, system, idle, iowait, irq, softirq and
+/// steal. The guest times that follow are part of user and nice already.
+fn processor_time(stat: &str, allowed: &[usize]) -> Option<(u64, u64)> {
+    let mut sum = (0, 0);
+    for processor in allowed {
+        let name = format!("cpu{processor} ");
+        let times = stat
+            .lines()
+            .find_map(|line| line.strip_prefix(&name))?
+            .split_whitespace()
+            .take(8)
+            .map(|field| field.parse().ok())
+            .collect::<Option<Vec<u64>>>()?;
+        if times.len() != 8 {
+            return None;
+        }
+        sum.0 += times[3] + times[4];
+        sum.1 += times.iter().sum::<u64>();
+    }
+    Some(sum)
 }
 
 #[cfg(test)]
@@ -118,7 +149,7 @@ mod tests {
         let choice = choose_from(false, processors, |_| {
             let busy = looks[taken];
             taken += 1;
-            Some(1.0 - busy / processors as f64)
+            Some(processors as f64 - busy)
         });
         (choice, taken)
     }
@@ -175,23 +206,31 @@ mod tests {
     }
 
     #[test]
-    fn processor_time_reads_the_line_for_all_processors() {
-        let stat = "cpu  10 20 30 400 50 6 7 8 9 10\ncpu0 1 2 3 4 5 6 7 8 9 10\n";
-        assert_eq!(processor_time(stat), Some((450, 531)));
-        for broken in [
-            "",
-            "cpu0 1 2 3 4 5 6 7 8\n",
-            "cpu  1 2 3 4\n",
-            "cpu  1 2 3 x 5 6 7 8\n",
-        ] {
-            assert_eq!(processor_time(broken), None, "{broken:?}");
+    fn processor_time_counts_only_the_processors_it_is_given() {
+        let stat = "cpu  4 4 4 1110 4 4 4 4 0 0\ncpu0 1 1 1 100 1 1 1 1 9 9\n\
+                    cpu1 2 2 2 10 2 2 2 2 9 9\ncpu10 1 1 1 1000 1 1 1 1 9 9\nintr 7\n";
+        assert_eq!(processor_time(stat, &[1]), Some((12, 24)));
+        assert_eq!(processor_time(stat, &[0, 10]), Some((1102, 1114)));
+        assert_eq!(processor_time(stat, &[0, 2]), None);
+        for broken in ["", "cpu0 1 2 3 4\n", "cpu0 1 2 3 x 5 6 7 8\n"] {
+            assert_eq!(processor_time(broken, &[0]), None, "{broken:?}");
         }
-        assert!(processor_time(&std::fs::read_to_string("/proc/stat").unwrap()).is_some());
     }
 
     #[test]
-    fn a_look_at_this_computer_is_a_share() {
-        let share = free_share(Duration::from_millis(50)).unwrap();
-        assert!((0.0..=1.0).contains(&share), "{share}");
+    fn a_look_at_this_computer_counts_the_processors_this_thread_may_use() {
+        let all = allowed_processors();
+        let look = Duration::from_millis(50);
+        let free = free_processors(&all, look).unwrap();
+        assert!((0.0..=all.len() as f64).contains(&free), "{free}");
+
+        let last = *all.last().unwrap();
+        // SAFETY: as in allowed_processors. It binds this test's thread only.
+        unsafe {
+            let mut one: libc::cpu_set_t = std::mem::zeroed();
+            libc::CPU_SET(last, &mut one);
+            assert_eq!(libc::sched_setaffinity(0, size_of_val(&one), &one), 0);
+        }
+        assert_eq!(allowed_processors(), [last]);
     }
 }

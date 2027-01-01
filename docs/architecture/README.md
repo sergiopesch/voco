@@ -175,9 +175,9 @@ threads spin while they wait for one another, so beside programs that hold the
 processors three or four recognize many times slower than one, which keeps up.
 When a dictation starts, or a worker is missing, `worker_threads.rs` reads
 `/proc/stat` twice, 150 ms apart, and again over 450 ms when too few CPUs were
-free for the usual threads. When they are still taken, `speech_stream.rs`
-replaces the worker with one that has a single thread before it sends the start;
-the audio waits meanwhile. It gives the usual count back between dictations, once
+free for the usual threads. It counts only the CPUs the worker may run on. When
+they are still taken, `speech_stream.rs` replaces the worker with one that has a
+single thread before it sends the start; the audio waits meanwhile. It gives the usual count back between dictations, once
 three looks ten seconds apart found CPUs free, because on a free computer more
 threads finish the last words sooner. With `NEMO_SPEECH_CPU_THREADS` set in VOCO's own environment it never
 chooses.
