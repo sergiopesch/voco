@@ -1415,7 +1415,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   installed one, or while another update runs (a lock its package manager keeps
   too), and runs exactly `apt-get install` or `dnf install` on that copy, with
   no other argument from VOCO. An install that has begun outlives a VOCO that was
-  quit: what the helper starts ignores SIGPIPE, which ends DNF. The package
+  quit: the package manager and every script and hook it starts write to a pipe
+  of the helper's own, never to VOCO's, where a hook of APT's ended at its next
+  line and APT stopped before dpkg. The package
   manager must then report exactly that release. Cancel counts until the
   password prompt, the checks after the download and a wait for dictation
   included, and is refused from then on. After an install that succeeded, this

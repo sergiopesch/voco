@@ -22,7 +22,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 use update_verify::{
     PackageKind, Version, CHECKSUMS, MAX_MANIFEST_BYTES, MAX_PACKAGE_BYTES, SIGNATURE,
 };
@@ -172,9 +174,9 @@ fn system_command(program: &str) -> Command {
         .env("PATH", SYSTEM_PATH)
         .env("LC_ALL", "C")
         .stdin(Stdio::null());
-    // VOCO reads the package manager's output, and can be quit or end before an
-    // install does. Rust gives a program it starts the default SIGPIPE, which
-    // ended DNF at its next line then. APT ignores the signal itself.
+    // Should the helper end before an install does, its output is no longer read.
+    // Rust gives a program it starts the default SIGPIPE, which ends DNF at its
+    // next line then. APT ignores the signal itself.
     // SAFETY: signal is async-signal-safe and touches no memory.
     unsafe {
         command.pre_exec(|| {
@@ -255,18 +257,49 @@ fn install_command(kind: PackageKind, package: &Path) -> Command {
     command
 }
 
+/// Run `command` and pass its output on to `output`. VOCO reads that, and can be
+/// quit or end before an install does. A program that wrote to VOCO itself would
+/// then end at its next line: not APT, but the scripts and hooks it starts, and
+/// where a hook ends before dpkg starts, as apt-listchanges' can, APT installs
+/// nothing. So they all write to a pipe of the helper's own, read whatever
+/// becomes of VOCO.
+fn run_to_the_end(
+    mut command: Command,
+    mut output: impl Write + Send + 'static,
+) -> io::Result<ExitStatus> {
+    let (mut reader, writer) = io::pipe()?;
+    let mut child = command.stdout(writer.try_clone()?).stderr(writer).spawn()?;
+    // It holds the pipe's other end too, which would never be read to its end.
+    drop(command);
+    let (reading, read) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let _reading = reading;
+        let mut chunk = [0; 4096];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(length) => drop(output.write_all(&chunk[..length])),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
+    let status = child.wait();
+    // The last lines, but not for as long as a service a package started, which
+    // can keep the pipe open.
+    let _ = read.recv_timeout(Duration::from_secs(1));
+    status
+}
+
 fn install(kind: PackageKind, package: &Path) -> Outcome {
     // The package manager's own output goes to VOCO's log, never to stdout,
     // which carries only the stages.
-    let status = install_command(kind, package)
-        .stdout(Stdio::from(io::stderr()))
-        .status()
-        .map_err(|error| {
-            (
-                INSTALL_FAILED,
-                format!("can't run the package manager: {error}"),
-            )
-        })?;
+    let status = run_to_the_end(install_command(kind, package), io::stderr()).map_err(|error| {
+        (
+            INSTALL_FAILED,
+            format!("can't run the package manager: {error}"),
+        )
+    })?;
     if status.success() {
         Ok(())
     } else {
@@ -501,6 +534,57 @@ mod tests {
             .unwrap();
         assert!(status.success(), "{status}");
         assert!(folder.0.join("finished").exists());
+    }
+
+    struct Gone;
+    impl Write for Gone {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_script_of_the_package_manager_outlives_voco_too() {
+        let folder = Dir::new(0o700);
+        // APT gives what it starts the default SIGPIPE back.
+        let mut command = system_command("/usr/bin/env");
+        command
+            .args(["--default-signal=PIPE", "/bin/sh", "-c"])
+            .arg("for line in 1 2 3; do echo $line; echo $line >&2; sleep .05; done; : > finished")
+            .current_dir(&folder.0);
+        let status = run_to_the_end(command, Gone).unwrap();
+        assert!(status.success(), "{status}");
+        assert!(folder.0.join("finished").exists());
+    }
+
+    #[test]
+    fn a_service_that_keeps_its_output_open_does_not_hold_the_helper() {
+        struct Lines(mpsc::Sender<Vec<u8>>);
+        impl Write for Lines {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                let _ = self.0.send(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (sender, lines) = mpsc::channel();
+        let mut command = system_command("/bin/sh");
+        command.args(["-c", "sleep 20 & echo $!; exit 3"]);
+        let started = std::time::Instant::now();
+        let status = run_to_the_end(command, Lines(sender)).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(15));
+        assert_eq!(status.code(), Some(3));
+        let service = String::from_utf8(lines.try_iter().flatten().collect()).unwrap();
+        // SAFETY: kill touches no memory; this is the sleep the script started.
+        assert_eq!(
+            unsafe { libc::kill(service.trim().parse().unwrap(), libc::SIGKILL) },
+            0
+        );
     }
 
     #[test]
