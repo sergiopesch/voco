@@ -1296,13 +1296,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   text into Review. Review never opens, pastes or retries by itself.
 - Some desktops show no menu of VOCO's: GNOME without the companion or an
   AppIndicator extension, Hyprland without a tray, and Sway, whose own bar shows
-  the icon alone. A launcher click or `voco` opens VOCO's window on all of them,
-  so every page it can open on (the popover, setup, Settings and
-  `ConfigRecoveryPanel`) offers Review while something waits there, and only
-  then, and Help always does. No notice, Help text or doc sends a person to a
-  menu alone: notices say "Open VOCO and choose Review". The window asks only
-  whether something waits (`has_crash_recovery`), never for the text, until the
-  person opens Review.
+  the icon alone. While VOCO runs and no dictation does, a launcher click or
+  `voco` opens its window on all of them, so every page it can open on (the
+  popover, setup, Settings and `ConfigRecoveryPanel`) offers Review while
+  something waits there, and only then, and Help always does. No notice, Help
+  text or doc names a menu as the only way to Review: notices say "Open VOCO and
+  choose Review". The window asks only whether something waits
+  (`has_crash_recovery`), never for the text, until the person opens Review.
 - An orderly exit (Quit VOCO, SIGTERM, SIGINT) keeps a running dictation as a
   crash does: words the app hasn't taken are nowhere else, and a sign-out ends
   VOCO by a signal or by its display going away, whichever comes first.

@@ -303,11 +303,12 @@ dictation because it crashed, or because you quit it, signed out or shut down
 before you stopped dictating. The next time it starts, it shows **Dictation
 saved in Review**.
 
-While something waits there, VOCO's own window offers **Review** at the top. Open
-VOCO from your app menu, or run `voco`: that works on every desktop. The tray
-menu and the GNOME panel menu have **Review** too, and so does **Help**, under
-**My words are not appearing**. VOCO shows none of your words until you choose
-it.
+While something waits there, VOCO's own window offers **Review** at the top. On
+every desktop, opening VOCO from your app menu shows that window, and so does
+`voco` in a terminal while VOCO runs. If no window opens, VOCO had only just
+started: open it once more. The tray menu and the GNOME panel menu have
+**Review** too, and so does **Help**, under **My words are not appearing**. VOCO
+shows none of your words until you choose it.
 
 Each **Interrupted dictation** has **Copy transcript** and **Discard**, and some of
 its words may already be in your app. VOCO keeps the five most recent entries
