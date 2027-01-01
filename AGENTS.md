@@ -60,11 +60,15 @@ setup and pull requests.
   A click on VOCO's launcher opens the popover whether or not VOCO was running:
   `activation.rs` counts a start as a launcher click only when GIO names
   `VOCO.desktop` and this process, or when the process came with a startup ID
-  and runs in the systemd scope KDE Plasma's launchers give a program,
-  `app-VOCO-<32 hex digits>.scope`: Plasma starts programs through KIO, which
-  names no entry. It reads the environment before GTK removes
-  `DESKTOP_AUTOSTART_ID` and `DESKTOP_STARTUP_ID`, and the scope only when the
-  renderer asks: Plasma moves a program into its scope some tens of
+  or a Wayland activation token and runs in the systemd unit KDE Plasma's
+  launchers give a program, the service `app-VOCO@<32 hex digits>.service` in
+  Plasma 6 and the scope `app-VOCO-<32 hex digits>.scope` in Plasma 5 or with
+  a systemd older than 250: Plasma starts programs through KIO, which names no
+  entry and on Wayland sets only `XDG_ACTIVATION_TOKEN`. It reads the
+  environment before GTK removes `DESKTOP_AUTOSTART_ID` and
+  `DESKTOP_STARTUP_ID`, removes the token itself so that nothing VOCO starts
+  inherits it, and reads the unit only when the renderer asks: Plasma 5 moves
+  a program into its scope some tens of
   milliseconds after it started it, and read at the start, a launcher click
   now and then started VOCO in the tray. A start from a terminal or a login autostart stays in
   the tray, and so does a click in a menu that gives VOCO neither sign, such as
@@ -217,9 +221,11 @@ visible window as it creates it, so on X11 setup creates VOCO's unmapped and
 maps it once it has said so (`before_first_map`). Mapped by Tauri, it took the
 keyboard for 90 to 460 ms at every start under xfwm4, Marco, Muffin, Metacity,
 KWin, Openbox and Mutter alike, and what the person typed meanwhile was lost.
-Before that map it also says that it can't be resized, which tao does only
-after it: i3 tiles a window that can be, and the hidden one took half of the
-screen until VOCO was first used.
+It also had a frame for a moment, since tao takes that off only after the map,
+and Marco could crash when such a window closed. Before that map VOCO also says
+that the window can't be resized, which tao does only after it too: i3 tiles a
+window that can be, and the hidden one took half of the screen until VOCO was
+first used.
 The window gives the keyboard back every time it arrives: Mutter puts the
 hidden window next in line behind the window in front, and gives it the
 keyboard whenever that one closes. It does so during a dictation too, unless
@@ -621,9 +627,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   read isn't a manager's, as Mutter's isn't. The others show in the first 50 ms
   of a dictation's first copy, all of which VOCO waits, as CopyQ reads each copy
   three times. The text must outlive VOCO, so every clean exit gives what VOCO
-  still holds to `wl-copy` (`insertion::hand_over_copy`), and so does a paste
-  that turns out unread at Stop. After a crash only a clipboard manager still
-  has it. What the person copies with VOCO goes through `wl-copy` from the
+  still holds to `wl-copy` (`insertion::hand_over_copy`). After a crash only a
+  clipboard manager still has it. Never put another copy in the place of an
+  unread one, at Stop either: foot and kitty paste from the copy their keys came
+  with, and nothing once it is gone, so a Stop while one of them hung lost its
+  words. At Stop VOCO's own copy stays and gives out the new text instead
+  (`Held::copy_over`), and `wl-copy` copies only to a selection that somebody else
+  has taken. Klipper's history then has the last paste alone. What the person
+  copies with VOCO goes through `wl-copy` from the
   start, and so does each paste where the compositor offers neither protocol or
   refuses VOCO's copy. An answer that comes too late is `uncertain`: the
   compositor may still take the copy. The snap never holds a copy: it types on
@@ -638,7 +649,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   once somebody has read it. Never send the unread paste again: a busy app would
   paste it twice. Nor tell the person to paste where the app hangs, which does
   the same: the notice says to wait there, and to paste only where no text field
-  had the keyboard. It shows once for each wait, and not after Stop, which says
+  had the keyboard or the app responds without the words. foot and kitty do on
+  KDE Plasma when they lost the focus while they hung, whoever holds the copy.
+  The notice shows once for each wait, and not after Stop, which says
   itself where the words went. A helper counts its reads to the end, so when
   somebody copies something else during the wait, the text is known to be in no
   app and never forgotten: nobody can take it any more, and the next words wait
@@ -1680,6 +1693,11 @@ and the update check. [The snap](#the-snap) lists its rules.
 - GNOME's privacy microphone indicator appears while the capture stream exists and
   shifts the indicators on its left, VOCO included. Never hide it or hold a stream
   open to avoid that.
+- Each bar of the tray's meter reaches 3:1 on light panels and on dark ones, at
+  every size from 16 px, so it carries a graphite edge: silver alone nearly
+  vanished on Xfce's and MATE's light panels while VOCO recorded. The
+  companion's bars turn graphite where the theme's text in the top bar is dark,
+  as in GNOME Classic.
 - Keep tray PNG paths immutable for the process lifetime, and keep explicit Stop
   actions. The fallback tray names each icon by its file's name without the
   extension, with its folder as the icon theme path, never by a full path:

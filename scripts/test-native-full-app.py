@@ -116,8 +116,8 @@ move does, must leave the popover telling the X server its own size and no other
 Settings, opened from that popover while such answers carry the popover's size, must keep
 its own size, stand in the middle of its workarea, and accept its minimum again a second later.
 autostart: the same start with DESKTOP_AUTOSTART_ID, as a login autostart has, must stay in
-the tray, and VOCO's window must ask for no keyboard from the first time it is mapped, and
-name the one size it accepts by then. Neither dictates.
+the tray, and VOCO's window must ask for no keyboard, have no frame and name the one size it
+accepts from the first time it is mapped. Neither dictates.
 """
 import collections
 import ctypes
@@ -536,6 +536,47 @@ def user_time(xid):
         return int(value[0]) if items.value else None
     return with_x_display(run)
 
+class XRecordInterceptData(ctypes.Structure):
+    _fields_ = [('id_base', ctypes.c_ulong), ('server_time', ctypes.c_ulong), ('client_seq', ctypes.c_ulong), ('category', ctypes.c_int),
+                ('client_swapped', ctypes.c_int), ('data', ctypes.POINTER(ctypes.c_uint32)), ('data_len', ctypes.c_ulong)]
+
+def record_first_maps():
+    """Give a function that says of each window mapped since whether it had refused a frame (_MOTIF_WM_HINTS) when it was
+    first mapped. The X server hands over the requests of programs started after this in the order it took them: read
+    from the window, a frame refused just after the map looks the same as one refused before it."""
+    xlib, xtst = ctypes.CDLL('libX11.so.6'), ctypes.CDLL('libXtst.so.6')
+    xlib.XOpenDisplay.restype = ctypes.c_void_p
+    xtst.XRecordAllocRange.restype = ctypes.POINTER(ctypes.c_ubyte)
+    xtst.XRecordCreateContext.restype = ctypes.c_ulong
+    display = ctypes.c_void_p(xlib.XOpenDisplay(None))
+    assert display, 'The harness could not open the X display'
+    motif, refused, first = xlib.XInternAtom(display, b'_MOTIF_WM_HINTS', 0), {}, {}
+    started = threading.Event()
+    def request(_closure, intercepted):
+        if intercepted[0].category == 4:  # XRecordStartOfData
+            started.set()
+        elif intercepted[0].category == 1:  # XRecordFromClient
+            words = intercepted[0].data
+            if words[0] & 0xff == 18 and words[2] == motif:  # ChangeProperty: the value is flags, functions and decorations
+                refused[words[1]] = bool(words[6] & 2) and words[8] == 0
+            elif words[0] & 0xff == 8:  # MapWindow
+                first.setdefault(words[1], refused.get(words[1], False))
+        xtst.XRecordFreeData(intercepted)
+    handler = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(XRecordInterceptData))(request)
+    # Core requests 8 to 18, MapWindow to ChangeProperty, of every client yet to come.
+    requests, clients = xtst.XRecordAllocRange(), ctypes.c_ulong(2)
+    requests[0], requests[1] = 8, 18
+    context = xtst.XRecordCreateContext(display, 0, ctypes.byref(clients), 1, ctypes.byref(requests), 1)
+    xtst.XRecordEnableContextAsync(display, ctypes.c_ulong(context), handler, None)
+    def first_maps(_handler=handler):  # Kept: ctypes frees a callback nobody holds.
+        xtst.XRecordProcessReplies(display)
+        return first
+    for _ in range(200):
+        first_maps()
+        if started.wait(.01):
+            return first_maps
+    raise AssertionError('The X server records no requests')
+
 window_history = []
 def note_windows():
     """Record each change of VOCO's visible windows, for a launch case's evidence."""
@@ -762,6 +803,7 @@ else:
     # Most computers draw VOCO's window through OpenGL. On a machine without a graphics card, as a
     # CI runner is, VOCO turns it off (graphics.rs), so the dictation cases keep it on.
     app_env['WEBKIT_DISABLE_COMPOSITING_MODE'] = '0'
+first_maps = record_first_maps() if case == 'autostart' else None
 def start_app():
     global app
     app = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=app_env)
@@ -927,6 +969,9 @@ try:
             # took the person's keyboard for up to half a second under every window manager (window_focus.rs).
             asked = [value for change in window_history for value in change['userTimes']]
             assert asked and not any(value != 0 for value in asked), 'VOCO\'s window asked for the keyboard as it started: %r' % (window_history,)
+            # Created mapped, it had a frame for a moment, and MATE's window manager could crash when such a window closed.
+            refused = [first_maps().get(int(w['window'])) for w in app_windows('--onlyvisible')]
+            assert refused and all(refused), 'VOCO\'s window was first mapped with a frame: %r' % (refused,)
             # A window manager decides what a window is as it is first mapped. i3 tiled one that names no size of its
             # own, and the person's windows had half of the screen left until VOCO was first used.
             assert first_size, 'VOCO\'s window said that it can be resized as it was first mapped'

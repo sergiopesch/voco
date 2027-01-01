@@ -95,10 +95,9 @@ VOCO_UI_GLYPHS=(
   '  ████  ' '██    ██' '██      ' '██    ██'
   '   ██   ' ' ██████ ' ' ██████ ' ' ██████ '
 )
-VOCO_UI_SILVER='\033[38;2;199;204;212m'
 VOCO_UI_MUTED='\033[38;2;122;128;138m'
-VOCO_UI_COMPLETE='\033[38;2;165;217;178m'
-VOCO_UI_ACTIVE='\033[38;2;239;206;131m'
+VOCO_UI_COMPLETE='\033[38;2;58;148;92m'
+VOCO_UI_ACTIVE='\033[38;2;178;118;20m'
 VOCO_UI_CARD='17;19;24'
 VOCO_UI_WORDMARK=('244;246;249' '233;236;240' '222;225;230' '210;214;221' '199;204;212' '188;193;202' '177;182;192' '165;172;181' '154;161;171' '143;150;161')
 VOCO_UI_WORDMARK_SHINE=('255;255;255' '238;241;245')
@@ -621,7 +620,7 @@ voco_ui_frame() {
       elif (( i == VOCO_UI_STAGE )); then symbol='›'; color="$VOCO_UI_ACTIVE"; fi
       stages+="${color}${symbol} ${labels[i]}${NC}   "
     done
-    color="$VOCO_UI_SILVER"
+    color='' # the terminal's own
     [[ "$mark" != '✓' ]] || color="$VOCO_UI_COMPLETE"
     VOCO_UI_PROGRESS=($'\r\e[K')
     printf -v 'VOCO_UI_PROGRESS[1]' '\r\033[K  %b%s%b' "$color" "$mark" "$NC"
@@ -672,8 +671,8 @@ voco_ui_frame() {
     VOCO_UI_SHOWN_RIGHT=("${VOCO_UI_CARD_RIGHT[@]}") VOCO_UI_SHOWN_LEFT=$left VOCO_UI_SHOWN_SWEEP=$VOCO_UI_CARD_SWEEP
   else
     printf -v frame '\033[%dA' "$VOCO_UI_LINES"
-    printf -v heading '\r\033[K  %bV O C O%b  v%s\n\r\033[K  The voice layer for Linux. Today: private dictation.\n' \
-      "$VOCO_UI_SILVER" "$NC" "${VERSION:-}"
+    printf -v heading '\r\033[K  V O C O  v%s\n\r\033[K  The voice layer for Linux. Today: private dictation.\n' \
+      "${VERSION:-}"
     if [[ "$heading" != "$VOCO_UI_SHOWN_HEADING" ]]; then frame+=$heading; else frame+=$'\n\n'; fi
     VOCO_UI_SHOWN_HEADING=$heading
   fi

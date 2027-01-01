@@ -106,8 +106,9 @@ about 3 seconds, VOCO shows **VOCO is waiting to type** and holds back your next
 words until an app takes that phrase. What to do depends on why:
 
 - **The app hangs:** wait. The phrase appears once the app responds, and VOCO
-  types the rest after it. If you paste the phrase there yourself, it appears
-  twice.
+  types the rest after it. If you paste the phrase while the app hangs, it
+  appears twice. Paste it only if the app responds without it, as the foot and
+  kitty terminals can on KDE Plasma if you switch to another window meanwhile.
 - **You weren't in a text field:** click in one and press Shift+Insert or Ctrl+V.
   VOCO types the rest after the phrase. Clicking alone isn't enough, because
   VOCO never types a phrase again by itself.
@@ -118,6 +119,8 @@ same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
 Until you paste them they are only on the clipboard, so copying something else
 after you stop, or dictating again, replaces them, even if the app was only busy.
+Quitting VOCO leaves them there, but if VOCO crashes on KDE Plasma, Sway,
+Hyprland or a similar desktop, they may be gone.
 
 On GNOME, a menu of the top bar, a dialog of GNOME's own or the overview takes
 the keyboard while it's open. With [VOCO's panel](install.md#gnome-panel) turned

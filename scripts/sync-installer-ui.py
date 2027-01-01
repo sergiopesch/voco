@@ -52,7 +52,7 @@ def brand_sources():
     rows, palette = brand['rows'], brand['palette']
     if len(rows) != 5 or any(len(row) != 4 or any(len(letter) != 8 or set(letter) - {' ', '█'} for letter in row) for row in rows):
         raise ValueError('Installer wordmark must contain five rows of four eight-column glyphs')
-    if set(palette) != {'silver', 'muted', 'complete', 'active'} or not all(map(rgb_valid, palette.values())):
+    if set(palette) != {'muted', 'complete', 'active'} or not all(map(rgb_valid, palette.values())):
         raise ValueError('Invalid installer brand palette')
     gradient, shine, sweep, text, ease = (brand['wordmark'], brand['wordmarkShine'], brand['sweep'],
                                           brand['text'], brand['ease'])

@@ -3828,6 +3828,20 @@ mod tests {
     use config::PatchField;
 
     #[test]
+    fn every_clean_exit_hands_over_the_copy_voco_holds() {
+        let (code, _) = include_str!("lib.rs").split_once("\nmod tests {").unwrap();
+        let exits: Vec<_> = code.split("crash_recovery::clean_exit();").collect();
+        // A signal, and the event loop's end, which Quit and an update bring.
+        assert_eq!(exits.len(), 3);
+        for exit in &exits[1..] {
+            let (before, _) = exit
+                .split_once("confinement::end_clipboard_helpers();")
+                .unwrap();
+            assert!(before.contains("insertion::hand_over_copy();"));
+        }
+    }
+
+    #[test]
     fn the_shortcut_under_vocos_shift_is_the_same_chord_with_shift() {
         for (hotkey, shifted) in [
             ("Super+X", Some("Shift+Super+X")),

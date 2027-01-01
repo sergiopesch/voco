@@ -431,10 +431,17 @@ reads once and is recognised by its name on the session bus. Any other reader
 shows in the first 50 ms of a dictation's first copy, and later copies wait for
 as many reads as there were.
 
-A copy held by VOCO goes when VOCO does. So at each clean exit, and at Stop when
-nobody has read the last paste, `wl-copy` gets the text and keeps it
-(`hand_over_copy`, `desktop_paste_unread`). After a crash only a clipboard
-history still has it.
+A copy held by VOCO goes when VOCO does. So at each clean exit `wl-copy` gets the
+text and keeps it (`hand_over_copy`). After a crash only a clipboard history
+still has it.
+
+Some terminals, foot and kitty among them, paste from the copy that was there
+when the keys came, even after a newer one, and paste nothing if that copy is
+gone. So at Stop, while nobody has read the last paste, VOCO's copy stays and
+gives out the new text from then on (`Held::copy_over`). `wl-copy` then copies
+only to a selection that somebody else has taken. On KDE Plasma these terminals
+also paste nothing if they lost the focus while they hung, whoever holds the
+copy.
 
 #### A busy app, or none
 
@@ -448,7 +455,8 @@ once for each wait. Each new result and each quiet stretch tries again without a
 wait, so the words go out soon after the app reads. VOCO never sends the unread
 text again: a busy app would paste it twice, and so would a person who pasted it
 there, which is why the notice says to wait for a busy app and to paste only
-where no text field had the keyboard. [Stop](#stop) copies the unread text with
+where no text field had the keyboard, or where the app responds without the
+words. [Stop](#stop) copies the unread text with
 the words held back.
 
 A copy that somebody makes during that wait replaces the text with
@@ -953,10 +961,12 @@ arguments, of which there are none. A login start is never a launcher click
 (`activation.rs`): the entry isn't `VOCO.desktop` and lives in an `autostart`
 folder, so VOCO stays in the tray. KDE Plasma's launchers start a program
 through KIO, which names no entry: there a launcher click is told by a
-startup ID at the start and by the systemd scope KIO moves VOCO into,
-`app-VOCO-<32 hex digits>.scope`, read when the window first asks, since the
-move comes after the start. A login start runs in a unit named after
-`voco-login.desktop`.
+startup ID at the start, or on Wayland an activation token, which VOCO then
+removes from its environment, and by the systemd unit KIO gives VOCO. In Plasma
+6 that is the service `app-VOCO@<32 hex digits>.service`. In Plasma 5, or with a
+systemd older than 250, it is the scope `app-VOCO-<32 hex digits>.scope`, which
+KIO moves VOCO into after the start, so the unit is read when the window first
+asks. A login start runs in a unit named after `voco-login.desktop`.
 
 ## Update checks
 

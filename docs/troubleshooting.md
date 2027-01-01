@@ -278,10 +278,10 @@ no panel: choose `Alt+D` on VOCO's **Shortcut** page instead.
   Wayland only on GNOME, through GNOME's permission to type or the VOCO panel;
   see [The VOCO snap](#the-voco-snap).
 - If VOCO shows **VOCO is waiting to type**, no app has taken your last words. If
-  the app hangs, wait: they appear once it responds. If you weren't in a text
-  field, click in one and press Shift+Insert or Ctrl+V; VOCO then types the rest.
-  If it says that GNOME has the keyboard, close the open menu, dialog or overview.
-  If it says that no app has the keyboard, click in your text field.
+  the app hangs, wait: they appear once it responds. If they don't, or you weren't
+  in a text field, click in one and press Shift+Insert or Ctrl+V; VOCO then types
+  the rest. If it says that GNOME has the keyboard, close the open menu, dialog or
+  overview. If it says that no app has the keyboard, click in your text field.
   See [If a paste fails](everyday-use.md#if-a-paste-fails).
 - Apps that remap Shift+Insert, remote desktops and virtual machines may ignore
   the paste. VOCO can't always tell when they do.

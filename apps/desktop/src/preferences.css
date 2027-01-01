@@ -145,6 +145,8 @@
 }
 .voco-preferences__helper, .voco-preferences .voco-inline-note { font-size: 14px; line-height: 1.5; color: var(--preferences-muted); }
 .voco-preferences__form .voco-inline-note--error { color: #ffb5c3; }
+/* Above the page, whose grid doesn't space it: the gap between the page's own groups. */
+.voco-preferences__content > .voco-inline-note { margin-bottom: 14px; }
 .voco-preferences .voco-meter { padding: 4px 0; }
 .voco-preferences .voco-meter__label { text-transform: none; letter-spacing: 0; font-size: 14px; color: #d2dbe6; }
 .voco-preferences .voco-meter__track { height: 10px; }

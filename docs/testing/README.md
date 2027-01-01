@@ -225,9 +225,11 @@ has sixteen cases:
   maximized and closed, and the hidden window must not say that it's maximized
   still.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
-  must stay in the tray, with one pixel of the hidden window on the screen, and
-  VOCO's window must ask for no keyboard from the first time it is mapped, and
-  by then name the one size it accepts.
+  must stay in the tray, with one pixel of the hidden window on the screen. From
+  the first time it is mapped, VOCO's window must ask for no keyboard, have no
+  frame and name the one size it accepts. The harness reads the frame from the
+  requests the X server records, in their order, and the size while it stands in
+  for a window manager.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; `layout-change` and the two launch cases don't
