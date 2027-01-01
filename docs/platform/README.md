@@ -400,8 +400,9 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   interface that allows it. With a screen reader install the `.deb`, which isn't
   confined and gives it every control.
 - On GNOME, apps that inhibit system shortcuts, such as virtual machines and
-  remote desktops, receive the companion's chord. In Shell menus and dialogs it
-  does nothing.
+  remote desktops, receive the companion's chord. In the Shell's own dialogs the
+  chord only stops a dictation, and without the companion the shortcut that the
+  snap keeps in GNOME's settings does nothing in the Shell's menus and dialogs.
 - The companion supports GNOME 46, 48, 50 and 51, and `voco --check-panel` reports
   other versions as unsupported. Elsewhere VOCO uses the tray, which on GNOME
   needs an AppIndicator extension. Debian 13 and Fedora 44 don't turn one on.

@@ -81,10 +81,19 @@ It exits 1 when its helper can't run. To turn the companion off, run
 In a Wayland session the attached companion grabs VOCO's shortcut at every
 status, idle included, when it is Super+X, the default, Alt+D or Alt+Shift+D.
 Each press, autorepeat ignored, calls `Action('shortcut', '')`, which toggles like any other route. It
-works in windows, full screen included, and the overview, but not in Shell menus
-or dialogs. From version 26, while VOCO is starting, recording or processing,
-the companion grabs the same shortcut with Shift too: a press that lands during
-a paste finds the paste's Shift down, and was lost before.
+works in windows, full screen included, and the overview. From version 26:
+
+- It also works with a menu of the Shell's or its screenshot tool open. The words
+  wait until an app has the keyboard again, and a press that stops VOCO copies
+  them.
+- In a dialog of the Shell's it only stops, while `GetState` says `canStop`. The
+  dialog may ask for a password, and a dictation started there would type into
+  it.
+- While VOCO is starting, recording or processing, the companion grabs the same
+  shortcut with Shift too: a press that lands during a paste finds the paste's
+  Shift down, and was lost before.
+
+It does nothing on the lock screen, or while the Shell switches or moves windows.
 
 VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
@@ -226,6 +235,9 @@ writes a reproducible archive of these ten files, attached to each release.
     under; each says so, and a paste lands once it is over;
   - the overview's search and Alt+F2 take a paste, and the companion still types
     with the app's own menu open;
+  - a press of the shortcut toggles with VOCO's menu, the calendar, quick
+    settings, the overview or the screenshot tool open, only stops in a dialog or
+    Alt+F2, and does nothing on the lock screen;
   - a modifier request reports the compositor's held modifiers;
   - after the menu was opened with the pointer, an item chosen and VOCO's state
     changed, the Shell's keyboard focus is on the stage and a paste lands.

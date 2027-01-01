@@ -398,7 +398,8 @@ copy instead, those words are lost, and the next ones go out.
 While GNOME Shell has the keyboard itself, a paste's keys reach no app at all, so
 VOCO sends none (`wait_for_shell`). After its 3 seconds the words stay pending,
 the same notice says to close the menu, dialog or overview, and each new result
-and quiet stretch asks again. Only the companion can tell, and only from version
+and quiet stretch asks again. A press of the shortcut still stops VOCO then, and
+Stop copies them. Only the companion can tell, and only from version
 26. Without it those keys are lost, and the words after them wait as above,
 where the helpers tell.
 

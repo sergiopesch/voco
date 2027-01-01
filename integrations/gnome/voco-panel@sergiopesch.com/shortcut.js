@@ -3,6 +3,16 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+// Where a press toggles: in windows, full screen included, in the overview and
+// with a menu of the Shell's or its screenshot tool open. The words wait then
+// until an app has the keyboard. A press that did nothing there left the
+// microphone on, or a person talking to one that was off, without a word.
+const TOGGLES = Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP;
+// In a dialog of the Shell's a press only stops. It may ask for a password, and
+// a dictation started there would type into it. Never add the lock screen, the
+// unlock dialog or the greeter.
+const STOPS = TOGGLES | Shell.ActionMode.SYSTEM_MODAL | Shell.ActionMode.LOOKING_GLASS;
+
 // Holds VOCO's dictation chord, so the focused app never also acts on it, for
 // as long as VOCO keeps confirming the reservation.
 export class Shortcut {
@@ -13,8 +23,8 @@ export class Shortcut {
         this._onPressed = onPressed;
         this._reserve = reserve;
         this._onLost = onLost;
-        // The grab held now: {accelerator, action, shiftedAction, heartbeatId,
-        // reserving}, or null.
+        // The grab held now: {accelerator, action, shiftedAction, modes,
+        // heartbeatId, reserving}, or null.
         this._grab = null;
         this._activatedId = global.display.connect('accelerator-activated', (_display, action) => {
             if (this._grab && (action === this._grab.action || action === this._grab.shiftedAction))
@@ -26,14 +36,24 @@ export class Shortcut {
     // is grabbed with Shift too: a press that lands during a paste finds the
     // paste's own Shift down, which made it a chord nobody held, so the app got
     // the letter and the microphone stayed on. Only then, so that chord stays
-    // the desktop's own the rest of the time.
-    hold(accelerator, dictating = false) {
+    // the desktop's own the rest of the time. stoppable: a press now stops VOCO.
+    hold(accelerator, dictating = false, stoppable = false) {
         const held = this._grab ? this._grab.accelerator : null;
         if (accelerator !== held) {
             this.release();
             this._grabPlain(accelerator);
         }
         this._followShift(dictating);
+        this._followModes(stoppable ? STOPS : TOGGLES);
+    }
+
+    _followModes(modes) {
+        const grab = this._grab;
+        if (!grab || grab.modes === modes)
+            return;
+        grab.modes = modes;
+        for (const action of [grab.action, grab.shiftedAction])
+            this._allow(action, modes);
     }
 
     _followShift(dictating) {
@@ -42,6 +62,7 @@ export class Shortcut {
             return;
         if (dictating && grab.shiftedAction === Meta.KeyBindingAction.NONE) {
             grab.shiftedAction = this._take(`<Shift>${grab.accelerator}`);
+            this._allow(grab.shiftedAction, grab.modes);
         } else if (!dictating && grab.shiftedAction !== Meta.KeyBindingAction.NONE) {
             this._give(grab.shiftedAction);
             grab.shiftedAction = Meta.KeyBindingAction.NONE;
@@ -50,16 +71,17 @@ export class Shortcut {
 
     // Returns the new grab's action, or NONE when another program holds it.
     _take(accelerator) {
-        const action = global.display.grab_accelerator(accelerator, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
-        // Ordinary and fullscreen windows and the overview; Shell modals filter it.
+        return global.display.grab_accelerator(accelerator, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
+    }
+
+    // The Shell drops a press in every other mode.
+    _allow(action, modes) {
         if (action !== Meta.KeyBindingAction.NONE)
-            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action),
-                Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
-        return action;
+            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), modes);
     }
 
     _give(action) {
-        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NONE);
+        this._allow(action, Shell.ActionMode.NONE);
         global.display.ungrab_accelerator(action);
     }
 
@@ -70,7 +92,7 @@ export class Shortcut {
         if (action === Meta.KeyBindingAction.NONE)
             return;
         const grab = {accelerator, action, shiftedAction: Meta.KeyBindingAction.NONE,
-            heartbeatId: 0, reserving: false};
+            modes: Shell.ActionMode.NONE, heartbeatId: 0, reserving: false};
         this._grab = grab;
         this._renew(grab);
         grab.heartbeatId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {

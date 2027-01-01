@@ -796,7 +796,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   refusal, never a paste reported done that typed nothing. Nor does a paste with
   VOCO's menu, the calendar, quick settings or the overview open, the top bar
   focused or the app's text being dragged, and it lands once that is over; the
-  search, Alt+F2 and an app with its own menu open still get one. A paste lands after the menu was opened, an item chosen and VOCO's
+  search, Alt+F2 and an app with its own menu open still get one. The shortcut
+  toggles in the Shell's menus, only stops in its dialogs and does nothing on the
+  lock screen. A paste lands after the menu was opened, an item chosen and VOCO's
   state changed, with the Shell's keyboard focus left on the stage. The application job's GNOME Wayland delivery runs through the
   companion as well as through uinput. CI's snap probe proves the confinement
   the protocol relies on: a strict snap with a session `dbus` slot answers an
@@ -1273,6 +1275,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   fresh, passive evdev ignores the chord and the action toggles through the
   `gnome_panel` backend; otherwise the action is refused and evdev toggles. Release the grab on rejection, disconnect or
   disable; late replies about an earlier grab never act on a newer one.
+  The Shell drops a press in every action mode the grab isn't allowed in, and
+  says nothing, so a dictation that can be started must be stoppable wherever the
+  Shell can give the key: with its menus and the screenshot tool open a press
+  toggles, as it does where VOCO reads the keyboard itself, and the words wait.
+  In the Shell's dialogs it only stops, while `canStop`: a password prompt is
+  one, and its field takes pastes. Never allow the lock screen, the unlock dialog
+  or the greeter. The window switcher and a window being moved have no mode, so
+  no grab gets a key there.
   End the lease only with the attachment or when the saved keys change, never
   because VOCO's window loads: the Shell keeps its grab then and renews the
   lease up to a second later, and until it did a press at a start, after a

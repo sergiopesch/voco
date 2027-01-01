@@ -1213,7 +1213,7 @@ it("says once for each wait that it waits to type while no app takes the last wo
   for (let n = 0; n < 2; n++) {
     await speak(shell);
     expect(h.notify.mock.calls.slice(2)).toEqual([["VOCO is waiting to type",
-      "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words."]]);
+      "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words, or copies them if you stop."]]);
   }
 });
 

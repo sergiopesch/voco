@@ -39,9 +39,7 @@ const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your
 // A busy app still has the keys to come, so a paste there would type the words
 // twice: only where nothing took the keys does the person paste them.
 const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
-// It doesn't offer to stop: with a menu or dialog open, neither the shortcut nor
-// a click on the panel does.
-const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words.";
+const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words, or copies them if you stop.";
 const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
