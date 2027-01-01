@@ -1,53 +1,17 @@
 [
  {
-  "name": "Ubuntu 24.04 GNOME Wayland",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "package": "deb",
-  "upgrade": 1,
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout"
-  ]
- },
- {
   "name": "Ubuntu 24.04 GNOME X11",
   "distro": "ubuntu2404",
   "session": "x11",
   "package": "deb",
   "plan": [
+   "hammer",
+   "chaos",
    "fixes",
-   "capslock",
-   "access",
-   "layout",
-   "focus",
+   "stops",
    "held",
-   "stops"
-  ]
- },
- {
-  "name": "Ubuntu 26.04 GNOME Wayland",
-  "distro": "ubuntu2604",
-  "session": "wayland",
-  "package": "deb",
-  "upgrade": 1,
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout"
-  ]
- },
- {
-  "name": "Debian 13 GNOME Wayland",
-  "distro": "debian13",
-  "session": "wayland",
-  "package": "deb",
-  "upgrade": 1,
-  "plan": [
-   "fixes",
+   "focus",
+   "apps",
    "capslock",
    "access",
    "layout"
@@ -59,13 +23,92 @@
   "session": "x11",
   "package": "deb",
   "plan": [
+   "hammer",
+   "chaos",
    "fixes",
+   "stops",
+   "held",
+   "focus",
+   "apps",
    "capslock",
    "access",
-   "layout",
-   "focus",
+   "layout"
+  ]
+ },
+ {
+  "name": "Ubuntu 24.04 Xfce X11",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "desktop": "xfce",
+  "package": "deb",
+  "plan": [
+   "hammer",
+   "chaos",
+   "fixes",
+   "stops",
    "held",
-   "stops"
+   "focus",
+   "apps",
+   "capslock",
+   "access",
+   "layout"
+  ]
+ },
+ {
+  "name": "Ubuntu 24.04 Cinnamon X11",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "desktop": "cinnamon",
+  "package": "deb",
+  "plan": [
+   "hammer",
+   "chaos",
+   "fixes",
+   "stops",
+   "held",
+   "focus",
+   "apps",
+   "capslock",
+   "access",
+   "layout"
+  ]
+ },
+ {
+  "name": "Ubuntu 24.04 MATE X11",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "desktop": "mate",
+  "package": "deb",
+  "plan": [
+   "hammer",
+   "chaos",
+   "fixes",
+   "stops",
+   "held",
+   "focus",
+   "apps",
+   "capslock",
+   "access",
+   "layout"
+  ]
+ },
+ {
+  "name": "Ubuntu 24.04 KDE Plasma 5 X11",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "desktop": "kde",
+  "package": "deb",
+  "plan": [
+   "hammer",
+   "chaos",
+   "fixes",
+   "stops",
+   "held",
+   "focus",
+   "apps",
+   "capslock",
+   "access",
+   "layout"
   ]
  },
  {
@@ -75,19 +118,13 @@
   "package": "rpm",
   "upgrade": 1,
   "plan": [
+   "hammer",
+   "chaos",
    "fixes",
-   "capslock",
-   "access",
-   "layout"
-  ]
- },
- {
-  "name": "Snap Ubuntu 24.04 GNOME Wayland",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "package": "snap",
-  "plan": [
-   "fixes",
+   "stops",
+   "held",
+   "focus",
+   "apps",
    "capslock",
    "access",
    "layout"
@@ -99,154 +136,16 @@
   "session": "wayland",
   "package": "snap",
   "plan": [
+   "hammer",
+   "chaos",
    "fixes",
+   "stops",
+   "held",
+   "focus",
+   "apps",
    "capslock",
    "access",
    "layout"
-  ]
- },
- {
-  "name": "Snap Ubuntu 24.04 GNOME X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "package": "snap",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout",
-   "focus",
-   "held",
-   "stops"
-  ]
- },
- {
-  "name": "Ubuntu 24.04 Xfce X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "desktop": "xfce",
-  "package": "deb",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout",
-   "focus",
-   "held",
-   "stops"
-  ]
- },
- {
-  "name": "Ubuntu 24.04 Cinnamon X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "desktop": "cinnamon",
-  "package": "deb",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout",
-   "focus",
-   "held",
-   "stops"
-  ]
- },
- {
-  "name": "Ubuntu 24.04 MATE X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "desktop": "mate",
-  "package": "deb",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout",
-   "focus",
-   "held",
-   "stops"
-  ]
- },
- {
-  "name": "Ubuntu 24.04 KDE Plasma 5 X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "desktop": "kde",
-  "package": "deb",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout",
-   "focus",
-   "held",
-   "stops"
-  ]
- },
- {
-  "name": "Fedora 44 KDE Plasma 6 Wayland",
-  "distro": "fedora44",
-  "session": "wayland",
-  "desktop": "kde",
-  "package": "rpm",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout"
-  ]
- },
- {
-  "name": "Debian 13 Sway",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "package": "deb",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout"
-  ]
- },
- {
-  "name": "Fedora 44 Sway",
-  "distro": "fedora44",
-  "session": "wayland",
-  "desktop": "sway",
-  "package": "rpm",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout"
-  ],
-  "note": "no notification service, as a plain Sway has"
- },
- {
-  "name": "Debian 13 Hyprland",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "hyprland",
-  "package": "deb",
-  "plan": [
-   "fixes",
-   "capslock",
-   "access",
-   "layout"
-  ]
- },
- {
-  "name": "Past the ten-minute limit: Ubuntu 24.04 GNOME Wayland",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "package": "deb",
-  "rounds": 10,
-  "perf": 1,
-  "plan": [
-   "marathon",
-   "idle"
   ]
  }
 ]
