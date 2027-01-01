@@ -326,8 +326,12 @@ when the panel needs a step.
   **Enable live panel**, `voco --setup-panel`, which the guided installer
   runs, or VOCO's switch in the Extensions app. If VOCO says a desktop policy
   keeps the panel turned off, ask your administrator.
-- If GNOME extensions are turned off, turn them on in the Extensions app. If a
-  policy blocks them, ask your administrator.
+- If all GNOME extensions are turned off, turn them on in the Extensions app,
+  which Ubuntu doesn't install, or with
+  `gsettings set org.gnome.shell disable-user-extensions false`. The panel then
+  loads at once. GNOME turns them all off by itself when it crashes within a
+  minute after you sign in, so your shortcut and the panel are gone at the next
+  sign-in. If a policy blocks extensions, ask your administrator.
 - With the `.deb` or RPM, if it names another copy of the panel in your home
   folder, usually
   `~/.local/share/gnome-shell/extensions/voco-panel@sergiopesch.com` from

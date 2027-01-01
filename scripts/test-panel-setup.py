@@ -160,7 +160,11 @@ class PanelSetupTests(unittest.TestCase):
         self.assertEqual(panel.classify('50.1', False, old, True, False)['status'], 'missing')
 
     def test_global_policy_and_unsupported_shell_are_preserved(self):
-        self.assertEqual(panel.classify('46.0', True, {'state': 1}, True, True)['status'], 'blocked')
+        # Setup never changes the switch for every extension. It names a remedy that
+        # works without the Extensions app, which Ubuntu doesn't install.
+        turned_off = panel.classify('46.0', True, {'state': 1}, True, True)
+        self.assertEqual((turned_off['status'], turned_off['canEnable']), ('blocked', False))
+        self.assertTrue(turned_off['detail'].endswith(': gsettings set org.gnome.shell disable-user-extensions false'), turned_off['detail'])
         for version in ['45.9', '47.0', '49.2', '52.0']:
             status = panel.classify(version, True, {}, False, False)
             self.assertEqual(status['status'], 'unsupported')

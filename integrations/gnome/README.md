@@ -47,7 +47,9 @@ never change user settings. Each user turns it on once, with `voco --setup-panel
 which the guided installer runs, or with **Enable live panel** on VOCO's Help
 page or last onboarding step. Setup turns on only this extension, asks the
 running Shell first, and never restarts Shell or changes GNOME's switch that
-turns off all extensions. It also moves an enabled copy under the companion's
+turns off all extensions. GNOME sets that switch by itself when Shell crashes
+within a minute after sign-in, so setup then reports `blocked` and names the
+command that undoes it. It also moves an enabled copy under the companion's
 earlier UUID, `voco-panel@voco.local`, to this one, and takes this extension,
 and only it, off `disabled-extensions`: Shell loads nothing on that list,
 whatever `enabled-extensions` says, and `gnome-extensions disable` and the

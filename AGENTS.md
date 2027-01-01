@@ -1165,7 +1165,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shell's `EnableExtension` where Shell has found the companion, and never
   reports `restart`, which no sign-in would end. Where a policy locks the list
   with the companion on it, setup changes neither list and reports `blocked`,
-  since the Extensions app can't turn it on either. The snap can't
+  since the Extensions app can't turn it on either. Setup never changes GNOME's
+  switch for every extension (`disable-user-extensions`) either, but GNOME sets
+  it by itself when Shell crashes within a minute after sign-in, and VOCO's
+  shortcut is then dead from the next sign-in. So that `blocked` names the
+  `gsettings` command that undoes it, beside the Extensions app, which Ubuntu
+  doesn't install. The snap can't
   enable extensions, since GNOME's Extensions interface is out of its reach. For
   the snap the companion is optional: setup never asks for it, and Settings offers
   its page on extensions.gnome.org, opened through the portal, as a top-bar meter

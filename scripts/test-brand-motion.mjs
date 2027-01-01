@@ -167,6 +167,15 @@ try {
       assert.equal(await page.getByRole('button',{name:'Done',exact:true}).isEnabled(),true);
       await capture('panel-restart-done-reachable');
       assert.equal(await page.getByRole('button',{name:'Check panel again',exact:true}).count(),1);
+      // The longest thing the panel check says, for extensions GNOME turned off. Its command can be copied.
+      const extensionsOff='All GNOME extensions are turned off. GNOME does that by itself when it crashes soon after you sign in. Turn them on in the Extensions app, or with this command in a terminal: gsettings set org.gnome.shell disable-user-extensions false';
+      await page.evaluate(detail=>{window.__panelStatus={status:'blocked',detail,canEnable:false};},extensionsOff);
+      await page.getByRole('button',{name:'Check panel again',exact:true}).click();
+      await page.getByText(extensionsOff,{exact:true}).waitFor();
+      await capture('panel-extensions-off');
+      assert.equal(await page.locator('.voco-setup').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true,
+        'The longest panel message and Done must fit the minimum canvas without scrolling');
+      assert.equal(await page.getByText(extensionsOff,{exact:true}).evaluate(el=>getComputedStyle(el).userSelect),'text');
       results.push({engine:name,check:'explicit panel activation and session restart feedback',passed:true});
       await page.setViewportSize({width:850,height:680});
 
