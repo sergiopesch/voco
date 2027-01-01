@@ -799,10 +799,16 @@ try:
             held = voco.counts()['modifiersHeld']
             key(SHIFT, False); time.sleep(.1)
             return held
+        def layouts_change():
+            # GNOME 50 takes a new option only then: its reapply() in
+            # keyboardManager.js looks the current layout up by itself.
+            for name in ('gb', 'us'):
+                gsettings('set', INPUT_SOURCES, 'sources', "[('xkb', '%s')]" % name)
         pastes = []
         session = begin('left-shift')
         assert left_shift() is True, 'the left Shift must be one before the option'
         gsettings('set', INPUT_SOURCES, 'xkb-options', "['grp:lshift_toggle']")
+        layouts_change()
         try:
             assert wait_for(lambda: left_shift() is False, 5), 'GNOME did not take the layout option'
             pastes.append(paste(field, 'rightshift'))
@@ -814,6 +820,7 @@ try:
         finally:
             voco.ask('keyboard', wanted=True)
             gsettings('reset', INPUT_SOURCES, 'xkb-options')
+            layouts_change()
         session = begin('left-shift-back')
         assert wait_for(lambda: left_shift() is True, 5), 'GNOME kept the layout option'
         end(session)
