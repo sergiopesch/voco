@@ -5,7 +5,7 @@ import {
   PhysicalPosition,
   PhysicalSize,
 } from "@tauri-apps/api/dpi";
-import { availableMonitors, currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { availableMonitors, currentMonitor, cursorPosition, getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "@/store/useStore";
 import { errorMessage } from "@/lib/dictationRecovery";
 import {
@@ -60,7 +60,7 @@ import {
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
 import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
-import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
+import { monitorAt, placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
   canToggleDictationWithPermission,
@@ -69,6 +69,7 @@ import {
 import type {
   AppConfig,
   AudioDeviceOption,
+  ConfigPatch,
   ConfigSnapshot,
   RuntimeDiagnostics,
 } from "@/types";
@@ -100,11 +101,18 @@ type ResizeDirection =
   | "SouthWest"
   | "West";
 
-/** The work area VOCO's window is shown in, in device pixels: its monitor's,
- * or the first monitor's when the window is on none. */
-async function shownWorkArea(): Promise<PhysicalMonitorBounds> {
-  const monitor = await currentMonitor().catch(() => null) ??
-    (await availableMonitors().catch(() => []))[0];
+/** The work area VOCO's window is shown in, in device pixels. In an X11 session
+ * it is that of the pointer's monitor: the hidden window waits beyond the top left
+ * corner, so its own monitor is the one there, whichever the person uses. Wayland
+ * says nothing of the pointer, so there it is the window's monitor's, or the first
+ * monitor's when the window is on none. The session stays unknown while the
+ * settings can't be loaded; tao then names the origin for the pointer on Wayland,
+ * as GTK names the monitor there for a hidden window. */
+async function shownWorkArea(sessionType: string | null): Promise<PhysicalMonitorBounds> {
+  const monitors = await availableMonitors().catch(() => []);
+  const pointer = isWaylandSession(sessionType) ? null : await cursorPosition().catch(() => null);
+  const monitor = (pointer && monitorAt(pointer, monitors)) ??
+    await currentMonitor().catch(() => null) ?? monitors[0];
   const scaleFactor = monitor?.scaleFactor ??
     await getCurrentWindow().scaleFactor().catch(() => window.devicePixelRatio || 1);
   const workArea = monitor?.workArea;
@@ -270,6 +278,7 @@ export function App() {
   const [runtimeDiagnosticsFailed, setRuntimeDiagnosticsFailed] = useState(false);
   const [runtimeStatusEpoch, setRuntimeStatusEpoch] = useState<number | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const clearSettingsError = useCallback(() => setSettingsError(null), []);
   const [startupConfigError, setStartupConfigError] = useState<string | null>(null);
   const [settingsRequest, setSettingsRequest] = useState<{
     section: PanelSection;
@@ -613,13 +622,20 @@ export function App() {
     }
   }, [setAvailableDevices, setMicrophonePermission, nativeMicrophone.refresh]);
 
+  // Listening for devices starts the browser engine's own monitor of them, which
+  // blocks this page for as long as a sound server that is there doesn't answer.
+  // With VOCO's own recorder that server has listed its microphones first.
+  const [listensForDevices, setListensForDevices] = useState(false);
+  useEffect(() => {
+    if (nativeMicrophone.mode === "webkit" || nativeMicrophone.sources) setListensForDevices(true);
+  }, [nativeMicrophone.mode, nativeMicrophone.sources]);
   useEffect(() => {
     const mediaDevices = navigator.mediaDevices;
-    if (!mediaDevices?.addEventListener) return;
+    if (!listensForDevices || !mediaDevices?.addEventListener) return;
     const refresh = () => { void refreshDevices().catch(() => {}); };
     mediaDevices.addEventListener("devicechange", refresh);
     return () => mediaDevices.removeEventListener("devicechange", refresh);
-  }, [refreshDevices]);
+  }, [listensForDevices, refreshDevices]);
 
   const requestMicrophoneAccess = useCallback(async (): Promise<boolean> => {
     if (useStore.getState().captureBackendMode !== "webkit") return false;
@@ -750,8 +766,8 @@ export function App() {
     );
   }, [configLoaded, settleLaunchDiagnostics]);
 
-  const refreshAuthoritativeConfig = useCallback(async () => {
-    const snapshot = await getConfig();
+  const refreshAuthoritativeConfig = useCallback(async (toChange = false) => {
+    const snapshot = await getConfig(toChange);
     applyAuthoritativeConfig(snapshot);
     return snapshot.config;
   }, [applyAuthoritativeConfig]);
@@ -815,14 +831,16 @@ export function App() {
   );
 
   const applyConfigPatch = useCallback(
-    (patch: Partial<AppConfig>): Promise<void> => {
+    (patch: ConfigPatch): Promise<void> => {
       const requestVersion = configSaveRequestVersionRef.current + 1;
       configSaveRequestVersionRef.current = requestVersion;
       invalidateShortcutDiagnostics();
       configSavePendingCountRef.current += 1;
       const operation = configSaveQueueRef.current.then(async () => {
         try {
-          const authoritativeSnapshot = await saveConfigPatch(patch);
+          // The file may have changed since this window read it, as by hand.
+          const changes = typeof patch === "function" ? patch(await refreshAuthoritativeConfig(true)) : patch;
+          const authoritativeSnapshot = await saveConfigPatch(changes);
           applyAuthoritativeConfig(authoritativeSnapshot);
           if (configSaveRequestVersionRef.current === requestVersion) {
             setSettingsError(null);
@@ -844,7 +862,7 @@ export function App() {
       configSaveQueueRef.current = operation.catch(() => {});
       return operation;
     },
-    [applyAuthoritativeConfig, invalidateShortcutDiagnostics],
+    [applyAuthoritativeConfig, invalidateShortcutDiagnostics, refreshAuthoritativeConfig],
   );
 
   const retryConfigLoad = useCallback(async () => {
@@ -1065,7 +1083,7 @@ export function App() {
         if (!isCurrentRequest()) {
           return;
         }
-        const workArea = await shownWorkArea();
+        const workArea = await shownWorkArea(runtimeSessionTypeRef.current);
         const placement = placeTrayPopover(
           workArea,
           { width: POPOVER_SIZE.width, height: POPOVER_SIZE.height },
@@ -1107,7 +1125,7 @@ export function App() {
       }
       // The place comes from the size asked for, never from the window's own centre():
       // on X11 that reads the size the window still has, the popover's or the hidden one's.
-      const workArea = await shownWorkArea();
+      const workArea = await shownWorkArea(runtimeSessionTypeRef.current);
       const panel = placePanel(workArea, wanted, PANEL_MIN_SIZE);
       if (!isCurrentRequest()) return;
       await showInteractiveWindow({
@@ -1329,6 +1347,7 @@ export function App() {
         // Each of setup's saves says where it was made why it failed; only a
         // recording's failure stands in the way of its voice test.
         errorMessage={surface === "onboarding" ? error : error ?? settingsError}
+        onClearSaveError={clearSettingsError}
         statusLabel={statusLabel}
         updateState={updateState}
         runtimeDiagnostics={runtimeDiagnostics}

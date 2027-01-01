@@ -18,10 +18,6 @@ import {
 } from "@/lib/dictationRecording";
 import type { NativeCaptureSession } from "@/lib/nativeCapture";
 import type { DictationPurpose } from "@/store/useStore";
-import captureShim from "../../src-tauri/native/native_capture_pulse.c?raw";
-import captureWorker from "../../src-tauri/src/native_capture/mod.rs?raw";
-import captureBackend from "../../src-tauri/src/native_capture/pulse.rs?raw";
-import captureRenderer from "./nativeCapture.ts?raw";
 
 // Commands that reject in the current test; every other command succeeds.
 const failing = new Set<string>();
@@ -46,7 +42,7 @@ function harness() {
   const noop = vi.fn();
   const current = ref(session.createDictationSessionState());
   const cancelled = ref<string | null>(null);
-  const queue = ref<{ finish(): Promise<{ undelivered: string; uncertain?: boolean }>; cancel(): void } | null>(null);
+  const queue = ref<{ session: string; finish(): Promise<{ undelivered: string; uncertain?: boolean }>; waiting?(): Promise<string>; cancel(): void } | null>(null);
   const pasteSession = ref(false);
   const state = {
     config: { hotkey: "Alt+D" },
@@ -63,10 +59,14 @@ function harness() {
   // Startup ends at source selection unless a test picks a capture backend,
   // so no microphone is opened.
   const captureSelection = vi.fn(() => ({ backend: "native" as const, selectionToken: "" }));
-  const copy = vi.fn(async (_text: string) => {});
+  // Whether the dictation's last paste is in front of the copy, and whether no
+  // app has taken that paste when nothing is left to copy.
+  const copy = vi.fn(async (_text: string, _session?: string) => false);
+  const unread = vi.fn(async (_session: string) => false);
   const trace = vi.fn(async (_event: string) => {});
   const setError = vi.fn();
   const notify = vi.fn(async (_summary: string, _body: string) => {});
+  const log = vi.fn(async (_reason: string) => {});
   const microphone: { allowed: boolean; detail?: string } = { allowed: true };
   const processor: { problem: string | null } = { problem: null };
   const audioBuffer = createAudioCaptureBuffer();
@@ -98,9 +98,11 @@ function harness() {
     getDesktopPasteStatus: pasteStatus,
     pasteDesktopText: vi.fn(async () => ({ outcome: "dispatched" })),
     copyDesktopText: copy,
+    desktopPasteUnread: unread,
     traceDictationEvent: trace,
     showNotification: notify,
-    setStatus: noop,
+    logDictationFailure: log,
+    setStatus: vi.fn(),
     setTranscript: noop,
     setError,
     setMicrophoneReadyState: vi.fn(),
@@ -131,7 +133,7 @@ function harness() {
   const recordingWith = (finish: () => Promise<{ undelivered: string; uncertain?: boolean }>) => {
     pasteSession.current = true;
     current.current = session.markRecording(session.startSession(current.current));
-    queue.current = { finish: vi.fn(finish), cancel: vi.fn() };
+    queue.current = { session: "stream", finish: vi.fn(finish), cancel: vi.fn() };
   };
   return {
     ...recording,
@@ -139,7 +141,7 @@ function harness() {
     unmount: recording.dispose,
     recordingWith,
     state, current, cancelled, queue, pasteSession, status,
-    pasteStatus, captureSelection, copy, trace, setError, notify, microphone, processor,
+    pasteStatus, captureSelection, copy, unread, trace, setError, notify, log, microphone, processor,
   };
 }
 
@@ -149,15 +151,15 @@ const journalCalls = (name: string) => ipc.mock.calls
 const journalDeletions = () => journalCalls("finish_crash_journal");
 
 // A native recording with an open crash journal, stopped through a fixture queue.
-async function journaledRecording(h: ReturnType<typeof harness>, finish: () => Promise<{ undelivered: string }>) {
+async function journaledRecording(h: ReturnType<typeof harness>, finish: () => Promise<{ undelivered: string }>, trigger?: string) {
   h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
   vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
     descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
   } as unknown as NativeCaptureSession);
-  await h.startRecording();
+  await h.startRecording(trigger);
   expect(h.current.current.phase).toBe("recording");
   h.queue.current?.cancel();
-  h.queue.current = { finish: vi.fn(finish), cancel: vi.fn() };
+  h.queue.current = { session: "stream", finish: vi.fn(finish), cancel: vi.fn() };
 }
 
 it.each([
@@ -271,9 +273,11 @@ it("ends the dictation at a live recognition failure and notifies once", async (
   // Nothing more will be recognized, so VOCO doesn't go on showing that it
   // listens until someone presses Stop (#353).
   await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
-  expect(h.setError).toHaveBeenLastCalledWith("read-only filesystem.");
+  // In plain words: recognition's own ones go to the log.
+  expect(h.log.mock.calls).toEqual([["read-only filesystem"]]);
+  expect(h.setError).toHaveBeenLastCalledWith("Speech recognition stopped unexpectedly. Start again.");
   expect(interrupted()).toHaveLength(1);
-  expect(interrupted()[0]![1]).toBe("Nothing was typed. read-only filesystem.");
+  expect(interrupted()[0]![1]).toBe("Nothing was typed. Speech recognition stopped unexpectedly. Start again.");
   // A Stop pressed after it finds nothing to stop.
   await h.stopRecording();
   expect(interrupted()).toHaveLength(1);
@@ -356,12 +360,22 @@ it("copies the words a recognition failure left untyped, then reports the interr
   const h = harness();
   h.recordingWith(() => Promise.reject(new RecognitionFailure(new Error("worker response timed out"), "rest of the words", false)));
   await h.stopRecording();
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith("rest of the words");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("rest of the words", "stream");
   expect(h.notify).toHaveBeenCalledWith("Dictation copied to clipboard", expect.stringContaining("Shift+Insert"));
   expect(h.notify.mock.calls.filter(([title]) => title === "Dictation interrupted")).toHaveLength(1);
   expect(h.queue.current).toBeNull();
   expect(h.current.current.phase).toBe("idle");
-  expect(h.setError).toHaveBeenLastCalledWith("worker response timed out.");
+  expect(h.setError).toHaveBeenLastCalledWith("Speech recognition stopped unexpectedly. Start again.");
+});
+
+it.each([
+  ["onboarding:test", "Voice test paused: Speech recognition stopped unexpectedly. Start again."],
+  ["words:check", "VOCO couldn't check that: Speech recognition stopped unexpectedly. Start again."],
+])("says in plain words why recognition failed in setup and Say it: %s", async (trigger, words) => {
+  const h = harness();
+  failing.add("speech_stream");
+  await nativeRecording(h, trigger);
+  await vi.waitFor(() => expect(h.setError).toHaveBeenLastCalledWith(words));
 });
 
 it("copies nothing when a recognition failure left every recognized word typed", async () => {
@@ -426,12 +440,12 @@ it("still notifies when an interruption ends a noticed session before Stop", asy
   await h.startRecording();
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation won't be typed", expect.any(String));
   appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([0.125, -0.25]));
-  await h.cancelRecording("The microphone disconnected or stopped capturing audio.");
+  await h.cancelRecording("The microphone was disconnected or stopped working. Check its connection, then try again.");
   expect(h.current.current.phase).toBe("idle");
-  expect(h.setError).toHaveBeenLastCalledWith("The microphone disconnected or stopped capturing audio.");
+  expect(h.setError).toHaveBeenLastCalledWith("The microphone was disconnected or stopped working. Check its connection, then try again.");
   // Without this, the next shortcut press would start a new recording
   // while the user still expects it to stop this one.
-  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Nothing was typed. The microphone disconnected or stopped capturing audio.");
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Nothing was typed. The microphone was disconnected or stopped working. Check its connection, then try again.");
   expect(h.notify).toHaveBeenCalledTimes(2);
 });
 
@@ -452,6 +466,27 @@ it("runs a Stop queued during startup once the recording is live", async () => {
   expect(h.queue.current).toBeNull();
 });
 
+it.each([
+  { trigger: undefined, said: "notice", status: "idle" },
+  { trigger: "onboarding:test", said: "error", status: "idle" },
+  // Say it can miss so short a start, and then only the error status tells it.
+  { trigger: "words:check", said: "error", status: "error" },
+])("says why a start was cancelled where it was asked ($trigger)", async ({ trigger, said, status }) => {
+  const h = harness(), beginning = deferred<NativeCaptureSession>();
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockReturnValue(beginning.promise);
+  const starting = h.startRecording(trigger);
+  await vi.waitFor(() => expect(h.env.beginNativeCapture).toHaveBeenCalledOnce());
+  await h.cancelRecording("The screen locked.");
+  beginning.resolve({ descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn() } as unknown as NativeCaptureSession);
+  await starting;
+  const reasons = (calls: unknown[][]) => calls.map(([reason]) => reason).filter(Boolean);
+  expect(reasons(vi.mocked(h.state.setCaptureNotice).mock.calls)).toEqual(said === "notice" ? ["The screen locked."] : []);
+  expect(reasons(h.setError.mock.calls)).toEqual(said === "error" ? ["The screen locked."] : []);
+  expect(h.env.setStatus).toHaveBeenLastCalledWith(status);
+  expect(h.notify).not.toHaveBeenCalled();
+});
+
 it("says some words may be missing only when words were recognized", async () => {
   const h = harness();
   await journaledRecording(h, async () => ({ undelivered: "" }));
@@ -464,72 +499,189 @@ it("says some words may be missing only when words were recognized", async () =>
   expect(quiet.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Nothing was typed. Native microphone capture interrupted.");
 });
 
-// A native recording that failed for this reason, while it ran or as it started.
-async function failedNativeCapture(reason: string, when: "running" | "starting") {
-  const h = harness();
-  let interrupt!: (reason: string) => void;
-  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
-  vi.mocked(h.env.beginNativeCapture).mockImplementation(async (options) => {
-    if (when === "starting") throw reason;
-    interrupt = options.onInterrupted;
-    return { descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn() } as unknown as NativeCaptureSession;
-  });
-  vi.mocked(h.env.teardownAudioGraph).mockRejectedValue(new AudioCaptureFlushError());
-  await h.startRecording();
-  if (when === "running") {
-    interrupt(reason);
-    await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
-  }
-  expect(h.notify).toHaveBeenCalledOnce();
-  return { h, title: h.notify.mock.calls[0]![0], body: h.notify.mock.calls[0]![1] };
+// Starts a native recording and returns what the recorder reports to.
+async function nativeRecording(h: ReturnType<typeof harness>, trigger?: string) {
+  await journaledRecording(h, async () => ({ undelivered: "" }), trigger);
+  return vi.mocked(h.env.beginNativeCapture).mock.lastCall![0];
 }
 
 it.each([
-  { reasons: ["source-removed", "source-missing", "source-moved", "source-identity-changed", "stream-failed", "stream-terminated", "source-recheck-failed", "Selected source disappeared"],
-    sentence: "The microphone disconnected or changed. Check its connection, then try again." },
-  { reasons: ["capture-first-audio-timeout", "capture-duration-deficit", "source-suspended", "source-suspended-at-start", "Native microphone stopped delivering audio"],
-    sentence: "The microphone stopped sending audio. Check its connection and your sound settings, then try again." },
-  { reasons: ["audio-hole", "server-overflow", "capture-queue-overflow", "Renderer drain lease expired"],
-    sentence: "VOCO couldn't keep up with the microphone, so some audio was lost. Close busy programs, then try again." },
-  { reasons: ["audio-server-disconnected", "server-identity-changed", "server-connect-failed", "Source enumeration unavailable"],
-    sentence: "The sound server stopped or restarted. Check that sound works in other apps, then try again." },
-  { reasons: ["Existing per-user Pulse socket unavailable", "Pulse socket identity is invalid"],
-    sentence: "VOCO couldn't find PipeWire's PulseAudio service. Check that pipewire-pulse is installed and running, then try again." },
-  { reasons: ["startup-timeout", "Native startup deadline exceeded", "Native capture start timed out"],
-    sentence: "The microphone didn't start in time. Check its connection and your sound settings, then try again." },
-  { reasons: ["stop-timeout", "cork-failed", "timing-barrier-failed", "Native stop boundary was not acknowledged", "Native capture stop/drain deadline exceeded"],
-    sentence: "The end of this recording could not be confirmed, so VOCO did not finish it. Try again." },
-  { reasons: ["operation-capacity-exceeded", "No active native capture"],
-    sentence: "VOCO couldn't use the microphone. Try again. If that doesn't help, quit VOCO and open it again." },
-])("says what happened to the microphone and what to do: $sentence", async ({ reasons, sentence }) => {
-  for (const reason of reasons) {
-    // Each is a failure native capture really has, named as it names it.
-    expect([captureShim, captureWorker, captureBackend, captureRenderer].join()).toContain(`"${reason}"`);
-    const running = await failedNativeCapture(reason, "running");
-    expect([running.title, running.body]).toEqual(["Dictation interrupted", `Nothing was typed. ${sentence}`]);
-    expect(running.h.setError).toHaveBeenLastCalledWith(sentence);
-    const starting = await failedNativeCapture(reason, "starting");
-    expect([starting.title, starting.body]).toEqual(["Microphone could not start", sentence]);
-    expect(starting.h.setError).toHaveBeenLastCalledWith(sentence);
+  ["stream-failed", "The microphone was disconnected or stopped working. Check its connection, then try again."],
+  ["audio-server-disconnected", "VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in."],
+  ["capture-duration-deficit", "Some of the microphone's audio was lost. Try again. If it happens again, close busy programs."],
+  ["Native microphone stopped delivering audio", "The microphone sent no audio. Check its connection and your sound settings, then try again."],
+  ["a-reason-added-later", "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings."],
+])("says in plain words why the recorder ended a dictation: %s", async (reason, words) => {
+  const h = harness();
+  (await nativeRecording(h)).onInterrupted(reason);
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", `Nothing was typed. ${words}`);
+  expect(h.setError).toHaveBeenLastCalledWith(words);
+  expect(h.log.mock.calls).toEqual([[reason]]);
+});
+
+it("says in plain words why the voice test's recorder failed", async () => {
+  const h = harness();
+  (await nativeRecording(h, "onboarding:test")).onInterrupted("source-removed");
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("error"));
+  expect(h.setError).toHaveBeenLastCalledWith("The microphone was disconnected or stopped working. Check its connection, then try again.");
+});
+
+it("says in plain words why the recorder couldn't start, and passes on what was written for the person", async () => {
+  for (const [reason, words] of [
+    ["source-suspended-at-start", "Your system has paused the microphone. Check your sound settings, then try again."],
+    ["Native capture start timed out", "The microphone sent no audio. Check its connection and your sound settings, then try again."],
+    ["The sound server couldn't provide the required audio format (16-bit stereo at 44,100 Hz). Try another input in Settings.", "The sound server couldn't provide the required audio format (16-bit stereo at 44,100 Hz). Try another input in Settings."],
+  ] as const) {
+    const h = harness();
+    h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+    vi.mocked(h.env.beginNativeCapture).mockRejectedValue(reason);
+    await h.startRecording();
+    expect(h.current.current.phase).toBe("error");
+    expect(h.notify).toHaveBeenLastCalledWith("Microphone could not start", words);
+    expect(h.setError).toHaveBeenLastCalledWith(words);
+    expect(h.log.mock.calls).toEqual(reason === words ? [] : [[reason]]);
   }
 });
 
-it("never shows a code of the native recorder, whichever of its failures it reports", async () => {
-  const failures = [...captureShim.matchAll(/fail\((?:p|data), ?"([^"]+)"\)/g)].map(match => match[1]!);
-  expect(new Set(failures).size).toBeGreaterThan(30);
-  for (const failure of new Set(failures)) {
-    // One that doesn't fit the shim's vc_status.error would be no failure at all.
-    expect(new TextEncoder().encode(failure).length, failure).toBeLessThan(128);
-    for (const when of ["running", "starting"] as const) {
-      const { body } = await failedNativeCapture(failure, when);
-      const said = body.replace("Nothing was typed. ", "");
-      // What happened, then what to do, each a sentence.
-      expect(said, failure).toMatch(/^[A-Z].*\. [A-Z].*\.$/);
-      // A failure the recorder puts as a sentence itself is shown as it is.
-      if (/^[A-Z].*\.$/.test(failure)) expect(said).toBe(failure);
-      else expect(said).not.toContain(failure);
+const stoppedAtLimit = ["Dictation stopped", "VOCO listens for at most 10 minutes at a time. Start again to carry on."];
+
+it("says why a dictation ended when it reaches the time limit, once", async () => {
+  const h = harness();
+  const capture = await nativeRecording(h);
+  // The last block and the recorder's receipt report the same limit.
+  capture.onLimit();
+  capture.onLimit();
+  // Nobody asked for this Stop, so a press that comes meanwhile was meant as one.
+  expect(h.current.current.phase).toBe("ending");
+  h.current.current = session.requestToggle(h.current.current).state;
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  expect(h.notify.mock.calls).toEqual([stoppedAtLimit]);
+  expect(h.queue.current).toBeNull();
+  expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
+});
+
+it.each([
+  { verified: true, notices: [stoppedAtLimit] },
+  // Nobody made the Stop that the first notice asks for, so the limit still says that the recording ended.
+  { verified: false, notices: [["Dictation won't be typed", expect.any(String)], stoppedAtLimit] },
+])("says so where the window records too, verified or not: $verified", async ({ verified, notices }) => {
+  vi.useFakeTimers();
+  try {
+    const h = harness();
+    vi.mocked(h.env.connectWorklet).mockResolvedValue(verified);
+    h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
+    vi.mocked(h.env.ensureAudioContext).mockResolvedValue({ sampleRate: 16000, createMediaStreamSource: () => ({}) } as unknown as AudioContext);
+    const track = Object.assign(new EventTarget(), { readyState: "live", muted: false, stop: vi.fn() });
+    vi.mocked(h.env.openTracedMicrophoneStream).mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream);
+    await h.startRecording();
+    expect(h.current.current.phase).toBe("recording");
+    if (!verified) appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([0.125, -0.25]));
+    for (let second = 0; second < 601; second++) {
+      (h.env.captureHealthRef.current as { samplesReceived?(): void } | null)?.samplesReceived?.();
+      await vi.advanceTimersByTimeAsync(1000);
     }
+    expect(h.current.current.phase).toBe("idle");
+    expect(h.notify.mock.calls).toEqual(notices);
+  } finally {
+    vi.useRealTimers();
   }
+});
+
+it("a voice test that reaches the limit ends in VOCO's own window, without a notification", async () => {
+  const h = harness();
+  (await nativeRecording(h, "onboarding:test")).onLimit();
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  expect(h.notify).not.toHaveBeenCalled();
+});
+
+const heardNothing = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
+
+// A finished recording of this many seconds, all at one sample value.
+async function finishedRecording(h: ReturnType<typeof harness>, seconds: number, sample: number, words = "", trigger?: string) {
+  await journaledRecording(h, async () => ({ undelivered: "" }), trigger);
+  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(16000 * seconds).fill(sample));
+  h.state.transcript = words;
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+}
+
+it("says that the microphone sent only silence, as a muted one does", async () => {
+  const h = harness();
+  await finishedRecording(h, 2, 0);
+  expect(h.notify.mock.calls).toEqual([["VOCO heard nothing", heardNothing]]);
+  expect(h.setError).toHaveBeenLastCalledWith(heardNothing);
+});
+
+it("refuses the next dictation a press asked for when this one heard only silence, and says so", async () => {
+  const h = harness(), finished = deferred<{ undelivered: string }>();
+  await journaledRecording(h, () => finished.promise);
+  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(32000));
+  const stopping = h.stopRecording();
+  h.current.current = session.requestToggle(h.current.current).state;
+  finished.resolve({ undelivered: "" });
+  await stopping;
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("VOCO heard nothing", heardNothing + NOT_STARTED);
+  expect(h.setError).toHaveBeenLastCalledWith(heardNothing);
+  expect(h.current.current).toMatchObject({ phase: "idle", queuedAction: null });
+});
+
+it("says so in setup's voice test, without a notification", async () => {
+  const h = harness();
+  await finishedRecording(h, 2, 0, "", "onboarding:test");
+  expect(h.notify).not.toHaveBeenCalled();
+  expect(h.setError).toHaveBeenLastCalledWith(heardNothing);
+});
+
+it.each([
+  { case: "the quietest sound a microphone gives", seconds: 2, sample: 1 / 32768, words: "" },
+  { case: "words", seconds: 2, sample: 0, words: "Typed fixture." },
+  { case: "a shortcut pressed twice", seconds: 0.5, sample: 0, words: "" },
+  { case: "Say it, which has its own answer", seconds: 2, sample: 0, words: "", trigger: "words:check" },
+])("says nothing about silence after $case", async ({ seconds, sample, words, trigger }) => {
+  const h = harness();
+  await finishedRecording(h, seconds, sample, words, trigger);
+  expect(h.notify).not.toHaveBeenCalled();
+  expect(h.setError).not.toHaveBeenCalledWith(heardNothing);
+});
+
+it.each([
+  ["NotAllowedError", "The request is not allowed by the user agent or the platform in the current context.",
+    "Microphone access denied. Check system permissions, then try recording again."],
+  ["NotFoundError", "The object can not be found here.", "No microphone found. Connect a microphone, then try recording again."],
+  // What WebKitGTK answers with no microphone connected, however plainly it is asked. It is no DOMException.
+  ["OverconstrainedError", "Invalid constraint", "No microphone found. Connect a microphone, then try recording again."],
+  ["NotReadableError", "Could not start audio source",
+    "Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings."],
+  // An error no name tells apart, in a sentence of the browser engine's.
+  ["OperationError", "The operation failed for an operation-specific reason.",
+    "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings."],
+])("notifies in the words VOCO's window shows when the window can't open the microphone: %s", async (name, browserWords, words) => {
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
+  vi.mocked(h.env.ensureAudioContext).mockResolvedValue({ sampleRate: 44100 } as AudioContext);
+  vi.mocked(h.env.openTracedMicrophoneStream).mockRejectedValue(
+    name === "OverconstrainedError" ? { name, message: browserWords, constraint: "" } : new DOMException(browserWords, name));
+  await h.startRecording();
+  expect(h.setError).toHaveBeenLastCalledWith(words);
+  expect(h.notify.mock.calls).toEqual([["Microphone could not start", words]]);
+  expect(h.log.mock.calls).toEqual([[`${name}: ${browserWords}`]]);
+});
+
+it("blames the browser's text field, not the microphone, when the field can't be used", async () => {
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
+  const answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (command: string, args?: { request?: object }) => {
+    if (command === "start_browser_field") throw "Browser trigger is stale or already used.";
+    return answer(command, args);
+  });
+  const words = "VOCO couldn't use the text field in your browser. Click in the field, then start again.";
+  await h.startRecording("browser:test");
+  expect(h.env.openTracedMicrophoneStream).not.toHaveBeenCalled();
+  expect(h.setError).toHaveBeenLastCalledWith(words);
+  expect(h.notify.mock.calls).toEqual([["Dictation could not start", words]]);
+  expect(h.log.mock.calls).toEqual([["Browser trigger is stale or already used."]]);
 });
 
 it("does not query desktop input for an explicit browser recording", async () => {
@@ -713,7 +865,7 @@ it("copies words the focused app did not take to the clipboard as a handled Stop
   finished.resolve({ undelivered: " and the rest." });
   await stopping;
   // The joining space stays, so pasting after "Typed words" keeps them apart.
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.", "stream");
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.");
   expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
@@ -738,6 +890,22 @@ it("refuses the next dictation a press asked for while the words it would replac
     await stopping;
     expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard",
       `${first} VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again.`);
+    expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
+  }
+});
+
+it("refuses the next dictation a press asked for while no app has taken the last words, and has nobody paste into a busy app", async () => {
+  for (const undelivered of ["", " and the rest."]) {
+    const h = harness(), finished = deferred<{ undelivered: string }>();
+    h.recordingWith(() => finished.promise);
+    h.copy.mockResolvedValue(true);
+    h.unread.mockResolvedValue(true);
+    const stopping = h.stopRecording();
+    h.current.current = session.requestToggle(h.current.current).state;
+    finished.resolve({ undelivered });
+    await stopping;
+    expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard",
+      "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO hasn't started the next dictation, which would replace these words: press the shortcut again once they are in the app.");
     expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
   }
 });
@@ -801,6 +969,46 @@ it("refuses the next dictation a press asked for when the Stop took long, so no 
   }
 });
 
+it("refuses a press once when the Stop took long and the microphone sent only silence", async () => {
+  vi.useFakeTimers();
+  try {
+    const h = harness(), finished = deferred<{ undelivered: string }>();
+    await journaledRecording(h, () => finished.promise);
+    appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(32000));
+    const stopping = h.stopRecording();
+    h.current.current = session.requestToggle(h.current.current).state;
+    await vi.advanceTimersByTimeAsync(11_000);
+    finished.resolve({ undelivered: "" });
+    await stopping;
+    expect(h.notify.mock.calls).toEqual([["VOCO heard nothing", heardNothing + NOT_STARTED]]);
+    expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("refuses a press once when the Stop took long and no app has taken the last words", async () => {
+  // As when what was said waited for the speech model and then for a busy app.
+  vi.useFakeTimers();
+  try {
+    for (const undelivered of ["", " and the rest."]) {
+      const h = harness(), finished = deferred<{ undelivered: string }>();
+      h.recordingWith(() => finished.promise);
+      h.copy.mockResolvedValue(true);
+      h.unread.mockResolvedValue(true);
+      const stopping = h.stopRecording();
+      h.current.current = session.requestToggle(h.current.current).state;
+      await vi.advanceTimersByTimeAsync(11_000);
+      finished.resolve({ undelivered });
+      await stopping;
+      expect(h.notify.mock.calls).toEqual([["Dictation copied to clipboard", expect.stringMatching(/press the shortcut again once they are in the app\.$/)]]);
+      expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("starts the next dictation a press asked for after a Stop with nothing new to tell", async () => {
   const typed = harness();
   typed.recordingWith(async () => ({ undelivered: "" }));
@@ -832,12 +1040,12 @@ it("starts nothing for a press that comes as VOCO ends a dictation by itself", a
   // the Stop of the dictation that is ending.
   const h = harness(), held = deferred();
   h.recordingWith(async () => { await held.promise; return { undelivered: "" }; });
-  const ending = h.cancelRecording("The microphone disconnected or stopped capturing audio.");
+  const ending = h.cancelRecording("The microphone was disconnected or stopped working. Check its connection, then try again.");
   expect(h.current.current.phase).toBe("ending");
   h.current.current = session.requestToggle(h.current.current).state;
   held.resolve();
   await ending;
-  expect(h.notify).toHaveBeenCalledWith("Dictation interrupted", expect.stringContaining("The microphone disconnected"));
+  expect(h.notify).toHaveBeenCalledWith("Dictation interrupted", expect.stringContaining("The microphone was disconnected"));
   expect(h.current.current.phase).toBe("idle");
   expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
 });
@@ -855,7 +1063,7 @@ it("asks the user to check the app first when a chunk may already be there", asy
   const h = harness();
   h.recordingWith(async () => ({ undelivered: "Maybe typed.", uncertain: true }));
   await h.stopRecording();
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Maybe typed.");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Maybe typed.", "stream");
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("Some words may already be in the app"));
 });
 
@@ -895,7 +1103,7 @@ it("leaves the popover alone when the notification was shown, or another dictati
 });
 
 it.each([
-  { failure: "recognition", error: "worker response timed out." },
+  { failure: "recognition", error: "Speech recognition stopped unexpectedly." },
   { failure: "checkpoint cleanup", error: "could not be deleted" },
 ])("keeps saying the words are copied when the Stop then ends in an interruption: $failure", async ({ failure, error }) => {
   // The notice fails at once, before the interruption is recorded.
@@ -908,7 +1116,7 @@ it.each([
   if (failure === "checkpoint cleanup") failing.add("finish_crash_journal");
   await h.stopRecording();
   await new Promise(resolve => setTimeout(resolve));
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Fixture words.");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Fixture words.", "stream");
   expect(h.setError).toHaveBeenLastCalledWith(expect.stringContaining(error));
   expect(h.state.setCaptureNotice).toHaveBeenLastCalledWith("Dictation copied to clipboard. VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.");
 });
@@ -927,6 +1135,132 @@ it("says once that the lock stopped a start that had already received audio", as
   expect(h.setError).toHaveBeenLastCalledWith(STOPPED_AT_LOCK);
   // One clears the last dictation's notice at Start, the other this one's.
   expect(h.state.setCaptureNotice.mock.calls).toEqual([[null], [null]]);
+});
+
+it("says once for each wait that it waits to type while no app takes the last words", async () => {
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+    descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+  } as unknown as NativeCaptureSession);
+  let packets = 0;
+  ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+    if (command === "get_crash_journal_epoch") return 1;
+    if (command === "speech_stream") return { ...args?.request, mode: "append-only", text: args?.request?.op === "push" ? "word ".repeat(++packets) : null };
+  });
+  await h.startRecording();
+  const tries = vi.mocked(h.env.pasteDesktopText);
+  const speak = async (paste: () => Promise<unknown>) => {
+    tries.mockReset().mockImplementation(paste as never);
+    h.env.dictationStreamRef.current!.pushAudio!(new Float32Array(1600), 16000);
+    await vi.waitFor(() => expect(tries).toHaveBeenCalledOnce());
+    await new Promise((done) => setTimeout(done));
+  };
+  const unread = () => Promise.reject({ outcome: "no-mutation", message: "Nobody read it.", clipboardChanged: false, heldBack: "unread" });
+  const waits = (times: number) => expect(h.notify.mock.calls).toEqual(Array(times).fill(["VOCO is waiting to type",
+    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO then types the rest, or copies it all if you stop."]));
+  for (const once of [1, 1, 1]) { await speak(unread); waits(once); }
+  // The app took them, and the rest went out. A later wait is another one.
+  await speak(async () => ({ outcome: "dispatched" })); waits(1);
+  for (const twice of [2, 2]) { await speak(unread); waits(twice); }
+});
+
+it("says only that it copied the words where they first wait at Stop", async () => {
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+    descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+  } as unknown as NativeCaptureSession);
+  ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+    if (command === "get_crash_journal_epoch") return 1;
+    if (command === "speech_stream") return { ...args?.request, mode: "append-only", text: args?.request?.op === "finish" ? "Nobody took this." : null };
+  });
+  h.copy.mockResolvedValue(true);
+  vi.mocked(h.env.pasteDesktopText).mockRejectedValue({ outcome: "no-mutation", message: "Nobody read it.", clipboardChanged: false, heldBack: "unread" });
+  await h.startRecording();
+  h.env.dictationStreamRef.current!.enqueue!();
+  await h.stopRecording();
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Nobody took this.", expect.any(String));
+  expect(h.notify.mock.calls.map(([title]) => title)).toEqual(["Dictation copied to clipboard"]);
+});
+
+it("copies the words that wait for an app when the microphone fails, or keeps them in Review", async () => {
+  // VOCO said that it copies them all if the person stops. Nobody could stop.
+  for (const [copies, words, saved] of [
+    [true, " and the rest", ["Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds.")]],
+    [false, " and the rest", ["Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it."]],
+    [true, "", null],
+  ] as const) {
+    const h = harness();
+    ipc.mockClear();
+    const capture = await nativeRecording(h);
+    h.state.transcript = "The first words and the rest";
+    h.queue.current!.waiting = async () => words;
+    if (copies) h.copy.mockResolvedValue(true); else h.copy.mockRejectedValue(new Error("No clipboard"));
+    capture.onInterrupted("stream-failed");
+    await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+    expect(h.copy.mock.calls).toEqual(words ? [[words, "stream"]] : []);
+    expect(h.notify.mock.calls).toEqual([...(saved ? [saved] : []),
+      ["Dictation interrupted", "Some words may be missing. Check your text field before starting again."]]);
+    expect(journalCalls("keep_crash_journal")).toHaveLength(copies ? 0 : 1);
+    expect(journalDeletions()).toHaveLength(copies ? 1 : 0);
+  }
+});
+
+it("says in the popover where the words that waited are when the desktop shows no notifications", async () => {
+  for (const [copies, notice] of [
+    [true, "Dictation copied to clipboard. No app has taken your last words yet."],
+    [false, "Dictation saved in Review. VOCO couldn't paste or copy it."],
+  ] as const) {
+    const h = harness();
+    h.notify.mockRejectedValue("desktop_notification_request_failed");
+    const capture = await nativeRecording(h);
+    h.queue.current!.waiting = async () => " and the rest";
+    if (copies) h.copy.mockResolvedValue(true); else h.copy.mockRejectedValue(new Error("No clipboard"));
+    capture.onInterrupted("stream-failed");
+    await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+    await new Promise(resolve => setTimeout(resolve));
+    expect(h.state.setCaptureNotice).toHaveBeenLastCalledWith(expect.stringContaining(notice));
+  }
+});
+
+it("copies the words no app has taken with the rest, and says they may still appear", async () => {
+  const h = harness();
+  h.recordingWith(async () => ({ undelivered: " and the rest." }));
+  h.copy.mockResolvedValue(true);
+  await h.stopRecording();
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.", "stream");
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one"));
+  expect(h.unread).not.toHaveBeenCalled();
+});
+
+it("says when no app took the last words, and pastes no space over them", async () => {
+  const h = harness();
+  h.recordingWith(async () => ({ undelivered: "", uncertain: false, complete: true, text: "Nobody took this." }));
+  h.unread.mockResolvedValue(true);
+  await h.stopRecording();
+  expect(h.unread).toHaveBeenCalledExactlyOnceWith("stream");
+  // They are still on the clipboard, which a copy or the space would replace.
+  expect(h.copy).not.toHaveBeenCalled();
+  expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one"));
+  expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
+  expect(h.current.current.phase).toBe("idle");
+});
+
+it("asks about unread words only after a desktop paste, and a failed answer changes nothing", async () => {
+  const words = { undelivered: "", uncertain: false, complete: true, text: "Typed." };
+  const browser = harness();
+  browser.recordingWith(async () => words);
+  browser.env.browserDeliveryRef.current = { cancel: vi.fn(async () => {}) } as never;
+  await browser.stopRecording();
+  expect(browser.unread).not.toHaveBeenCalled();
+  const h = harness();
+  h.recordingWith(async () => words);
+  h.unread.mockRejectedValue(new Error("No answer"));
+  await h.stopRecording();
+  expect(vi.mocked(h.env.pasteDesktopText).mock.calls).toEqual([[" "]]);
+  expect(h.notify).not.toHaveBeenCalled();
 });
 
 it("keeps the dictation in Review when the Stop clipboard copy fails", async () => {
@@ -971,7 +1305,7 @@ it("copies the rest when a browser field stops taking text, releasing its lease"
   (h.env.browserDeliveryRef as { current: unknown }).current = browser;
   await h.stopRecording();
   expect(browser.cancel).toHaveBeenCalled();
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" the rest.");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" the rest.", "stream");
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("Some words may already be in the app"));
   expect(h.env.browserDeliveryRef.current).toBeNull();

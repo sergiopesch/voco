@@ -93,12 +93,13 @@ LICENSE = "MIT AND Apache-2.0"
 AUTOSTART = "voco-login.desktop"
 
 # The template's reviewed lines (check-devops.sh): strict on core24 with the
-# GNOME extension, VOCO's own plugs, the panel slot on the session bus, and the
-# login start entry.
+# GNOME extension, VOCO's own plugs, the panel slot on the session bus, the
+# login start entry, and no refusal in the system log every few seconds.
 RECIPE_LINES = ("base: core24", "confinement: strict", "grade: stable", "    extensions: [gnome]",
                 f"    autostart: {AUTOSTART}",
                 f"    plugs: [{', '.join(VOCO_PLUGS)}]", "    slots: [panel]", "  panel:",
-                "    interface: dbus", "    bus: session", "    name: com.sergiopesch.voco.Panel")
+                "    interface: dbus", "    bus: session", "    name: com.sergiopesch.voco.Panel",
+                '      WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR: "1"')
 # Plugs a reviewer would have to approve, which VOCO never needs.
 UNREVIEWED_PLUGS = ("network", "network-bind", "home", "removable-media", "personal-files",
                     "system-files", "hardware-observe", "system-observe", "raw-usb", "uinput",
@@ -298,7 +299,8 @@ def verify_metadata(snap, version):
         raise ValueError(f"The voco app must have only the panel slot: {app.get('slots')}")
     environment = app.get("environment", {})
     for name, value in (("VOCO_STREAM_PYTHON", f"$SNAP/{PRIVATE}/python3"),
-                        ("VOCO_STREAM_WORKER", "$SNAP/usr/lib/voco/speech/stream_worker.py")):
+                        ("VOCO_STREAM_WORKER", "$SNAP/usr/lib/voco/speech/stream_worker.py"),
+                        ("WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR", "1")):
         if environment.get(name) != value:
             raise ValueError(f"Unexpected {name}: {environment.get(name)!r}")
     plugs = snap.get("plugs", {})

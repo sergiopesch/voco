@@ -331,6 +331,37 @@ try {
     assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4', 'Alt+D']);
     results.push({ case: 'a-recording-never-applies-the-draft-it-covers', passed: true });
 
+    // A refused shortcut that the person gives up leaves nothing saying that
+    // it couldn't be saved: not on this page, on another or in the popover.
+    const saveError = page.locator('.voco-panel__error');
+    const refused = saveError.filter({ hasText: 'Failed to save settings: Alt+F4 closes windows.' });
+    await button('Change shortcut').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('Cancel').click();
+    await button('Change shortcut').waitFor();
+    assert.equal(await saveError.count(), 0, 'Cancel gives the refused shortcut up');
+    assert.equal(await page.locator('.voco-preferences__feedback').count(), 0);
+    await button('Change shortcut').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('My words').click();
+    await page.getByRole('heading', { name: 'My words', exact: true }).waitFor();
+    assert.equal(await saveError.count(), 0, 'Another page has its own errors');
+    // The refused keys are still in the field, with their reason under it.
+    await button('Shortcut').click();
+    await page.locator('#voco-hotkey-feedback').filter({ hasText: 'Alt+F4 closes windows.' }).waitFor();
+    await button('Record keys').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('Hide to tray').click();
+    await button('Discard and hide').click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await page.evaluate(() => window.store.getState().setSurface('popover'));
+    await button('Help').waitFor();
+    assert.equal(await saveError.count(), 0, 'The popover opens without it');
+    results.push({ case: 'a-refused-save-goes-with-what-was-given-up', passed: true });
+
     // Where only the desktop's own binding reaches VOCO, the saved Super+X does
     // nothing: Help, the notice after Hide to tray and setup's last screen say
     // to press the key the person binds, as Settings and the popover do.
@@ -423,6 +454,86 @@ try {
     assert.equal(await page.evaluate(() => window.calls.some(([name]) => name === 'openExternalUrl')), false);
     results.push({ case: 'help-reports-a-problem-through-rust', passed: true });
 
+    // A page the browser can't be opened for, as without xdg-open, is said
+    // where the button is, with its address: such a button did nothing.
+    const refuseBrowser = () => page.evaluate(() => {
+        window.nativeHandlers.openExternalUrl = ([url]) => { throw `VOCO couldn't open this page in your browser: ${url}`; };
+        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'missing', canEnable: false, detail: 'Install the VOCO panel.', url: 'https://panel.example/' });
+    });
+    const guide = 'https://github.com/sergiopesch/voco/blob/master/docs/platform/README.md#wayland-paste-keys';
+    const notOpened = url => page.getByText(`VOCO couldn't open this page in your browser: ${url}`, { exact: true });
+    const selectable = text => text.evaluate(element => getComputedStyle(element).userSelect);
+    // An unsaved shortcut has its reminder in the line that says it.
+    const unsaved = page.getByText('Unsaved shortcut — apply or cancel it.', { exact: true });
+    const draftShortcut = async () => {
+        await button('Shortcut').click();
+        await button('Change shortcut').click();
+        await recordingField.press('Escape');
+        await recordingField.fill('Ctrl+Alt+J');
+        await unsaved.waitFor();
+    };
+    await refuseBrowser();
+    await page.setViewportSize({ width: 760, height: 560 }); // VOCO's smallest window.
+    await page.getByText('My words are not appearing', { exact: true }).click();
+    // On a slow computer a frame can come before React has the line on the page.
+    await page.evaluate(() => {
+        const nextFrame = window.requestAnimationFrame;
+        let drawing = false;
+        window.requestAnimationFrame = draw => {
+            if (drawing) return nextFrame(draw);
+            drawing = true;
+            try { draw(performance.now()); } finally { drawing = false; }
+            return 0;
+        };
+    });
+    // Help is longer than VOCO's window: the line comes into sight by itself,
+    // also when the same page can't be opened a second time.
+    for (let click = 0; click < 2; click++) {
+        await page.locator('.voco-preferences__content').evaluate(content => { content.scrollTop = 0; });
+        await page.getByRole('button', { name: 'Open setup instructions', exact: true }).click();
+        await notOpened(guide).waitFor();
+        await page.waitForFunction(() => {
+            const line = document.querySelector('.voco-preferences__feedback').getBoundingClientRect();
+            const { top, bottom } = document.querySelector('.voco-preferences__content').getBoundingClientRect();
+            return line.top >= top && line.bottom <= bottom + 1;
+        });
+    }
+    assert.equal(await selectable(notOpened(guide)), 'text', 'The address can be copied');
+    await page.getByRole('button', { name: 'Updates', exact: true }).click();
+    assert.equal(await notOpened(guide).count(), 0, 'It goes with its page');
+    // Someone whose shortcut doesn't work may well have an unsaved one.
+    await draftShortcut();
+    await button('Help').click();
+    await page.getByText('My words are not appearing', { exact: true }).click();
+    await button('Open setup instructions').click();
+    await notOpened(guide).waitFor();
+    await page.evaluate(() => { window.nativeHandlers.openProblemReport = () => { throw "VOCO couldn't open the form in your browser."; }; });
+    await button('Report a problem').click();
+    await page.getByText("VOCO couldn't open the form in your browser.", { exact: true }).waitFor();
+    await button('Updates').click();
+    await unsaved.waitFor();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Get the VOCO panel', exact: true }).click();
+    await notOpened('https://panel.example/').waitFor();
+    await page.evaluate(() => { window.nativeHandlers.openExternalUrl = () => undefined; });
+    await page.getByRole('button', { name: 'Get the VOCO panel', exact: true }).click();
+    await notOpened('https://panel.example/').waitFor({ state: 'detached' });
+    await load({ onboardingCompleted: false });
+    await refuseBrowser();
+    await page.evaluate(() => {
+        window.nativeHandlers.getDesktopInputStatus = () => ({ available: false, detail: 'VOCO needs ydotool.' });
+        window.store.getState().setSurface('onboarding');
+        // Setup checks the desktop once its voice test has passed.
+        window.store.getState().setOnboardingTestPassed(true);
+    });
+    await page.getByRole('button', { name: 'Open setup instructions', exact: true }).click();
+    await notOpened(guide).waitFor();
+    assert.equal(await selectable(notOpened(guide)), 'text', 'The address can be copied');
+    await page.waitForTimeout(400); // Let the page's entrance settle.
+    await page.screenshot({ path: out + '/setup-browser-not-opened.png' });
+    await page.setViewportSize({ width: 1100, height: 800 });
+    results.push({ case: 'a-page-the-browser-cant-be-opened-for-is-said', passed: true });
+
     await load({ onboardingCompleted: true, startAtLogin: true }, false, false, true);
     await page.evaluate(() => window.store.getState().setSurface('settings'));
     await loginSwitch.waitFor();
@@ -455,6 +566,28 @@ try {
     await page.getByText('After you sign in, open VOCO from your app launcher before you dictate.').waitFor();
     assert.equal(await page.getByRole('alert').filter({ hasText: refusal }).count(), 0, 'A saved choice clears the reason');
     results.push({ case: 'login-start-refused-save-keeps-the-setting', passed: true });
+
+    // Why a choice here wasn't saved doesn't come back with the page, nor show
+    // in the popover, which the tray opens over Settings.
+    const notSaved = page.getByText('No space left on device', { exact: false });
+    const chooseUnsaved = async () => {
+        await page.evaluate(() => { window.refuseSave = new Error('No space left on device (os error 28)'); });
+        await page.getByRole('combobox', { name: 'Input device', exact: true }).click();
+        await page.getByRole('option', { name: 'Mic A' }).click();
+        await page.getByText('American English', { exact: true }).click();
+        await loginSwitch.click();
+        await page.waitForFunction(() => document.querySelectorAll('[role="alert"]').length === 3);
+    };
+    await chooseUnsaved();
+    await button('Shortcut').click();
+    await button('Settings').click();
+    await loginSwitch.waitFor();
+    assert.equal(await notSaved.count(), 0, 'Settings comes back without the old errors');
+    await chooseUnsaved();
+    await page.evaluate(() => window.store.getState().setSurface('popover'));
+    await button('Hide to tray').waitFor();
+    assert.equal(await notSaved.count(), 0, 'The popover opens without them');
+    results.push({ case: 'a-choice-not-saved-says-so-only-where-it-was-made', passed: true });
 
     // Install update: offered only for a newer release where Rust says it can
     // run, started only by its button, and its window follows Rust's stages.
@@ -500,6 +633,34 @@ try {
     await report({ stage: 'failed', version: '2026.0.66', message: 'The password prompt was dismissed, so nothing was installed. You can still update with the installer command on the release page.' });
     await page.getByText('The update didn’t install').waitFor();
     await page.getByText('The password prompt was dismissed').waitFor();
+    // The release page a failed update sends to, and the latest release's.
+    await refuseBrowser();
+    const releasePage = notOpened('https://github.com/sergiopesch/voco/releases/tag/voco.2026.0.66');
+    for (const draft of [false, true]) {
+        if (draft) await draftShortcut();
+        for (const name of ['Open release page', 'Open latest release']) {
+            await page.getByRole('button', { name: 'Help', exact: true }).click();
+            await page.getByRole('button', { name: 'Updates', exact: true }).click();
+            await page.getByRole('button', { name, exact: true }).click();
+            await releasePage.waitFor();
+            if (!draft && name === 'Open release page') await page.screenshot({ path: out + '/release-page-not-opened.png' });
+        }
+    }
+    await button('Shortcut').click();
+    await button('Cancel').click();
+    await button('Updates').click();
+    // A save takes the line over, and says it if it fails, however the two meet.
+    await button('Open release page').click();
+    await releasePage.waitFor();
+    await page.evaluate(() => { window.nativeHandlers.saveConfigPatch = () => new Promise((_, reject) => { window.refuseNow = () => reject('Refused'); }); });
+    await page.getByText('Update settings', { exact: true }).click();
+    await page.getByLabel('Update channel').selectOption('beta');
+    await page.getByText('Saving…', { exact: true }).waitFor();
+    await button('Open release page').click();
+    await releasePage.waitFor();
+    await page.evaluate(() => window.refuseNow());
+    await page.getByText('Changes could not be saved. Review the error and try again.', { exact: true }).waitFor();
+    results.push({ case: 'a-release-page-the-browser-cant-be-opened-for-is-said', passed: true });
     // A failure that ended while the page was away is still there on return.
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Updates', exact: true }).click();

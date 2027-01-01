@@ -50,6 +50,8 @@ pub const NOT_ALLOWED: &str = "VOCO isn't allowed to type yet. Open VOCO's Setti
 const NOT_READY: &str = "VOCO's typing connection to GNOME isn't ready, so it sent no paste keys.";
 const CLOSED_BY_GNOME: &str = "GNOME's Stop ended VOCO's typing, so it sent no paste keys.";
 const DENIED: &str = "GNOME didn't allow VOCO to type. Choose Allow typing again, turn on Allow Remote Interaction, then choose Share.";
+/// The box in GNOME's dialog starts ticked, and has its focus: Space clears it.
+const NOT_REMEMBERED: &str = "GNOME didn't remember the permission. Choose Allow typing again, leave Remember This Selection ticked, turn on Allow Remote Interaction, then choose Share.";
 
 /// Why a paste through the portal failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -671,7 +673,7 @@ pub fn allow() -> Result<(), String> {
         match open(connection, None, DIALOG_TIMEOUT) {
             Ok((session, token)) => {
                 portal::close_session(connection, &session);
-                token.ok_or_else(|| "GNOME didn't remember the permission.".to_string())
+                token.ok_or_else(|| NOT_REMEMBERED.to_string())
             }
             Err(Refusal::Denied) => Err(DENIED.to_string()),
             Err(Refusal::Ended) => {
@@ -710,6 +712,10 @@ mod tests {
     #[test]
     fn messages_say_what_to_do() {
         assert!(NOT_ALLOWED.contains("Allow typing"));
-        assert!(DENIED.contains("Allow Remote Interaction"));
+        for refusal in [DENIED, NOT_REMEMBERED] {
+            assert!(refusal.contains("Choose Allow typing again"));
+            assert!(refusal.contains("Allow Remote Interaction"));
+        }
+        assert!(NOT_REMEMBERED.contains("Remember This Selection"));
     }
 }

@@ -90,6 +90,17 @@ export function keptVersions(words: readonly string[], heard: readonly HeardVers
   return heard.filter(version => entryOf(words, version.writes) !== -1);
 }
 
+/** What React keeps each row of a list by: its text and, for a text listed
+ * again, as only a list written by hand can hold, its place as well. */
+export function rowKeys(texts: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return texts.map((text, index) => {
+    if (seen.has(text)) return `${text}\n${index}`;
+    seen.add(text);
+    return text;
+  });
+}
+
 /** The list without the entry at `index`, and the versions without its own. */
 export function withoutEntry(words: readonly string[], heard: readonly HeardVersion[], index: number) {
   const remaining = words.filter((_, at) => at !== index);
@@ -97,6 +108,38 @@ export function withoutEntry(words: readonly string[], heard: readonly HeardVers
     words: remaining,
     heard: heard.filter(version => entryOf(words, version.writes) !== index && entryOf(remaining, version.writes) !== -1),
   };
+}
+
+/** `list` without `items`, each taken out once. */
+function without<T extends string | HeardVersion>(list: readonly T[], items: readonly T[]): T[] {
+  const left = new Map<string, number>();
+  for (const item of items) left.set(itemKey(item), (left.get(itemKey(item)) ?? 0) + 1);
+  return list.filter(item => {
+    const count = left.get(itemKey(item)) ?? 0;
+    if (count) left.set(itemKey(item), count - 1);
+    return !count;
+  });
+}
+
+function itemKey(item: string | HeardVersion): string {
+  return typeof item === "string" ? item : `${item.heard}\n${item.writes}`;
+}
+
+/** The change from `shown` to `wanted`, made to `saved`. */
+function changed<T extends string | HeardVersion>(shown: readonly T[], wanted: readonly T[], saved: readonly T[]): T[] {
+  if (saved.length === shown.length && saved.every((item, at) => itemKey(item) === itemKey(shown[at]!))) return [...wanted];
+  return [...without(saved, without(shown, wanted)), ...without(wanted, shown)];
+}
+
+interface WordList { words: readonly string[]; heard: readonly HeardVersion[] }
+
+/** The saved list with the change the person made to the one a page showed. The
+ * settings file may have changed since, as by hand, and keeps what it gained. */
+export function withChange(shown: WordList, wanted: WordList, saved: WordList) {
+  const words = changed(shown.words, wanted.words, saved.words);
+  const heard = changed(shown.heard, wanted.heard, saved.heard);
+  // An entry that goes takes every version of it, the page's or not.
+  return { words, heard: without(shown.words, wanted.words).length ? keptVersions(words, heard) : heard };
 }
 
 /** What the recognizer wrote, as a version VOCO could learn: `shown` without

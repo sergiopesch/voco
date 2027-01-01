@@ -188,6 +188,25 @@ describe("UpdateCheckCoordinator", () => {
     expect(coordinator.lastCheckedChannel).toBeNull();
   });
 
+  it("shows and announces the answer when it can't be kept for later", async () => {
+    let currentState: UpdateCheckState = { ...updateState("2026.0.21"), status: "idle", latestRelease: null };
+    const showNotification = vi.fn().mockResolvedValue(undefined);
+    const coordinator = new UpdateCheckCoordinator({
+      getCurrentChannel: () => "stable",
+      getUpdateState: () => currentState,
+      setUpdateState: (state) => { currentState = state; },
+      readCachedState: vi.fn().mockResolvedValue(null),
+      checkForUpdates: vi.fn().mockResolvedValue(updateState("2026.0.22")),
+      writeCachedState: vi.fn().mockRejectedValue("No space left on device (os error 28)"),
+      showNotification,
+    });
+
+    await coordinator.run("stable", undefined, true);
+
+    expect(currentState).toEqual(updateState("2026.0.22"));
+    expect(showNotification).toHaveBeenCalledOnce();
+  });
+
   it("never leaves checking on screen once every run has ended, whatever order they end in", async () => {
     const before = updateState("2026.0.21");
     // Each case: the channel selected after each of two runs starts, which

@@ -63,7 +63,7 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
 | `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
-| `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; and Report a problem |
+| `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; Report a problem; and what is said where the browser opens no page |
 | `npm run test:brand-motion` | The setup, popover, settings and Review surfaces with synthetic state, as [Branding](../branding.md#check-the-presentation) describes |
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
 | `node --test scripts/test-panel-model.mjs` | The GNOME companion's presentation model, in Node |
@@ -222,17 +222,26 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
 
 With the production paste, `applications` on `x11` also gives its Xvfb one
 keyboard layout after another with `setxkbmap`, and VOCO's shortcut grab must
-take the key that types the shortcut in each, follow a change, keep the old key
-while another program holds the new one, stay where the person types it as
-VOCO's own keys go out, and leave no key held once it is given up. A paste must
-be Shift+Insert under each option that gives a Shift key another job, or send
-nothing and say why, and an option that only the person's keyboard has must
-change nothing about it. Another case ends VOCO in the middle of a paste, by a
-signal it handles and by one it can't: no key may stay down once it has ended,
-or once the next VOCO has started.
+take the key that types the shortcut in each, follow a change, also one that
+comes while the shortcut is held down, keep the old key while another program
+holds the new one, stay where the person types it as VOCO's own keys go out, and
+leave no key held once it is given up. A paste must be Shift+Insert under each
+option that gives a Shift key another job, or send nothing and say why, and an
+option that only the person's keyboard has must change nothing about it. Another
+case ends VOCO in the middle of a paste, by a signal it handles and by one it
+can't: no key may stay down once it has ended, or once the next VOCO has started.
+A last one starts a program on that Xvfb and one beside it, and VOCO, which tells
+by this whose slock it sees, must name only the first as its own display's.
 
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
+With it, `x11` has more cases than those above: a modifier pressed under VOCO's
+Shift must get no Insert, a paste must wait while another program has the
+keyboard, as a window manager has for a moment after Alt+Tab, and VOCO must copy
+nothing while Control is down, so that a copy made then never lands in the
+words' place. An application stopped in the middle of a dictation must end up
+with every word once: the words after the paste it hasn't read wait for it, or
+go to the clipboard with that paste at Stop, whatever was copied meanwhile.
 On `gnome-wayland` that code types through VOCO's real virtual keyboard, which
 the [uinput bridge](#the-uinput-bridge) replays, so it needs
 `VOCO_UINPUT_BRIDGE=1`. With `VOCO_DELIVERY_KEYS=companion`, the session loads
@@ -296,14 +305,15 @@ own test hook (`XDG_DESKTOP_PORTAL_TEST_APP_INFO_KIND`) from the metadata
 `snap routine portal-info` gives the `voco` snap, under the app ID
 `voco_voco`, with a stand-in for the desktop entry snapd installs.
 
-The suite answers GNOME's one dialog over AT-SPI: Allow Remote Interaction,
-then Share. The probe's Clutter keyboard inside the Shell presses Super+X,
+The suite answers GNOME's dialog over AT-SPI: Allow Remote Interaction, then
+Share. The probe's Clutter keyboard inside the Shell presses Super+X,
 VOCO's default, so the tester's keys open no remote desktop session of their
 own, and GNOME's daemon runs the shortcut's real command, which calls the
 fixture's `Toggle`. Each paste goes to `fixtures/paste-field.py` on Wayland
 and under XWayland and must land exactly, from one Shift+Insert. It checks, in
 order: dictation without GNOME's permission opens no session and types
-nothing; Allow typing shows GNOME's dialog once; each dictation restores the
+nothing; Allow typing with Remember This Selection cleared keeps nothing and
+says to leave it ticked; Allow typing shows GNOME's dialog once; each dictation restores the
 permission without a dialog and closes its session when it ends; the
 remote-access icon's Stop stops the dictation, and the next paste sends no
 key; a session no dictation reports needing closes by itself; VOCO's shortcut
@@ -313,7 +323,8 @@ chord is down goes out within 250 ms of Super coming up, by GNOME's keyboard
 connection; with Super let go before X the paste waits for nothing; a chord
 held past the repeat delay, whose every repeat runs the command, toggles once
 and keeps its paste waiting; a press half a second after the last, during a
-dictation, toggles; a paste under Control alone waits for its release, and
+dictation, toggles, and one let go right after its first repeat toggles once;
+a paste under Control alone waits for its release, and
 types nothing when it is held past 1.5 s; a modifier pressed while the fixture
 holds VOCO's Shift gets no Insert, and the same text lands once it is up; with
 the connection turned off, as on a GNOME that gives none, a paste waits the
@@ -321,7 +332,8 @@ repeat delay plus 400 ms after the shortcut's last call, and one that outwaits
 its 1.5 s under a held chord types nothing and lands afterwards; a connection
 taken as reporting no modifiers closes its session, and a plain one opens and
 types; a chord held for 1.5 s with no dictation toggles once, and the next
-press toggles; the keys with Shift toggle during a dictation, from a second
+press toggles; with nothing to say the keys came up in between, a second press
+420, 500 and 580 ms after the first toggles too; the keys with Shift toggle during a dictation, from a second
 entry that goes when it ends, and do nothing the rest of the time; a saved
 change moves the shortcut at once, three times over,
 after which only the new keys toggle; keys another custom shortcut or a GNOME

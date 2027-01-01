@@ -387,6 +387,12 @@ optional **VOCO Dictation** input source reserves your shortcut in text fields
 while it is selected, so the key press doesn't also reach the app. It never
 types; VOCO still pastes as usual. It ignores password, PIN and terminal fields.
 
+On Ubuntu 24.04 with GNOME on Wayland, use the [GNOME panel](#gnome-panel)
+instead of this source: it keeps `Super+X` from your app as well. With this
+source, GNOME opens the Activities overview as you let go of Super, and the text
+field loses the keyboard. `Alt+D` opens no overview, but with it
+[words go missing in some apps](troubleshooting.md#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
+
 To use it, add **VOCO Dictation** as an input source in your desktop's keyboard
 settings and select it. VOCO never switches input sources for you. After an
 upgrade, sign out and back in, or restart IBus, to load the new version.

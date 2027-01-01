@@ -40,11 +40,13 @@ interface AppState {
    * and whenever there is no source. */
   nativeCaptureSourceChosen: boolean;
   /** VOCO dropped the chosen microphone because it failed or disappeared;
-   * cleared when a microphone is chosen again. */
+   * cleared when another takes its place, chosen again or by a start. */
   nativeCaptureSourceLost: boolean;
   setCaptureBackendMode: (mode: CaptureBackendMode) => void;
   setNativeCaptureSource: (source: NativeCaptureSource | null, chosen?: boolean) => void;
-  loseNativeCaptureSource: () => void;
+  /** `chosen`: a choice was lost that this page never held, as one made in the
+   * page it replaced. */
+  loseNativeCaptureSource: (chosen?: boolean) => void;
   /** Who a recording's words are for: the focused app, setup's voice test, or
    * a Say it check of My words. Only the first pastes. */
   dictationPurpose: DictationPurpose;
@@ -107,10 +109,11 @@ export const useStore = create<AppState>((set) => ({
     nativeCaptureSourceLost: nativeCaptureSource ? false : state.nativeCaptureSourceLost,
     microphoneReady: state.captureBackendMode === "native" ? Boolean(nativeCaptureSource) : state.microphoneReady,
   })),
-  loseNativeCaptureSource: () => set((state) => ({
+  loseNativeCaptureSource: (chosen = false) => set((state) => ({
     nativeCaptureSource: null,
     nativeCaptureSourceChosen: false,
-    nativeCaptureSourceLost: true,
+    // Only a choice asks for a new one: the next start takes the default anew.
+    nativeCaptureSourceLost: chosen || state.nativeCaptureSourceChosen || state.nativeCaptureSourceLost,
     microphoneReady: state.captureBackendMode === "native" ? false : state.microphoneReady,
   })),
   dictationPurpose: "cursor",

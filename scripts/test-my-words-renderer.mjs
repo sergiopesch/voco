@@ -32,6 +32,11 @@ try {
     await page.addInitScript(() => {
         window.config = { ...window.config, ...JSON.parse(new URLSearchParams(location.search).get('config') || '{}') };
         window.saves = [];
+        // Rust refuses a file with a shortcut VOCO can't use, but not to change another setting.
+        window.nativeHandlers.getConfig = ([toChange]) => {
+            if (window.config.hotkey === 'Banana' && !toChange) throw new Error('"Banana" isn\'t a shortcut VOCO can use.');
+            return { revision: 1, config: window.config };
+        };
         window.nativeHandlers.saveConfigPatch = ([patch]) => {
             if (window.failNextSave) {
                 window.failNextSave = false;
@@ -152,8 +157,12 @@ try {
     await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub'], myWordsHeard: [] });
     const siobhan = page.getByRole('list', { name: 'My words' }).getByRole('listitem').filter({ hasText: 'Siobhán' });
     await page.evaluate(() => { window.heardNext = 'Shivon.'; });
+    const meters = page.getByRole('meter', { name: 'Microphone signal' });
+    assert.equal(await meters.count(), 0, 'A screen reader finds no meter while nothing records');
     await page.getByRole('button', { name: 'Say it: Siobhán' }).click();
     await page.waitForFunction(() => window.store.getState().status === 'recording');
+    await siobhan.getByRole('meter', { name: 'Microphone signal' }).waitFor();
+    assert.equal(await meters.count(), 1, 'Only the word being said has one');
     assert.equal(await page.getByRole('button', { name: 'Say it: GitHub' }).isDisabled(), true, 'One check at a time');
     // The list the check started with stays as it is until the check ends.
     for (const name of ['Remove Siobhán', 'Remove GitHub', 'Add']) {
@@ -241,6 +250,75 @@ try {
     assert.equal((await saves()).length, 0);
     results.push({ case: 'a-full-list', passed: true });
 
+    // A list written into the file by hand can hold what Settings refuses: one
+    // name twice or in two spellings, or a version twice. Each has its own row,
+    // and removing one leaves the others.
+    const byHand = ['Kubernetes', 'GitHub', 'Github', 'GitHub', 'C++'];
+    const twice = ['Gitthub', 'get hub', 'get hub'].map(heard => ({ heard, writes: 'GitHub' }));
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: byHand, myWordsHeard: twice });
+    assert.deepEqual(await entries(), byHand);
+    const learned = page.getByRole('group', { name: 'Versions VOCO learned for GitHub' });
+    await learned.getByRole('button', { name: 'Forget “Gitthub”' }).click();
+    await page.waitForFunction(() => window.store.getState().config.myWordsHeard.length === 2);
+    await learned.getByText('Gitthub', { exact: true }).waitFor({ state: 'detached' });
+    assert.equal(await learned.getByRole('button', { name: 'Forget “get hub”' }).count(), 2);
+    for (const [name, nth] of [['Kubernetes', 0], ['GitHub', 1], ['GitHub', 0]]) {
+        const left = await page.evaluate(() => window.config.myWords.length) - 1;
+        await page.getByRole('button', { name: `Remove ${name}`, exact: true }).nth(nth).click();
+        await page.waitForFunction(left => window.store.getState().config.myWords.length === left, left);
+        await page.waitForTimeout(100);
+        assert.deepEqual(await entries(), await page.evaluate(() => window.config.myWords), `The rows after removing ${name}`);
+    }
+    assert.deepEqual(await entries(), ['Github', 'C++']);
+    results.push({ case: 'a-list-written-by-hand', passed: true });
+
+    // The list can change in the file while the page shows it, as by hand. Each
+    // change made here goes into the list as it is then: what the file gained
+    // stays, and what it lost doesn't come back.
+    const inFile = (myWords, myWordsHeard = []) => page.evaluate(lists => { window.config = { ...window.config, ...lists }; }, { myWords, myWordsHeard });
+    const saved = () => page.evaluate(() => [window.config.myWords, window.config.myWordsHeard]);
+    const version = (heard, writes) => ({ heard, writes });
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub', 'Málaga'], myWordsHeard: [version('Shivon', 'Siobhán')] });
+    await inFile(['Siobhán', 'Zoë', 'GitHub'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë')]);
+    await add('Kubernetes');
+    await page.waitForFunction(() => window.saves.length === 1);
+    assert.deepEqual(await saved(), [['Siobhán', 'Zoë', 'GitHub', 'Kubernetes'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë')]]);
+    assert.deepEqual(await entries(), ['Siobhán', 'Zoë', 'GitHub', 'Kubernetes'], 'The page shows what the file gained');
+    await inFile(['Siobhán', 'Zoë', 'GitHub', 'Kubernetes', 'Adaeze'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë'), version('Shiv on', 'Siobhán')]);
+    await page.getByRole('button', { name: 'Forget “Zoey”' }).click();
+    await page.waitForFunction(() => window.saves.length === 2);
+    assert.deepEqual(await saved(), [['Siobhán', 'Zoë', 'GitHub', 'Kubernetes', 'Adaeze'], [version('Shivon', 'Siobhán'), version('Shiv on', 'Siobhán')]]);
+    // An entry takes the versions written for it meanwhile along.
+    await inFile(['Siobhán', 'GitHub', 'Kubernetes', 'Adaeze', 'Ezinne'], [version('Shivon', 'Siobhán'), version('Shiv on', 'Siobhán'), version('Shiv own', 'Siobhán')]);
+    await page.getByRole('button', { name: 'Remove Siobhán', exact: true }).click();
+    await page.waitForFunction(() => window.saves.length === 3);
+    assert.deepEqual(await saved(), [['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne'], []]);
+    // A shortcut VOCO can't use, written into the same file, stops no word.
+    await page.evaluate(() => { window.config = { ...window.config, hotkey: 'Banana' }; });
+    await inFile(['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne', 'Ifeoma']);
+    await add('Yam');
+    await page.waitForFunction(() => window.saves.length === 4, null, { timeout: 5000 });
+    assert.deepEqual(await saved(), [['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne', 'Ifeoma', 'Yam'], []]);
+    results.push({ case: 'the-file-changes-while-the-page-shows-it', passed: true });
+
+    // However long such a list is, the page shows no more than dictation can
+    // use, and says so. Removing an entry brings the next one in.
+    await page.evaluate(() => {
+        window.config = { ...window.config, myWords: Array.from({ length: 5000 }, (_, index) => `term${index}`),
+            myWordsHeard: Array.from({ length: 5000 }, (_, index) => ({ heard: `version ${index}`, writes: 'term0' })) };
+        window.store.getState().setConfig(window.config);
+    });
+    await page.getByText('Your list has 5000 entries. VOCO uses at most 100, so only the first 100 are here. ' +
+        'Remove some, or shorten the list in your settings file.', { exact: true }).waitFor();
+    assert.equal((await entries()).length, 100);
+    assert.equal(await page.getByRole('button', { name: /^Forget / }).count(), 500);
+    await page.getByRole('button', { name: 'Remove term0', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().config.myWords.length === 4999);
+    assert.deepEqual(await page.evaluate(() => window.config.myWordsHeard), [], 'Its versions go with it');
+    assert.deepEqual(await entries(), Array.from({ length: 100 }, (_, index) => `term${index + 1}`));
+    await shot('settings-my-words-too-long');
+    results.push({ case: 'a-list-far-too-long', passed: true });
+
     // The largest list: 100 names of two words, each with five versions of its
     // second word. Typing in the field changes neither, so a letter must not
     // look through every entry for every version of every entry again.
@@ -251,10 +329,10 @@ try {
         setConfig({ ...config, myWords: words, myWordsHeard: words.flatMap((_, index) =>
             Array.from({ length: 5 }, (_, version) => ({ heard: `heard${index}x${version}`, writes: `Second${index}` }))) });
     });
-    const learned = name => page.getByRole('group', { name: `Versions VOCO learned for ${name}`, exact: true }).locator('.voco-taught__version');
-    await learned('First99 Second99').first().waitFor();
-    assert.equal(await learned('First99 Second99').count(), 5);
-    assert.equal(await learned('First0 Second0').first().locator('> span').innerText(), 'heard0x0 → Second0');
+    const taughtFor = name => page.getByRole('group', { name: `Versions VOCO learned for ${name}`, exact: true }).locator('.voco-taught__version');
+    await taughtFor('First99 Second99').first().waitFor();
+    assert.equal(await taughtFor('First99 Second99').count(), 5);
+    assert.equal(await taughtFor('First0 Second0').first().locator('> span').innerText(), 'heard0x0 → Second0');
     const typing = await page.evaluate(async () => {
         const input = document.querySelector('.voco-my-words__add input');
         const match = String.prototype.match;
@@ -270,6 +348,31 @@ try {
     assert.equal(typing.value, 'K');
     assert.ok(typing.matches < 1000, `One letter took ${typing.matches} word matches and ${typing.tookMs} ms`);
     results.push({ case: 'typing-beside-the-largest-list', passed: true, ...typing });
+
+    // The screen locks while a check's microphone is still opening: the start
+    // is cancelled where it stands, so nothing is recorded behind the lock.
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['GitHub'] });
+    await page.evaluate(() => {
+        window.deferProbe = true;
+        window.statuses = [];
+        window.store.subscribe(state => window.statuses.push(state.status));
+    });
+    await page.getByRole('button', { name: 'Say it: GitHub' }).click();
+    await page.waitForFunction(() => window.probes.length > 0 && window.store.getState().status === 'starting');
+    await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } }));
+    await page.evaluate(() => {
+        window.deferProbe = false;
+        window.probes.splice(0).forEach(probe => probe.resolve());
+    });
+    await page.waitForFunction(() => window.store.getState().status === 'idle');
+    assert.ok(!(await page.evaluate(() => window.statuses)).includes('recording'));
+    assert.deepEqual(await page.evaluate(() => (window.speechRequests ?? []).filter(request => request.op === 'start')), []);
+    await page.waitForFunction(() => window.tracks.every(track => track.readyState === 'ended'));
+    // The check says why where it was asked, and the popover keeps no notice.
+    assert.equal(await page.locator('.voco-word-check[data-problem="true"] .voco-word-check__detail').innerText(),
+        'VOCO stopped listening when the screen locked.');
+    assert.equal(await page.evaluate(() => window.store.getState().captureNotice), null);
+    results.push({ case: 'lock-while-a-check-starts-cancels-the-start', passed: true });
 
     assert.deepEqual(errors, []);
     await save('RESULTS.json', { passed: true, results, errors, mockedPlatform: true });

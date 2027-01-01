@@ -259,7 +259,7 @@ pub fn save_debug_native_retained_source(
 )]
 enum Operation {
     List,
-    Select(String, bool),
+    Select(String, bool, bool),
     Begin(Value),
     Drain(Value),
     Stop(Value),
@@ -273,8 +273,8 @@ fn json(value: impl Serialize) -> Result<Response, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The person reads a sentence (dictationRecovery.ts), so the recorder's own
-/// name for a failure is kept here. It names no audio, text or device.
+/// The person reads a sentence (plainFailure.ts), so the recorder's own name
+/// for a failure is kept here. It names no audio, text or device.
 #[cfg(all(target_os = "linux", feature = "native-capture"))]
 fn logged<T>(what: &str, result: Result<T, String>) -> Result<T, String> {
     result.inspect_err(|reason| log::warn!("Native capture couldn't {what}: {reason}"))
@@ -293,9 +293,9 @@ async fn perform(window: WebviewWindow, operation: Operation) -> Result<Response
                 |e: serde_json::Error| format!("Invalid native capture request: {e}");
             match operation {
                 Operation::List => json(logged("list the microphones", service.list_sources())?),
-                Operation::Select(token, acknowledged) => json(logged(
+                Operation::Select(token, acknowledged, chosen) => json(logged(
                     "select a microphone",
-                    service.select_source(token, acknowledged),
+                    service.select_source(token, acknowledged, chosen),
                 )?),
                 Operation::Begin(request) => {
                     let request = serde_json::from_value(request).map_err(decode_error)?;
@@ -349,8 +349,13 @@ pub async fn native_capture_select_source(
     window: WebviewWindow,
     selection_token: String,
     acknowledged: bool,
+    chosen: bool,
 ) -> Result<Response, String> {
-    perform(window, Operation::Select(selection_token, acknowledged)).await
+    perform(
+        window,
+        Operation::Select(selection_token, acknowledged, chosen),
+    )
+    .await
 }
 #[tauri::command]
 pub async fn native_capture_begin(

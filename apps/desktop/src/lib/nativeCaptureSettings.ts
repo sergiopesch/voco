@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { nativeCaptureProblem } from "@/lib/dictationRecovery";
+import { microphoneFailure } from "./plainFailure";
 
 export type CaptureBackendMode = "pending" | "webkit" | "native";
 
@@ -16,6 +16,9 @@ export interface NativeCaptureSourceList {
   revision: string;
   sources: NativeCaptureSource[];
   defaultSelectionToken: string | null;
+  /** The microphone the person chose, which Rust remembers for a page that
+   * replaces another. No source has the token once that microphone is gone. */
+  chosenSelectionToken?: string | null;
 }
 
 /** The system default microphone, if it is one VOCO can record from. */
@@ -41,6 +44,11 @@ export function defaultSourceStep(
   return held?.selectionToken === source.selectionToken ? { kind: "keep" } : { kind: "take", source };
 }
 
+/** The recorder answers a failure in its own words; the person reads these. */
+function plainly(error: unknown): never {
+  throw new Error(microphoneFailure(error));
+}
+
 function checkedSource(value: unknown): NativeCaptureSource {
   if (!value || typeof value !== "object") throw new Error("Invalid native microphone response.");
   const source = value as NativeCaptureSource;
@@ -55,22 +63,18 @@ function checkedSource(value: unknown): NativeCaptureSource {
 }
 
 export async function nativeCaptureEnabled(): Promise<boolean> {
-  const result = await invoke<unknown>("native_capture_capabilities");
+  const result = await invoke<unknown>("native_capture_capabilities").catch(plainly);
   if (!result || typeof result !== "object" || !("enabled" in result) ||
       typeof result.enabled !== "boolean") throw new Error("Capture backend could not be verified.");
   return result.enabled;
 }
 
-/** The person reads why the recorder refused, in Settings or as a start fails. */
-function tellProblem(error: unknown): never {
-  throw new Error(nativeCaptureProblem(error));
-}
-
 export async function listNativeCaptureSources(): Promise<NativeCaptureSourceList> {
-  const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources").catch(tellProblem);
+  const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources").catch(plainly);
   if (!result || typeof result.revision !== "string" || !Array.isArray(result.sources) ||
       result.sources.length > 256 ||
-      (result.defaultSelectionToken !== null && typeof result.defaultSelectionToken !== "string")) {
+      (result.defaultSelectionToken !== null && typeof result.defaultSelectionToken !== "string") ||
+      (result.chosenSelectionToken != null && typeof result.chosenSelectionToken !== "string")) {
     throw new Error("Invalid native microphone list.");
   }
   const sources = result.sources.map(checkedSource);
@@ -82,11 +86,13 @@ export async function listNativeCaptureSources(): Promise<NativeCaptureSourceLis
   return { ...result, sources };
 }
 
-export async function selectNativeCaptureSource(selectionToken: string): Promise<NativeCaptureSource> {
+/** `chosen` says whether the person picked it, or a start took the default. */
+export async function selectNativeCaptureSource(selectionToken: string, chosen: boolean): Promise<NativeCaptureSource> {
   const source = checkedSource(await invoke<unknown>("native_capture_select_source", {
     selectionToken,
     acknowledged: true,
-  }).catch(tellProblem));
+    chosen,
+  }).catch(plainly));
   if (source.selectionToken !== selectionToken) throw new Error("Native microphone selection changed.");
   return source;
 }

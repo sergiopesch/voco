@@ -146,7 +146,8 @@
 .voco-preferences .voco-meter { padding: 4px 0; }
 .voco-preferences .voco-meter__label { text-transform: none; letter-spacing: 0; font-size: 14px; color: #d2dbe6; }
 .voco-preferences .voco-meter__track { height: 10px; }
-.voco-preferences__feedback { font-size: 13px; color: #c9d3e0; padding: 8px 12px; border-left: 2px solid #a1b5cf; }
+/* It can name a page the browser couldn't be opened for, to be copied. */
+.voco-preferences__feedback { font-size: 13px; color: #c9d3e0; padding: 8px 12px; border-left: 2px solid #a1b5cf; overflow-wrap: anywhere; user-select: text; }
 .voco-preferences :is(button,summary,input,select,textarea):focus-visible { outline: 2px solid #edf3ff; outline-offset: 3px; }
 .voco-preferences :is(h2,h3):focus-visible { outline: none; }
 

@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "VOCO",
         "width": 1,
         "height": 1,
