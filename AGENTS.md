@@ -658,7 +658,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   with `persist_mode` 2 so GNOME asks once. VOCO opens the session when desktop
   dictation starts and closes it when that dictation ends, after Stop's last
   paste and space, at a lock, when the renderer is replaced and at quit; it never
-  holds one while idle. GNOME shows its orange remote-access icon while a session
+  holds one while idle, except under the chord that stopped the dictation
+  (Shortcut): while GNOME reports it down, and 600 ms after its press at most
+  with GNOME's default repeat. GNOME shows its orange remote-access icon while a session
   exists, at least 5 s, and its Stop closes the session: VOCO then stops the
   dictation as Stop does, copying the rest. GNOME closes it as the screen locks
   too, before logind says so, so a lock read within 5 s of such a close still
@@ -1212,7 +1214,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   that was makes the call a press whatever its timing: a dictation stopped
   half a second after it started still stops. One that wasn't makes a call
   within 100 ms of the first repeat's time that repeat, whatever the delay: a
-  press to stop held just past it starts no other dictation. Where the keyboard
+  press to stop held just past it starts no other dictation. A dictation with
+  nothing left to type ends before that repeat comes, so its session stays open
+  while the chord is down, until the repeat's time is over
+  (`end_after_the_chord`): closed at once, it left the repeat to read as a second
+  press. Let go before the repeat's call reaches VOCO, the chord still reads as
+  two presses. Where the keyboard
   doesn't repeat, every call is a press: no repeat can come, and this route
   reports no release that would end a held one. The times are named in
   `gnome_shortcut.rs`, with what they were measured from. In the snap a

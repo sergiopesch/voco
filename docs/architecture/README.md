@@ -991,7 +991,8 @@ each later Start returns a new one, which replaces it. The renderer calls
 from the token in the background (8–90 ms on GNOME 50), and
 `update_runtime_status` closes it when the dictation status returns to idle,
 after Stop's last paste and space; the lock watch, a replaced renderer and exit
-close it too. GNOME
+close it too. Only the chord that stopped the dictation keeps it open a little
+longer, while GNOME still reports it down and its first repeat can come. GNOME
 shows its orange remote-access icon while a session exists. Its Stop closes the
 session, and so does GNOME's lock screen: the `Closed` signal clears it and asks
 the renderer to stop, so the dictation ends as Stop does and copies the rest.
@@ -1062,7 +1063,8 @@ next. `note_bus_call` first asks
 open, GNOME's keyboard connection says from GNOME 50 whether every modifier
 was up since the last call, and a chord pressed after that is a new press
 whatever its timing. One whose modifier stayed down is a repeat within 100 ms of
-the first one's time, whatever the delay. A press toggles through
+the first one's time, whatever the delay; the session outlives a dictation that
+ends sooner for that (`end_after_the_chord`). A press toggles through
 `eval_press_with_backend(…, "gnome_shortcut", …)` on GTK's thread, whose debounce
 counts from the press itself. For a paste,
 `modifiers_held` answers where GNOME reports the modifiers; elsewhere

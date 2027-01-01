@@ -400,7 +400,8 @@ session bus it owns `com.sergiopesch.voco.Panel` through a `dbus` slot: confinem
 answer GNOME Shell's calls but never call the Shell, so the companion asks it
 for work. On GNOME Wayland the companion types for it when you added it;
 otherwise GNOME's RemoteDesktop portal does, in a keyboard-only session that VOCO
-opens only while you dictate and that sends only Shift and Insert. GNOME asks
+opens only while you dictate and that sends only Shift and Insert. It closes as the
+dictation ends, or a moment later, once you let go of the shortcut that stopped it. GNOME asks
 you once, in its own dialog, and shows its orange remote-access icon for as long
 as a session exists; its Stop ends the session and the dictation. On GNOME 48
 and later the session's keys travel over GNOME's own keyboard connection, and

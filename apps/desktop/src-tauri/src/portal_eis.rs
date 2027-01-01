@@ -225,6 +225,14 @@ impl Eis {
     }
 }
 
+#[cfg(test)]
+impl Eis {
+    /// GNOME's next report of the modifiers that are down, without a GNOME.
+    pub(crate) fn report_for_test(&self, depressed: u32) {
+        note_modifiers(&mut self.shared.state(), depressed, Instant::now());
+    }
+}
+
 impl Drop for Eis {
     fn drop(&mut self) {
         let _ = self.socket.shutdown(std::net::Shutdown::Both);
