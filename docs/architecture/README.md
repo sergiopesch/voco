@@ -311,7 +311,7 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    later than 150 ms would otherwise paste this copy's text. No compositor
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
    told from the app's, and a read only lengthens the wait. Where xclip can't
-   tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
+   tell a read at all (step 4), the 150 ms are the whole wait.
    An app may ask for one paste twice, first for its own format, as GTK 3 does.
    So when the first request came later than 150 ms after the keys, on X11 or
    GNOME, the wait lasts 150 ms from then. While nobody has read a paste of
@@ -334,8 +334,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    names the request it waits for from the start and doesn't count a query for
    the formats on offer, so each request it counts is a read. Fedora's xclip,
    built from later source, names no request until it has answered one and
-   counts those queries too: its answers show that CLIPBOARD has switched, and
-   VOCO takes none of them for an app's read.
+   counts those queries too, but with `-debug` it also names what each request
+   asked for. VOCO looks for that option in the xclip's own help, once, and
+   counts only the requests for the text. From an xclip with neither, an answer
+   shows that CLIPBOARD has switched, and VOCO takes none for an app's read.
 5. It waits up to 1.5 seconds in all, before and after the copy, for the
    shortcut's modifier keys to be released.
    On Wayland it reads evdev, or asks the GNOME companion with a `modifiers`
@@ -395,13 +397,13 @@ after the keys (`READ_TIMEOUT`) is different: an app that wasn't busy pasted tha
 copy instead, those words are lost, and the next ones go out.
 
 VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
-Sway and Hyprland), with Fedora's xclip, or when a clipboard manager reads the
-copy after the keys. There the next paste goes out as in step 3. An app that
-stays busy for longer than that can lose words and get others twice, and a
-dictation with no text field focused is lost without a word, all but the last
-paste, which stays on the clipboard. When a manager reads a copy before
-the keys, VOCO waits the 3 seconds only if an earlier paste of the dictation was
-read again after its keys, by the app then, and only once.
+Sway and Hyprland), or when a clipboard manager reads the copy after the keys.
+There the next paste goes out as in step 3. An app that stays busy for longer
+than that can lose words and get others twice, and a dictation with no text
+field focused is lost without a word, all but the last paste, which stays on
+the clipboard. When a manager reads a copy before the keys, VOCO waits the 3
+seconds only if an earlier paste of the dictation was read again after its keys,
+by the app then, and only once.
 
 Spaces travel inside pastes, never at their edge, and VOCO never types them as
 keys: Chromium's address bar strips the spaces around pasted text, and its

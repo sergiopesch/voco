@@ -498,14 +498,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   lost their selection add no wait here. A read is not proof of insertion,
   and never changes its paste's outcome. All of that is xclip 0.13 as released,
   which Ubuntu and Debian ship. Fedora builds xclip from later source, which
-  never says it waits for request number 1, the line 0.13 prints before any
-  request arrives, and counts TARGETS queries as answered requests. So a
-  helper owns its selection once it says it waits for selection requests, as
-  both do, and only one that then names request 1 tells of reads. Another's
-  answers still prove the X server has the new owner, but none is taken for
-  a read: each of its pastes is followed by the 150 ms wait alone, on GNOME
-  Wayland and on X11. Waiting for request 1 from an xclip that never names it
-  timed out every copy after 5 s, and nothing was typed on Fedora.
+  with `-verbose` never says it waits for request number 1, the line 0.13
+  prints before any request arrives, and counts TARGETS queries as answered
+  requests. But it has `-debug`, which names what each request asks for, so VOCO
+  counts the requests for the text alone and the same rules hold on Fedora. It
+  asks each xclip once for its help, which needs no X server, and starts one
+  that lists the option with it (`report_option`): never tell an xclip by the
+  distribution's name, and 0.13 takes `-debug` for a file to copy. Those lines
+  also name the window that asked by its title, so never log what a helper
+  reports. A helper owns its selection once it says it waits for selection
+  requests, as all do, and only one that names request 1 or what it is asked for
+  tells of reads. Another's answers still prove the X server has the new owner,
+  but none is taken for a read: each of its pastes is followed by the 150 ms wait
+  alone. Waiting for request 1 from an xclip that never names it timed out every
+  copy after 5 s, and nothing was typed on Fedora.
 - Keep at most one paste of a dictation unread (`Delivery::hold`). A busy app
   pastes whatever the clipboard holds when it gets to the keys, so copying on
   lost one paste's words and typed the next one's twice; with nothing that takes
@@ -530,7 +536,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   VOCO waits only if an earlier paste of the dictation was read both before its
   keys and after them, which shows the app beside the manager, and only once, so
   no manager stalls every paste. After a manager's read since the keys, and with
-  `wl-copy` or Fedora's xclip, nothing tells, and the next paste goes out as
+  `wl-copy`, nothing tells, and the next paste goes out as
   above: a busy app can still lose words there, as can one that stops between
   asking for the text and taking it. With nothing that takes text focused, a
   whole dictation is still lost there without a word, and beside a manager too,
@@ -671,8 +677,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   with a slow input method or on a busy computer an earlier release made it a
   plain Insert, `^[[2~` in a terminal, that VOCO counted as typed. The 60 ms are
   for a read that is another program's, such as a clipboard history's, before
-  the app has the keys, and for a copy that can't tell of reads, as with
-  Fedora's xclip. Never hold Shift longer than that needs: a shortcut pressed
+  the app has the keys, and for a copy that can't tell of reads. Never hold Shift longer than that needs: a shortcut pressed
   under it is another chord, which
   toggles nothing and can type its letter into the app.
   It reads the
