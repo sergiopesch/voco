@@ -23,8 +23,8 @@ use evdev::KeyCode;
 use x11rb::connection::Connection;
 use x11rb::cookie::VoidCookie;
 use x11rb::protocol::xproto::{
-    AtomEnum, ConnectionExt as _, InputFocus, KeyButMask, Window, KEY_PRESS_EVENT,
-    KEY_RELEASE_EVENT,
+    AtomEnum, ConnectionExt as _, GetWindowAttributesReply, InputFocus, KeyButMask, Window,
+    WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -122,6 +122,13 @@ fn before_the_screen(x: i16, width: u16, y: i16, height: u16) -> bool {
     i32::from(x) + i32::from(width) <= 0 || i32::from(y) + i32::from(height) <= 0
 }
 
+/// Whether a window only takes input and shows nothing, as the one spectrwm
+/// gives the keyboard to and bspwm watches the pointer with. An app's own, as
+/// GTK's for the keyboard, lie inside its window.
+fn shows_nothing(window: &GetWindowAttributesReply) -> bool {
+    window.class == WindowClass::INPUT_ONLY
+}
+
 /// The first keycode whose unshifted symbol is `keysym`, in a keyboard mapping
 /// whose rows start at keycode `first`.
 fn keycode_of(first: u8, per_keycode: usize, keysyms: &[u32], keysym: u32) -> Option<u8> {
@@ -209,18 +216,21 @@ impl Server {
         if focus == u32::from(InputFocus::POINTER_ROOT) || focus == self.root {
             // The keys then go to the window under the pointer, if there is one.
             let under = x.query_pointer(self.root).ok()?.reply().ok()?.child;
-            return Some(if under == x11rb::NONE {
-                Keyboard::Nobody
-            } else {
+            let seen = under != x11rb::NONE
+                && !shows_nothing(&x.get_window_attributes(under).ok()?.reply().ok()?);
+            return Some(if seen {
                 Keyboard::Another
+            } else {
+                Keyboard::Nobody
             });
         }
         let attributes = x.get_window_attributes(focus).ok()?.reply().ok()?;
         let place = x.get_geometry(focus).ok()?.reply().ok()?;
         let toplevel = x.query_tree(focus).ok()?.reply().ok()?.parent == self.root;
         let stand_in = toplevel
-            && attributes.override_redirect
-            && before_the_screen(place.x, place.width, place.y, place.height);
+            && (shows_nothing(&attributes)
+                || attributes.override_redirect
+                    && before_the_screen(place.x, place.width, place.y, place.height));
         Some(if stand_in || self.in_the_desktop(focus)? {
             Keyboard::Nobody
         } else {
@@ -734,7 +744,7 @@ mod tests {
     #[test]
     #[ignore = "Needs a private X server; it moves the focus and the pointer"]
     fn only_a_window_under_the_pointer_gets_the_screens_keys_from_a_real_server() {
-        use x11rb::protocol::xproto::{CreateWindowAux, WindowClass};
+        use x11rb::protocol::xproto::CreateWindowAux;
         assert!(
             !std::path::Path::new("/dev/input").exists(),
             "Run only in a private desktop namespace"
@@ -761,24 +771,33 @@ mod tests {
             pointer.child == x11rb::NONE
         });
         let (left, top) = free.expect("a corner of the screen without a window");
-        let window = || {
+        let window = |class| {
             let window = x.generate_id().unwrap();
             let look = CreateWindowAux::new().override_redirect(1);
-            let class = WindowClass::INPUT_OUTPUT;
             x.create_window(0, window, person.root, left, top, 9, 9, 0, class, 0, &look)
                 .unwrap()
                 .check()
                 .unwrap();
             window
         };
-        // Both there, neither shown yet.
-        let (own, app) = (window(), window());
+        // All there, none shown yet.
+        let (own, app) = (
+            window(WindowClass::INPUT_OUTPUT),
+            window(WindowClass::INPUT_OUTPUT),
+        );
+        let unseen = window(WindowClass::INPUT_ONLY);
         for at in [u32::from(InputFocus::POINTER_ROOT), person.root] {
             focus(at);
             assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
             x.map_window(app).unwrap().check().unwrap();
             assert_eq!(keyboard(own), Some(Keyboard::Another), "focus {at:#x}");
             x.unmap_window(app).unwrap().check().unwrap();
+            // A window manager's own, which takes input and shows nothing.
+            x.map_window(unseen).unwrap().check().unwrap();
+            assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
+            focus(unseen);
+            assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
+            x.unmap_window(unseen).unwrap().check().unwrap();
         }
         focus(before.focus);
     }

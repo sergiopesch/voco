@@ -117,9 +117,9 @@ recognizing threads also get RealtimeKit's nice level -11
 then, also when an app gets busy during a dictation. A nice level counts for
 nothing against a cgroup with a processor share of its own, as the system's
 services have, so keep both. Where the apps of the session have such shares, as on
-Fedora with GNOME or KDE Plasma, the worker asks the user's systemd for a unit of
-its own, `voco-speech-<pid>.scope`, with ten times an app's; never where apps have
-none, since that one unit would give each of them one. Ask RealtimeKit only for
+Fedora with GNOME or KDE Plasma, VOCO asks the user's systemd to move the worker
+into a unit of its own, `voco-speech-<pid>.scope`, with ten times an app's; never
+where apps have none, since that one unit would give each of them one. Ask RealtimeKit only for
 threads that have run, once the model is warm: RealtimeKit grants a user 25
 requests in 20 seconds, PipeWire's included. The strict snap can't reach it and
 asks the desktop portal, which passes a snap's request on from xdg-desktop-portal
@@ -199,8 +199,9 @@ between: hidden on another workspace, it never does. Mutter then keeps the
 keyboard in a window of its own off the screen, where a desktop shows icons
 the window manager gives it to their window, which has EWMH's desktop type, and
 dwm, bspwm and others leave it at the screen itself, whose keys go to the
-window under the pointer or to none (`Keyboard::Nobody`). The text would be
-lost in all three. It waits for the next
+window under the pointer or to none (`Keyboard::Nobody`). spectrwm, and bspwm
+where the focus follows the pointer, cover the screen with a window that only
+takes input. The text would be lost in all of them. It waits for the next
 window that gets the keyboard, and Stop copies what still waits. A text box on
 the desktop, as a note's or a file's new name, looks the same to the X server,
 so its words wait too: Stop's copy keeps them, and a paste among the icons would
