@@ -95,6 +95,9 @@ static DICTATING: AtomicBool = AtomicBool::new(false);
 /// GNOME's keyboard connection failed or reported no modifiers once, so this
 /// process stops asking.
 static NO_KEYBOARD: AtomicBool = AtomicBool::new(false);
+/// The portal hasn't answered this session's last Shift release, so it may
+/// still wait there (key_calls).
+static RELEASE_WAITS: AtomicBool = AtomicBool::new(false);
 /// The portal suite has GNOME 50's connection count as one that reports no
 /// modifiers, as an earlier GNOME's would.
 #[cfg(test)]
@@ -479,6 +482,7 @@ pub fn begin() {
         }
         state.generation += 1;
         state.closed_by_gnome = false;
+        RELEASE_WAITS.store(false, Ordering::SeqCst);
         state.opening = Some(state.generation);
         state.generation
     };
@@ -639,7 +643,7 @@ pub fn paste() -> Result<Instant, PortalPasteError> {
     }
     let connection = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
         .map_err(|error| PortalPasteError::NoMutation(error.to_string()))?;
-    key_calls(KEY_LEFTSHIFT, |code, pressed| {
+    key_calls(KEY_LEFTSHIFT, &RELEASE_WAITS, |code, pressed| {
         key(&connection, &session, code, pressed)
     })
 }
@@ -647,21 +651,38 @@ pub fn paste() -> Result<Instant, PortalPasteError> {
 /// That gesture through `key`, one of the portal's own calls for each key.
 fn key_calls(
     shift: i32,
+    release_waits: &AtomicBool,
     key: impl Fn(i32, bool) -> Result<(), String>,
 ) -> Result<Instant, PortalPasteError> {
+    let refused = |error: String| {
+        PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
+    };
+    let release = || {
+        let released = key(shift, false);
+        release_waits.store(released.is_err(), Ordering::SeqCst);
+        released
+    };
+    if release_waits.load(Ordering::SeqCst) {
+        // An earlier paste's release can still wait at the portal, which might
+        // take it after this paste's press: Insert would go without Shift, and
+        // the words would count as typed. Once this one is answered, that one
+        // is done too.
+        release().map_err(refused)?;
+        std::thread::sleep(KEY_GAP);
+    }
     key(shift, true).map_err(|error| {
         // A press the portal didn't answer in time still goes out once the
         // portal runs again, so Shift is released here too. The portal takes
         // calls that waited together in any order: once it answers, the
         // release goes again, and is then sure to come after the press.
-        if key(shift, false).is_ok() {
+        if release().is_ok() {
             std::thread::sleep(KEY_GAP);
-            let _ = key(shift, false);
+            let _ = release();
         }
-        PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
+        refused(error)
     })?;
     let uncertain = |error: String| {
-        let _ = key(shift, false);
+        let _ = release();
         PortalPasteError::Uncertain(format!(
             "VOCO's paste keys may not have reached the app: {error}. Automatic typing stopped."
         ))
@@ -728,16 +749,27 @@ mod tests {
     #[test]
     fn a_shift_press_the_portal_answers_too_late_is_released_after_it() {
         const SHIFT: i32 = KEY_LEFTSHIFT;
-        // The portal's calls that get no answer in time, and the calls made:
-        // the release goes twice, but not to a portal that still answers none.
-        for (unanswered, expected) in [
-            (1, &[(SHIFT, true), (SHIFT, false), (SHIFT, false)][..]),
-            (2, &[(SHIFT, true), (SHIFT, false)]),
+        // The portal's calls that get no answer in time, the calls made, and
+        // whether a release may still wait there: the release goes twice, but
+        // not to a portal that still answers none.
+        for (unanswered, expected, waits) in [
+            (
+                &[1][..],
+                &[(SHIFT, true), (SHIFT, false), (SHIFT, false)][..],
+                false,
+            ),
+            (&[1, 2], &[(SHIFT, true), (SHIFT, false)], true),
+            (
+                &[1, 3],
+                &[(SHIFT, true), (SHIFT, false), (SHIFT, false)],
+                true,
+            ),
         ] {
+            let release_waits = AtomicBool::new(false);
             let calls = std::cell::RefCell::new(Vec::new());
-            let failure = key_calls(SHIFT, |code, pressed| {
+            let failure = key_calls(SHIFT, &release_waits, |code, pressed| {
                 calls.borrow_mut().push((code, pressed));
-                if calls.borrow().len() <= unanswered {
+                if unanswered.contains(&calls.borrow().len()) {
                     return Err("Timeout was reached".into());
                 }
                 Ok(())
@@ -749,7 +781,46 @@ mod tests {
                 "{failure:?}"
             );
             assert_eq!(calls.into_inner(), expected);
+            assert_eq!(release_waits.into_inner(), waits);
         }
+    }
+
+    #[test]
+    fn a_paste_waits_for_the_shift_release_that_got_no_answer() {
+        const SHIFT: i32 = KEY_LEFTSHIFT;
+        const INSERT: i32 = KEY_INSERT;
+        let release_waits = AtomicBool::new(false);
+        let paste = |answered: bool| {
+            let calls = std::cell::RefCell::new(Vec::new());
+            let pasted = key_calls(SHIFT, &release_waits, |code, pressed| {
+                calls.borrow_mut().push((code, pressed));
+                answered
+                    .then_some(())
+                    .ok_or_else(|| "Timeout was reached".into())
+            });
+            if !answered {
+                assert!(
+                    matches!(pasted, Err(PortalPasteError::NoMutation(_))),
+                    "{pasted:?}"
+                );
+            } else {
+                pasted.unwrap();
+            }
+            calls.into_inner()
+        };
+        let gesture = [
+            (SHIFT, true),
+            (INSERT, true),
+            (INSERT, false),
+            (SHIFT, false),
+        ];
+        // The portal answers neither the press nor its release.
+        assert_eq!(paste(false), [(SHIFT, true), (SHIFT, false)]);
+        // That release can still wait there, and would let up a new press
+        // before Insert, so no press goes out until one is answered.
+        assert_eq!(paste(false), [(SHIFT, false)]);
+        assert_eq!(paste(true), [&[(SHIFT, false)][..], &gesture].concat());
+        assert_eq!(paste(true), gesture);
     }
 
     #[test]

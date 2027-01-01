@@ -641,7 +641,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   portal refused or didn't answer within 1 s. An unanswered press still goes out
   once the portal runs again, so VOCO sends Shift's release too, and once more
   when that is answered, since the portal takes calls that waited together in
-  any order. A key that fails after Shift went
+  any order. When a release gets no answer either, the session's next paste
+  sends it again and presses nothing until the portal answers it: one that still
+  waited there could take Shift from under Insert, which then types nothing
+  while VOCO counts the words as typed. A key that fails after Shift went
   out is uncertain, and VOCO then releases Shift. Only setup's and Settings'
   explicit button starts a session without a restore token, which shows GNOME's
   dialog; dictation without a token is refused with that remedy. Each Start's new
