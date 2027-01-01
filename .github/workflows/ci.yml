@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, claude/project-thread-6u0r8m]
+    branches: [master]
   pull_request:
     branches: [master]
 
