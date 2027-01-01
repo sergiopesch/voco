@@ -107,10 +107,19 @@ fn allowed_processors() -> Vec<usize> {
 /// How many of the `allowed` processors nothing used during `look`, or None
 /// when the system doesn't say.
 fn free_processors(allowed: &[usize], look: Duration) -> Option<f64> {
-    let read = || processor_time(&std::fs::read_to_string("/proc/stat").ok()?, allowed);
-    let (free_before, all_before) = read()?;
+    let before = std::fs::read_to_string("/proc/stat").ok()?;
     std::thread::sleep(look);
-    let (free, all) = read()?;
+    free_between(
+        &before,
+        &std::fs::read_to_string("/proc/stat").ok()?,
+        allowed,
+    )
+}
+
+/// The same from two readings of /proc/stat.
+fn free_between(before: &str, after: &str, allowed: &[usize]) -> Option<f64> {
+    let (free_before, all_before) = processor_time(before, allowed)?;
+    let (free, all) = processor_time(after, allowed)?;
     let passed = all.checked_sub(all_before).filter(|passed| *passed > 0)?;
     let free_share = free.saturating_sub(free_before) as f64 / passed as f64;
     Some(free_share * allowed.len() as f64)
@@ -215,6 +224,25 @@ mod tests {
         for broken in ["", "cpu0 1 2 3 4\n", "cpu0 1 2 3 x 5 6 7 8\n"] {
             assert_eq!(processor_time(broken, &[0]), None, "{broken:?}");
         }
+    }
+
+    #[test]
+    fn only_free_processors_voco_may_use_count() {
+        let before = "cpu0 9 0 0 50 5 0 0 0\ncpu1 9 0 0 50 5 0 0 0\n\
+                      cpu2 9 0 0 50 5 0 0 0\ncpu3 9 0 0 50 5 0 0 0\n";
+        // Other programs hold the first two for all of the 20 ticks.
+        let after = "cpu0 29 0 0 50 5 0 0 0\ncpu1 9 0 20 50 5 0 0 0\n\
+                     cpu2 9 0 0 68 7 0 0 0\ncpu3 9 0 0 70 5 0 0 0\n";
+        for (allowed, free) in [
+            (&[0, 1, 2, 3][..], 2.0),
+            (&[0, 1, 2], 1.0),
+            (&[2, 3], 2.0),
+            (&[1], 0.0),
+        ] {
+            assert_eq!(free_between(before, after, allowed), Some(free));
+        }
+        assert_eq!(free_between(before, before, &[0]), None);
+        assert_eq!(free_between(after, before, &[0]), None);
     }
 
     #[test]
