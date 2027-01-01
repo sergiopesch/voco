@@ -952,6 +952,9 @@ try:
         return down
     def layout_options(options):
         subprocess.run(['gsettings','set','org.gnome.desktop.input-sources','xkb-options',options],check=True)
+        # GNOME 50 takes a new option only when the layouts change as well: its
+        # reapply() in keyboardManager.js looks the current layout up by itself.
+        for name in ('gb', 'us'): layout(name)
     assert left_shift(), 'the left Shift must be one before the option'
     layout_options("['grp:lshift_toggle']")
     assert wait_for(lambda: not left_shift(), 5), 'GNOME did not take the layout option'

@@ -148,6 +148,19 @@ impl Delivery {
         self.pending = None;
         Ok(count)
     }
+    /// Every frame of a batch issued, acknowledged or not.
+    pub fn issued_frames(&self) -> u64 {
+        self.frames
+    }
+    /// Whether an ACK through this sequence leaves only later audio to issue:
+    /// neither a batch to repeat nor an ACK to refuse.
+    pub fn settled_by(&self, through: u64) -> bool {
+        through
+            == self
+                .pending
+                .as_ref()
+                .map_or(self.acknowledged, |(last, ..)| *last)
+    }
     pub fn replay(&self) -> Option<Vec<u8>> {
         self.pending.as_ref().map(|(_, _, packet)| packet.clone())
     }

@@ -22,9 +22,12 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 use update_verify::{
-    PackageKind, Version, CHECKSUMS, MAX_MANIFEST_BYTES, MAX_PACKAGE_BYTES, SIGNATURE,
+    answer, PackageKind, Version, CHECKSUMS, DPKG_QUERY, MAX_MANIFEST_BYTES, MAX_PACKAGE_BYTES,
+    RPM, SIGNATURE,
 };
 
 /// Root's own staging folder, on disk rather than in memory: a package is
@@ -90,7 +93,7 @@ fn run(arguments: Vec<std::ffi::OsString>) -> Outcome {
     if !folder.is_absolute() {
         return Err(refuse("the download folder must be an absolute path"));
     }
-    let kind = update_verify::package_kind()
+    let kind = PackageKind::of_this_system()
         .ok_or_else(|| refuse("this system has neither APT nor DNF"))?;
     // Before the version: the package manager can report two while it upgrades.
     let _lock = lock(Path::new(LOCK)).map_err(refuse)?;
@@ -136,17 +139,29 @@ fn run(arguments: Vec<std::ffi::OsString>) -> Outcome {
     stage("installing");
     let installed = install(kind, &package);
     drop(staging);
-    installed?;
-    match installed_version(kind) {
-        Installed::Release(installed) if installed == version => {
-            stage(&format!("installed {version}"));
+    outcome(installed, installed_version(kind), &version)?;
+    stage(&format!("installed {version}"));
+    Ok(())
+}
+
+/// What the run came to, with the version the package manager reports after it.
+/// An error alone doesn't say that the update isn't installed: APT also fails
+/// over another package that was left half configured, after it installed VOCO.
+/// The release wasn't there before the run, so one reported now came from it.
+fn outcome(run: Outcome, now: Installed, version: &Version) -> Outcome {
+    match (run, now) {
+        (run, Installed::Release(now)) if now == *version => {
+            if let Err((_, reason)) = run {
+                eprintln!("voco-update-helper: VOCO {version} is installed, but {reason}");
+            }
             Ok(())
         }
-        Installed::Release(installed) => Err((
+        (Err(failed), _) => Err(failed),
+        (Ok(()), Installed::Release(now)) => Err((
             NOT_INSTALLED,
-            format!("the package manager reports VOCO {installed}"),
+            format!("the package manager reports VOCO {now}"),
         )),
-        Installed::Other | Installed::Missing => Err((
+        (Ok(()), Installed::Other | Installed::Missing) => Err((
             NOT_INSTALLED,
             "the package manager reports no VOCO release".into(),
         )),
@@ -160,9 +175,9 @@ fn system_command(program: &str) -> Command {
         .env("PATH", SYSTEM_PATH)
         .env("LC_ALL", "C")
         .stdin(Stdio::null());
-    // VOCO reads the package manager's output, and can be quit or end before an
-    // install does. Rust gives a program it starts the default SIGPIPE, which
-    // ended DNF at its next line then. APT ignores the signal itself.
+    // Should the helper end before an install does, its output is no longer read.
+    // Rust gives a program it starts the default SIGPIPE, which ends DNF at its
+    // next line then. APT ignores the signal itself.
     // SAFETY: signal is async-signal-safe and touches no memory.
     unsafe {
         command.pre_exec(|| {
@@ -182,14 +197,33 @@ enum Installed {
 
 /// The installed VOCO's version, as the package manager reports it.
 fn installed_version(kind: PackageKind) -> Installed {
-    match update_verify::installed_text(kind) {
+    match installed_text(kind) {
         Some(text) => Version::parse(&text).map_or(Installed::Other, Installed::Release),
         None => Installed::Missing,
     }
 }
 
+fn installed_text(kind: PackageKind) -> Option<String> {
+    let text = match kind {
+        PackageKind::Deb => answer(Command::new(DPKG_QUERY).args([
+            "--show",
+            "--showformat=${db:Status-Abbrev} ${Version}",
+            "--",
+            "voco",
+        ])),
+        PackageKind::Rpm => {
+            answer(Command::new(RPM).args(["--query", "--queryformat=ii %{VERSION}", "--", "voco"]))
+        }
+    }?;
+    // dpkg's "ii " is an installed package; anything else, such as one removed
+    // with its configuration kept, isn't.
+    let version = text.trim_end().strip_prefix("ii ")?.trim();
+    (!version.is_empty()).then(|| version.to_string())
+}
+
 /// Exactly `apt-get install` or `dnf install` on the staged copy. APT waits up
-/// to two minutes for another program's lock, such as an automatic update's.
+/// to two minutes for another program's lock, such as an automatic update's;
+/// for DNF, `install` waits.
 fn install_command(kind: PackageKind, package: &Path) -> Command {
     let mut command = match kind {
         PackageKind::Deb => {
@@ -219,25 +253,107 @@ fn install_command(kind: PackageKind, package: &Path) -> Command {
     command
 }
 
+/// Run `command` and pass its output on to `output`. VOCO reads that, and can be
+/// quit or end before an install does. A program that wrote to VOCO itself would
+/// then end at its next line: not APT, but the scripts and hooks it starts, and
+/// where a hook ends before dpkg starts, as apt-listchanges' can, APT installs
+/// nothing. So they all write to a pipe of the helper's own, read whatever
+/// becomes of VOCO.
+fn run_to_the_end(
+    mut command: Command,
+    mut output: impl Write + Send + 'static,
+) -> io::Result<ExitStatus> {
+    let (mut reader, writer) = io::pipe()?;
+    let mut child = command.stdout(writer.try_clone()?).stderr(writer).spawn()?;
+    // It holds the pipe's other end too, which would never be read to its end.
+    drop(command);
+    let (reading, read) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let _reading = reading;
+        let mut chunk = [0; 4096];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(length) => drop(output.write_all(&chunk[..length])),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
+    let status = child.wait();
+    // The last lines, but not for as long as a service a package started, which
+    // can keep the pipe open.
+    let _ = read.recv_timeout(Duration::from_secs(1));
+    status
+}
+
+/// The file that rpm locks for a transaction. DNF waits for another DNF, but
+/// where any other program holds this lock it fails at once without a terminal,
+/// and it has no option to wait.
+fn rpm_lock() -> Option<PathBuf> {
+    let folder = answer(Command::new(RPM).args(["--eval", "%{_dbpath}"]))?;
+    let folder = PathBuf::from(folder.trim_end());
+    folder.is_absolute().then(|| folder.join(".rpm.lock"))
+}
+
+/// Whether another program holds rpm's lock `path`, which this leaves alone.
+fn is_held(path: &Path) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    // SAFETY: flock is plain data; fcntl only fills it in, for an open file.
+    unsafe {
+        let mut lock: libc::flock = std::mem::zeroed();
+        lock.l_type = libc::F_WRLCK as libc::c_short;
+        libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut lock) == 0
+            && lock.l_type != libc::F_UNLCK as libc::c_short
+    }
+}
+
+/// Wait until no other program holds `lock`. False once `end` has passed.
+fn wait_for(lock: &Path, end: Instant) -> bool {
+    while is_held(lock) {
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    true
+}
+
 fn install(kind: PackageKind, package: &Path) -> Outcome {
+    let lock = match kind {
+        PackageKind::Deb => None,
+        PackageKind::Rpm => rpm_lock(),
+    };
+    // As long as APT waits for its lock.
+    let end = Instant::now() + Duration::from_secs(120);
     // The package manager's own output goes to stderr, whose end VOCO logs when
     // the install fails, never to stdout, which carries only the stages.
-    let status = install_command(kind, package)
-        .stdout(Stdio::from(io::stderr()))
-        .status()
-        .map_err(|error| {
-            (
-                INSTALL_FAILED,
-                format!("can't run the package manager: {error}"),
-            )
-        })?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err((
-            INSTALL_FAILED,
-            format!("the package manager exited with {status}"),
-        ))
+    install_once_free(lock.as_deref(), end, || {
+        run_to_the_end(install_command(kind, package), io::stderr())
+    })
+}
+
+/// Run `install` once no other program holds `lock`, and once more where one
+/// took it before DNF came to its transaction.
+fn install_once_free(
+    lock: Option<&Path>,
+    end: Instant,
+    mut install: impl FnMut() -> io::Result<ExitStatus>,
+) -> Outcome {
+    let failed = |reason: String| Err((INSTALL_FAILED, reason));
+    let mut again = true;
+    loop {
+        if lock.is_some_and(|lock| !wait_for(lock, end)) {
+            return failed("another program is still installing software".into());
+        }
+        match install() {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(_) if again && lock.is_some_and(is_held) => again = false,
+            Ok(status) => return failed(format!("the package manager exited with {status}")),
+            Err(error) => return failed(format!("can't run the package manager: {error}")),
+        }
     }
 }
 
@@ -465,6 +581,161 @@ mod tests {
             .unwrap();
         assert!(status.success(), "{status}");
         assert!(folder.0.join("finished").exists());
+    }
+
+    struct Gone;
+    impl Write for Gone {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_script_of_the_package_manager_outlives_voco_too() {
+        let folder = Dir::new(0o700);
+        // APT gives what it starts the default SIGPIPE back.
+        let mut command = system_command("/usr/bin/env");
+        command
+            .args(["--default-signal=PIPE", "/bin/sh", "-c"])
+            .arg("for line in 1 2 3; do echo $line; echo $line >&2; sleep .05; done; : > finished")
+            .current_dir(&folder.0);
+        let status = run_to_the_end(command, Gone).unwrap();
+        assert!(status.success(), "{status}");
+        assert!(folder.0.join("finished").exists());
+    }
+
+    #[test]
+    fn a_service_that_keeps_its_output_open_does_not_hold_the_helper() {
+        struct Lines(mpsc::Sender<Vec<u8>>);
+        impl Write for Lines {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                let _ = self.0.send(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (sender, lines) = mpsc::channel();
+        let mut command = system_command("/bin/sh");
+        command.args(["-c", "sleep 20 & echo $!; exit 3"]);
+        let started = Instant::now();
+        let status = run_to_the_end(command, Lines(sender)).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(15));
+        assert_eq!(status.code(), Some(3));
+        let service = String::from_utf8(lines.try_iter().flatten().collect()).unwrap();
+        // SAFETY: kill touches no memory; this is the sleep the script started.
+        assert_eq!(
+            unsafe { libc::kill(service.trim().parse().unwrap(), libc::SIGKILL) },
+            0
+        );
+    }
+
+    #[test]
+    fn dnf_waits_for_a_program_that_holds_rpms_lock() {
+        let folder = Dir::new(0o700);
+        let lock = folder.0.join(".rpm.lock");
+        // As rpm locks it, until its stdin ends or the seconds are over.
+        let hold = |seconds: &str| {
+            let mut holder = Command::new("python3")
+                .args(["-c", "import fcntl, select, sys\nlock = open(sys.argv[1], 'w')\nfcntl.lockf(lock, fcntl.LOCK_EX)\nprint(flush=True)\nselect.select([0], [], [], float(sys.argv[2]))"])
+                .arg(&lock)
+                .arg(seconds)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut line = [0; 1];
+            holder
+                .stdout
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut line)
+                .unwrap();
+            holder
+        };
+        let shell = |code: &str| Command::new("/bin/sh").args(["-c", code]).status();
+        let soon = || Instant::now() + Duration::from_secs(30);
+        assert!(!is_held(&lock), "no such file");
+
+        let mut holder = hold("30");
+        assert!(is_held(&lock));
+        let ended = install_once_free(Some(&lock), Instant::now(), || unreachable!());
+        assert_eq!(
+            ended.unwrap_err(),
+            (
+                INSTALL_FAILED,
+                "another program is still installing software".into()
+            )
+        );
+        drop(holder.stdin.take());
+        holder.wait().unwrap();
+        assert!(!is_held(&lock));
+
+        let mut holder = hold("1");
+        install_once_free(Some(&lock), soon(), || {
+            assert!(!is_held(&lock), "DNF started while the lock was held");
+            shell("exit 0")
+        })
+        .unwrap();
+        holder.wait().unwrap();
+
+        // Taken between the look and DNF's transaction, once and then again.
+        for held in [1, 2] {
+            let mut holders = Vec::new();
+            let ended = install_once_free(Some(&lock), soon(), || {
+                if holders.len() < held {
+                    holders.push(hold("1"));
+                    shell("exit 1")
+                } else {
+                    shell("exit 0")
+                }
+            });
+            assert_eq!(ended.is_ok(), held == 1, "{ended:?}");
+            for mut holder in holders {
+                holder.wait().unwrap();
+            }
+        }
+        // Any other failure is DNF's own.
+        let mut runs = 0;
+        let ended = install_once_free(Some(&lock), soon(), || {
+            runs += 1;
+            shell("exit 1")
+        });
+        assert!(ended.is_err() && runs == 1);
+    }
+
+    #[test]
+    fn an_error_over_another_package_does_not_undo_the_update() {
+        let version = |text| Version::parse(text).unwrap();
+        let after = |run, now| outcome(run, now, &version("2026.0.84"));
+        let failed = || Err((INSTALL_FAILED, "the package manager exited with 100".into()));
+        assert_eq!(
+            after(failed(), Installed::Release(version("2026.0.84"))),
+            Ok(())
+        );
+        // VOCO itself wasn't installed, or not completely.
+        for now in [
+            Installed::Release(version("2026.0.83")),
+            Installed::Other,
+            Installed::Missing,
+        ] {
+            assert_eq!(after(failed(), now), failed());
+        }
+        assert_eq!(
+            after(Ok(()), Installed::Release(version("2026.0.84"))),
+            Ok(())
+        );
+        for now in [
+            Installed::Release(version("2026.0.83")),
+            Installed::Other,
+            Installed::Missing,
+        ] {
+            assert_eq!(after(Ok(()), now).unwrap_err().0, NOT_INSTALLED);
+        }
     }
 
     #[test]

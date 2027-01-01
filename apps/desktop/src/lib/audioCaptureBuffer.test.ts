@@ -5,6 +5,8 @@ import {
   clearAudioCaptureBuffer,
   collectAudioSamplesRange,
   createAudioCaptureBuffer,
+  heldOnlySilence,
+  releaseAudioSamplesBefore,
 } from "@/lib/audioCaptureBuffer";
 
 function values(samples: Float32Array): number[] {
@@ -91,6 +93,34 @@ describe("audio capture buffer", () => {
       19_999,
       19_999.5,
     ]);
+  });
+
+  it("keeps its count and what comes after a release, a whole chunk at a time", () => {
+    const buffer = createAudioCaptureBuffer();
+    for (const chunk of [[1, 2, 3], [4, 5], [6, 7, 8]]) appendAudioSamples(buffer, new Float32Array(chunk));
+    releaseAudioSamplesBefore(buffer, 4);
+    expect(buffer.chunks.map(values)).toEqual([[4, 5], [6, 7, 8]]);
+    releaseAudioSamplesBefore(buffer, 5);
+    expect(buffer.chunks.map(values)).toEqual([[6, 7, 8]]);
+    expect(buffer.sampleCount).toBe(8);
+    expect(values(collectAudioSamplesRange(buffer, 5, 20))).toEqual([6, 7, 8]);
+    releaseAudioSamplesBefore(buffer, 8);
+    appendAudioSamples(buffer, new Float32Array([9, 10]));
+    expect(buffer.chunks).toHaveLength(1);
+    expect(values(collectAudioSamplesRange(buffer, 9, 1))).toEqual([10]);
+  });
+
+  it("knows whether a recording was only silence after letting go of its sound", () => {
+    const buffer = createAudioCaptureBuffer();
+    appendAudioSamples(buffer, new Float32Array(4));
+    releaseAudioSamplesBefore(buffer, 4);
+    expect(heldOnlySilence(buffer)).toBe(true);
+    appendAudioSamples(buffer, new Float32Array([0, 1e-9]));
+    releaseAudioSamplesBefore(buffer, 6);
+    appendAudioSamples(buffer, new Float32Array(4));
+    expect(heldOnlySilence(buffer)).toBe(false);
+    clearAudioCaptureBuffer(buffer);
+    expect(heldOnlySilence(buffer)).toBe(true);
   });
 
   it("caps an append exactly at the session sample limit", () => {

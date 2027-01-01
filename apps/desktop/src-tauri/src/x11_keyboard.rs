@@ -14,9 +14,6 @@
 //! an Insert left down pastes over and over. So a VOCO that ends lets its paste
 //! finish first (`end`), and one that starts lets go of the keys that a
 //! killed VOCO left down (`release_left_keys`).
-//!
-//! The connection also answers whether anything shows X11 tray icons, which
-//! VOCO's texts about its tray depend on.
 
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
@@ -1345,7 +1342,6 @@ mod tests {
     #[test]
     #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
     fn a_voco_that_ends_in_a_paste_leaves_no_key_down_on_a_real_server() {
-        use std::os::unix::process::CommandExt;
         const SHIFT: u8 = 50;
         const INSERT: u8 = 118;
         let person = private_server();
@@ -1363,18 +1359,6 @@ mod tests {
             voco.args(["--ignored", "--exact", slow])
                 .env("VOCO_TEST_SLOW_PASTE", "1")
                 .stdout(std::process::Stdio::null());
-            // The app blocks these in its first thread. The test runner has one
-            // already, which must not end the process instead.
-            // SAFETY: only async-signal-safe calls, on a local set.
-            unsafe {
-                voco.pre_exec(|| {
-                    let mut signals = std::mem::zeroed();
-                    libc::sigemptyset(&mut signals);
-                    libc::sigaddset(&mut signals, libc::SIGTERM);
-                    libc::sigprocmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
-                    Ok(())
-                });
-            }
             let mut voco = voco.spawn().unwrap();
             let started = Instant::now();
             while !is_down(&person, key) && started.elapsed() < Duration::from_secs(10) {

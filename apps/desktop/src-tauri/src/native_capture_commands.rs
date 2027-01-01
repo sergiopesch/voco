@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::Duration;
-use tauri::{ipc::Response, WebviewWindow};
+use tauri::{ipc::Response, Manager, WebviewWindow};
 
 static STATE: OnceLock<CaptureState> = OnceLock::new();
 
@@ -260,7 +260,9 @@ enum Operation {
     List,
     Select(String, bool, bool),
     Begin(Value),
-    Drain(Value),
+    /// The level that the last batch moved the meter to comes with the read
+    /// after it, and so costs no round trip of its own.
+    Drain(Value, Option<f64>),
     Stop(Value),
     Cancel(Value),
 }
@@ -300,9 +302,13 @@ async fn perform(window: WebviewWindow, operation: Operation) -> Result<Response
                     let request = serde_json::from_value(request).map_err(decode_error)?;
                     json(logged("start", service.begin(request))?)
                 }
-                Operation::Drain(request) => service
-                    .drain(serde_json::from_value(request).map_err(decode_error)?)
-                    .map(Response::new),
+                Operation::Drain(request, level) => {
+                    let request = serde_json::from_value(request).map_err(decode_error)?;
+                    if let Some(level) = level {
+                        crate::panel::update_level(window.app_handle(), None, level);
+                    }
+                    service.drain(request).map(Response::new)
+                }
                 Operation::Stop(request) => {
                     json(service.stop(serde_json::from_value(request).map_err(decode_error)?)?)
                 }
@@ -367,8 +373,9 @@ pub async fn native_capture_begin(
 pub async fn native_capture_drain(
     window: WebviewWindow,
     request: Value,
+    level: Option<f64>,
 ) -> Result<Response, String> {
-    perform(window, Operation::Drain(request)).await
+    perform(window, Operation::Drain(request, level)).await
 }
 #[tauri::command]
 pub async fn native_capture_stop(

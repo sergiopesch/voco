@@ -193,7 +193,7 @@ export async function checkForUpdates({
   if (!latestRelease) {
     // A sign-in page or a proxy can answer in GitHub's place.
     if (!Array.isArray(releases)) {
-      throw new Error("The answer VOCO got wasn't GitHub's list of releases. Check your internet connection, and sign in if your Wi-Fi asks you to. Then check again.");
+      throw new Error(UNREADABLE);
     }
     return {
       status: "error",

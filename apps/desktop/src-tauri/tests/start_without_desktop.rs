@@ -178,8 +178,8 @@ fn an_x11_desktop_is_asked_before_a_wayland_one_on_the_default_socket() {
 
 #[test]
 fn an_exit_asked_for_while_gtk_starts_is_an_orderly_one() {
-    // A thread that starts before the signals are blocked, as one of a GTK
-    // module, takes the signal itself: VOCO died without its cleanup.
+    // A signal that came before VOCO caught it ended it without its cleanup, and
+    // GTK can take long to start.
     let login = Login::new("term");
     let (x11, display) = x11_server();
     for signal in [libc::SIGTERM, libc::SIGINT] {

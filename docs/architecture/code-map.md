@@ -28,7 +28,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `paste_keymap.rs` — Which Shift key makes Shift+Insert in a keymap, if either does, asked of libxkbcommon, and which lock keys are on, from the keyboards' lights.
 - `kwin_keystate.rs` — The modifiers KWin says are held, from one object of `org_kde_kwin_keystate` and a thread that keeps its last state.
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.
-- `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the XTEST keyboard's keymap, for a Shift key that only holds Shift, and the held modifiers, once more just before the keys, which go out in one write, and who has the keyboard: another program alone, VOCO's own window, no app's window or an app's. It also says whether anything shows X11 tray icons. The server keeps XTEST keys down after their program ends, so VOCO's exits let a paste finish, and its start releases what a killed VOCO left down.
+- `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the XTEST keyboard's keymap, for a Shift key that only holds Shift, and the held modifiers, once more just before the keys, which go out in one write, and who has the keyboard: another program alone, VOCO's own window, no app's window or an app's. The server keeps XTEST keys down after their program ends, so VOCO's exits let a paste finish, and its start releases what a killed VOCO left down.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
 - `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. The window asks for no keyboard as it is first mapped there, at startup. Hidden and still mapped there, the window gives the keyboard back each time it gets it, or once the dictation ends if the window itself records: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone, after one more look a little later. It also says when a paste would be lost: in the hidden window, or while no app's window has the keyboard.
 - `window_data.rs` — The folder for the window's data and cache: Tauri's usual one, or one in VOCO's private runtime folder when that can't be made.
@@ -72,7 +72,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `process_runner.rs` — Bounded helper processes: timeouts, output limits and reaping.
 - `digest_hex.rs` — Lowercase hex for SHA-256 digests.
 - `native_capture_commands.rs` — Chooses the recorder: VOCO's own on Wayland, and on X11 where the sound server's sources carry PipeWire's serial, asked once at startup; otherwise the window's. Tauri commands for native capture and for the label of the system's default microphone, callable only from VOCO's main page.
-- `native_capture/mod.rs` — Native capture manager: the capture worker, the 5 ms pump, the 5-second drain lease and retained audio.
+- `native_capture/mod.rs` — Native capture manager: the capture worker and its one wait for the sound server and commands, the 5-second drain lease and retained audio.
 - `native_capture/pulse.rs` — Rust side of the libpulse shim; libpulse types stay in C. Reads the system's default source, and whether the server's sources carry PipeWire's serial, each on a connection of its own.
 - `native_capture/protocol.rs` — Packets and acknowledgements between native capture and the renderer.
 - `native_capture/audit.rs` — Opt-in, one-shot capture audit for debugging.
@@ -162,7 +162,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `captureDescriptor.test.ts` — Retained audio format.
 - `audioInput.ts` — Opens the WebKit microphone stream at 44.1 kHz and picks the device: the chosen one, or the system's default by its label. The only code that stops a microphone stream, and never within 250 ms of its start.
 - `audioInput.test.ts` — The system's default microphone by its label, the snap's microphone access, the first opening that names WebKit's devices, and no stop within 250 ms of a start.
-- `audioLevel.ts` — Level meter values for every capture path, shown in the window, the tray and the companion.
+- `audioLevel.ts` — Level meter values for every capture path, shown in the window, the tray and the companion. Sends the window's recorder's to Rust; VOCO's own takes them with its reads (`nativeCapture.ts`).
 - `nativeCapture.ts` — Renderer side of native capture: sources, packets and acknowledgements.
 - `nativeCapture.test.ts` — Native capture protocol and ownership.
 - `nativeCaptureSettings.ts` — Native capture availability and source selection commands.
@@ -402,7 +402,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-snap-package.py` — The snap's payload, store listing, recipe and build command, and each of its checks against deliberate mistakes.
 - `test-snap-dbus-probe.py` — What a strict snap's `dbus` slot allows, with the probe snap in `fixtures/snap-dbus-probe`: an unconfined caller's pending call answered, the snap's own calls to it refused.
 - `test-model-tokenizer.py` — The tokenizer graft adds one metadata entry, keeps every tensor byte, fetches one bounded range and replaces a model only with the pinned result.
-- `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py` — Installer.
+- `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py`, `test-install-recovery.py` — Installer.
 - `test-install-update-app.sh`, `test-install-update-app.py` — Install update in the real app, from a build one version below a published release to that release, on a disposable machine.
 - `test-glib-variant.py`, `test-shortcut-actor.py`, `test-debian-maintainer.py`, `test-check-shell-syntax.py`, `test-report-dictation-quality-events.py`, `test-report-performance.py`, `test-report-speech-timing.py`, `test-typesafe-evaluation.py` — Other checks.
 - `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, a fake logind whose session the full-application suite locks, asks to lock and takes out of the foreground, and a stand-in for the Xfce screensaver that it activates. None is installed.

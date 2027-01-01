@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import subprocess
 import sys
@@ -220,6 +221,22 @@ class VendoredNoticeTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "regular vendored notice"):
                         package.copy_vendored_notices(root, doc)
                     self.assertFalse(doc.exists())
+
+
+class LicensePageTests(unittest.TestCase):
+    def test_opening_a_packaged_license_asks_no_server(self):
+        # NVIDIA's license is its web page, which loaded NVIDIA's font and
+        # scripts and a consent service's when a person opened the file.
+        pages = list((package.ROOT / "runtime/notices").glob("*.html"))
+        self.assertTrue(pages)
+        for page in pages:
+            text = page.read_text()
+            self.assertEqual(re.findall(
+                r"""(?ix) <(?:script|iframe|img|video|audio|source|object|embed|base)\b [^>]*
+                  | <link\b (?![^>]*\brel="(?:canonical|alternate)") [^>]*
+                  | @import | url\( [^)]*""", text), [], page.name)
+        # Recipients of the model must get the Agreement with it.
+        self.assertIn("NVIDIA Open Model License Agreement", text)
 
 
 class PackagedDocsTests(unittest.TestCase):

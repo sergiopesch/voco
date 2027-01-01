@@ -1,12 +1,12 @@
 import { CrashJournal, CrashJournalCleanupError } from "@/lib/crashRecovery";
 import {
   collectAudioSamplesRange,
-  holdsOnlySilence,
+  heldOnlySilence,
   type AudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
 import { stopMicrophoneStream } from "@/lib/audioInput";
-import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
+import { visualAudioLevels } from "@/lib/audioLevel";
 import { DictationStream, RecognitionFailure, endsSentence } from "@/lib/dictationStream";
 import {
   createCaptureDescriptor,
@@ -78,7 +78,7 @@ export interface DictationRecordingEnv {
     finish(): Promise<{ undelivered: string; uncertain?: boolean; complete?: boolean; text?: string }>;
     pushAudio?(samples: Float32Array, sampleRate: number): void;
     enqueue?(): void;
-    waiting?(): Promise<string>;
+    waiting?(): Promise<{ undelivered: string; uncertain: boolean }>;
   } | null>;
   desktopPasteSessionRef: Ref<boolean>;
   desktopStreamedSampleCountRef: Ref<number>;
@@ -115,7 +115,7 @@ export interface DictationRecordingEnv {
   setMicrophoneReadyState: (ready: boolean) => void;
   clearTranscript: () => void;
   resetAudioLevel: () => void;
-  updateAudioLevel: (level: number) => void;
+  updateAudioLevel: (...levels: number[]) => void;
   clearCapturedAudio: () => void;
   setCursorDelivery: (state: CursorDeliveryState) => void;
   recordingSampleRate: () => number;
@@ -275,11 +275,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   }
 
   /** A failed microphone ends a dictation without the Stop that VOCO said would
-   * copy the words that wait for an app, so they are copied as it ends. */
+   * copy the words that wait for an app, or that came after VOCO stopped typing,
+   * so they are copied as it ends. */
   async function keepWaitingWords(queue: DictationRecordingEnv["dictationStreamRef"]["current"]) {
-    const words = await queue?.waiting?.();
-    if (!queue || !words?.trim()) return;
-    const copiedNotice = await copyRest(words, queue.session);
+    // Setup and Say it type nowhere, so nothing waits there.
+    if (!queue || !(desktopPasteSessionRef.current || browserDeliveryRef.current)) return;
+    const waiting = await queue.waiting?.();
+    if (!waiting?.undelivered.trim()) return;
+    const copiedNotice = await copyRest(waiting.undelivered, queue.session, waiting.uncertain);
     if (copiedNotice) {
       traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
       sayWhereWordsAre("Dictation copied to clipboard", copiedNotice);
@@ -570,7 +573,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           onSamples: (samples) => {
             if (!isCurrentSession(startingSessionId) || captureDescriptorRef.current?.generation !== generation) return 0;
             const accepted = appendRecordingSamples(samples);
-            updateAudioLevel(calculateVisualAudioLevelFromSamples(samples));
+            updateAudioLevel(...visualAudioLevels(samples));
             return accepted;
           },
           onInterrupted: (reason) => {
@@ -987,7 +990,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   }
 
   function heardOnlySilence(): boolean {
-    return !useStore.getState().transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && holdsOnlySilence(audioBufferRef.current);
+    return !useStore.getState().transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && heldOnlySilence(audioBufferRef.current);
   }
 
   /** A capture at its limit ends the dictation. Nobody pressed Stop, and the
