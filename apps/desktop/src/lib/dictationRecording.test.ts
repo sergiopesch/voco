@@ -158,6 +158,8 @@ async function journaledRecording(h: ReturnType<typeof harness>, finish: () => P
 it.each([
   { change: { enabled: false }, title: "Dictation could not start", notice: "Desktop dictation is unavailable. Complete desktop input setup before recording." },
   { change: { available: false, detail: "Sign out and back in once after installing VOCO." }, title: "Dictation setup incomplete", notice: "Sign out and back in once after installing VOCO." },
+  // The snap updated under a running VOCO has its setup still.
+  { change: { available: false, detail: "VOCO was updated. Quit VOCO and open it again.", updated: true }, title: "Dictation could not start", notice: "VOCO was updated. Quit VOCO and open it again." },
   { change: { streamingEnabled: false }, title: "Dictation could not start", notice: "Streaming dictation is disabled in the desktop environment." },
 ])("explains missing desktop input before capture without an error screen: $notice", async ({ change, title, notice }) => {
   const h = harness();

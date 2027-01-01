@@ -366,7 +366,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           throw new Error("Desktop dictation is unavailable. Complete desktop input setup before recording.");
         }
         if (!paste.available) {
-          startFailureTitle = "Dictation setup incomplete";
+          startFailureTitle = paste.updated ? "Dictation could not start" : "Dictation setup incomplete";
           destinationSetupFailure = true;
           traceDictationEvent("dictation_desktop_paste_unavailable").catch(() => {});
           throw new Error(paste.detail);

@@ -116,6 +116,8 @@ export interface DesktopPasteStatus {
   available: boolean;
   streamingEnabled: boolean;
   detail: string;
+  /** The snap was updated under this VOCO, and only a restart helps. */
+  updated?: boolean;
 }
 
 export interface RuntimeDiagnostics {

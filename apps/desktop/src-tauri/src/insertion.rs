@@ -194,6 +194,8 @@ pub struct DesktopPasteStatus {
     pub enabled: bool,
     pub available: bool,
     pub detail: String,
+    /// Only a restart helps: snapd updated the snap under this process.
+    pub updated: bool,
 }
 
 pub fn desktop_paste_enabled() -> bool {
@@ -274,6 +276,7 @@ fn paste_status_for(input: DesktopInputStatus) -> (DesktopInputStatus, DesktopPa
         enabled: desktop_paste_enabled(),
         available: input.available,
         detail: input.detail.clone(),
+        updated: input.detail == crate::confinement::REPLACED_DETAIL,
     };
     (input, paste)
 }
@@ -1459,6 +1462,18 @@ mod tests {
         assert_eq!(snap_keys_ready(true, false, true), Ok(()));
         assert_eq!(snap_keys_ready(true, false, false), Err(SNAP_NEEDS_TYPING));
         assert!(SNAP_NEEDS_TYPING.contains("Allow typing"));
+    }
+
+    #[test]
+    fn an_updated_snap_is_no_unfinished_setup() {
+        let status = |detail: &str| DesktopInputStatus {
+            available: false,
+            detail: detail.into(),
+            ..paste_disabled_status()
+        };
+        let updated = |detail| paste_status_for(status(detail)).1.updated;
+        assert!(updated(crate::confinement::REPLACED_DETAIL));
+        assert!(!updated(SNAP_NEEDS_TYPING));
     }
 
     #[test]
