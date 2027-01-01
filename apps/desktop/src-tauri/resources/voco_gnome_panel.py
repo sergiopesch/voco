@@ -52,13 +52,13 @@ def shown(folder):
         return str(folder)
 
 
-# GNOME turns every extension off by itself when its Shell crashes within a
-# minute after sign-in (org.gnome.Shell-disable-extensions.service). The command
-# comes with GNOME; the Extensions app doesn't come with Ubuntu. Either loads
-# the panel at once.
-EXTENSIONS_OFF = ('All GNOME extensions are turned off. GNOME does that by itself when it crashes soon after '
-                  'you sign in. Turn them on in the Extensions app, or with this command in a terminal: '
-                  'gsettings set org.gnome.shell disable-user-extensions false')
+# GNOME turns off every extension the person added when its Shell crashes within
+# a minute after sign-in (org.gnome.Shell-disable-extensions.service). Those of
+# its session mode stay on, such as Ubuntu's dock. The command comes with GNOME;
+# the Extensions app doesn't come with Ubuntu. Either loads the panel at once.
+EXTENSIONS_OFF = ("The GNOME extensions you added are turned off, VOCO's panel too. GNOME does that by itself "
+                  'when it crashes soon after you sign in. Turn them on in the Extensions app, or with this '
+                  'command in a terminal: gsettings set org.gnome.shell disable-user-extensions false')
 
 
 def classify(version, installed, info, enabled, globally_disabled, user_copy=None):

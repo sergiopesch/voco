@@ -167,15 +167,20 @@ try {
       assert.equal(await page.getByRole('button',{name:'Done',exact:true}).isEnabled(),true);
       await capture('panel-restart-done-reachable');
       assert.equal(await page.getByRole('button',{name:'Check panel again',exact:true}).count(),1);
-      // The longest thing the panel check says, for extensions GNOME turned off. Its command can be copied.
-      const extensionsOff='All GNOME extensions are turned off. GNOME does that by itself when it crashes soon after you sign in. Turn them on in the Extensions app, or with this command in a terminal: gsettings set org.gnome.shell disable-user-extensions false';
-      await page.evaluate(detail=>{window.__panelStatus={status:'blocked',detail,canEnable:false};},extensionsOff);
-      await page.getByRole('button',{name:'Check panel again',exact:true}).click();
-      await page.getByText(extensionsOff,{exact:true}).waitFor();
-      await capture('panel-extensions-off');
-      assert.equal(await page.locator('.voco-setup').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true,
-        'The longest panel message and Done must fit the minimum canvas without scrolling');
-      assert.equal(await page.getByText(extensionsOff,{exact:true}).evaluate(el=>getComputedStyle(el).userSelect),'text');
+      // The longest things the panel check says: what to do about extensions GNOME turned off, whose command can be
+      // copied, and about another copy of the panel, with the path of its folder.
+      for (const detail of [
+        "The GNOME extensions you added are turned off, VOCO's panel too. GNOME does that by itself when it crashes soon after you sign in. Turn them on in the Extensions app, or with this command in a terminal: gsettings set org.gnome.shell disable-user-extensions false",
+        "Another copy of the VOCO panel, in ~/.local/share/gnome-shell/extensions/voco-panel@sergiopesch.com, takes the place of the one VOCO installed, and it isn't the version this VOCO needs. Remove that folder, then save your work and sign out and back in.",
+      ]) {
+        await page.evaluate(detail=>{window.__panelStatus={status:'blocked',detail,canEnable:false};},detail);
+        await page.getByRole('button',{name:'Check panel again',exact:true}).click();
+        await page.getByText(detail,{exact:true}).waitFor();
+        await capture(detail.startsWith('Another')?'panel-another-copy':'panel-extensions-off');
+        assert.equal(await page.locator('.voco-setup').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true,
+          'The longest panel messages and Done must fit the minimum canvas without scrolling');
+        assert.equal(await page.getByText(detail,{exact:true}).evaluate(el=>getComputedStyle(el).userSelect),'text');
+      }
       results.push({engine:name,check:'explicit panel activation and session restart feedback',passed:true});
       await page.setViewportSize({width:850,height:680});
 
