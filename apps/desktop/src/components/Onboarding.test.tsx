@@ -221,6 +221,18 @@ it("puts Done before the sign-in while the shortcut reaches nothing", () => {
   expect(store).not.toContain("Choose Done first.");
 });
 
+it("says on the last screen that something else holds the shortcut, never to press it", () => {
+  const props = {
+    microphone: "System default", status: "idle" as const, passed: true, failed: false, attempted: true,
+    setupError: null, desktopSetupError: null, checkingDesktopSetup: false, preparing: false, saving: false,
+    blocked: false, hotkey: "Super+X", desktopReady: true, onStart: vi.fn(), onStop: vi.fn(), onFinish: vi.fn(async () => {}),
+    wordsDone: true, wordsChecked: true,
+  };
+  const held = renderToStaticMarkup(<Onboarding {...props} shortcutHeld />);
+  expect(held).toContain("Your desktop or another program may already use Super+X, so it does nothing in VOCO now. Choose Done, then open VOCO again and choose another shortcut in Settings, under Shortcut.");
+  expect(held).not.toContain("<kbd");
+});
+
 it("names no keys on the last screen where only the desktop's own binding reaches VOCO", () => {
   const props = {
     microphone: "System default", status: "idle" as const, passed: true, failed: false, attempted: true,

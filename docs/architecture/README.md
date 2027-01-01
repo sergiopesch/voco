@@ -141,7 +141,7 @@ capture audit keeps them all to compare at the end.
 Silence is valid audio: VOCO's own recorder gets zeros from a muted
 microphone and goes on. A recording of a second or more that brought no words
 and no sample other than zero tells the person at Stop that the microphone
-sent only silence.
+sent only silence. At the time limit that is the only notice.
 
 Native capture names each failure with a code or an internal message, such as
 `source-removed`. `plainFailure.ts` turns it into what the person reads: what
@@ -622,8 +622,8 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   stay untyped.
 - A capture interruption types nothing more and copies nothing, unless words
   wait for an app to take the last paste: VOCO copies those as above, or keeps
-  them in Review. Then it notifies "Dictation interrupted" and asks you to check
-  the text field.
+  them in Review. Then it notifies "Dictation interrupted", asks you to check
+  the text field and says why.
 
 A press of the shortcut while the person's own Stop still finishes asks for the
 next dictation. It waits in the session (`queuedAction`) and starts once this one
@@ -902,9 +902,11 @@ an answer younger than 6 hours from `update-cache.json`, which Rust reads and
 writes. Otherwise it asks the GitHub releases API for the 12 newest releases,
 with 15 seconds for the whole answer. A check that fails says why and what to do
 in VOCO's own words, never the engine's. A file it can't read counts as no answer,
-and an answer it can't write there is shown all the same. Both of those
+and an answer it can't write there is shown all the same. A check that gets no
+answer, as when VOCO starts before the network is up, is asked again every
+10 minutes until one comes. These
 automatic checks happen only while `automaticUpdateChecks` is on: with **Only
-when I choose**, neither runs, and turning automatic checks back on checks at
+when I choose**, none runs, and turning automatic checks back on checks at
 once. **Check for updates** in Settings always asks. The check only tells you a
 release exists. In the snap the Snap Store updates VOCO, so `store_updates`
 tells the renderer to check nothing, and Settings shows only the installed version.
@@ -1084,7 +1086,10 @@ passes only the manager's, and `GetSessionByPID` is out of its reach, so
 neither VOCO's process nor its display's names a session there. So the
 snap binds the session it started in by `XDG_SESSION_ID`, or as the user's one
 graphical login, and reads `LockedHint` and `Active` once a second instead of
-following them. It never hears logind's request to lock. It follows no desktop
+following them. It never hears logind's request to lock. Where it follows a
+session its window only could be in, one that logind no longer knows at a read
+has ended too: logind's own word of that is lost while `login-session-observe`
+is disconnected. It follows no desktop
 screensaver and looks for no locker's process: confinement lets it neither
 call a screensaver on the session bus nor receive its signals, nor read
 another program's process.
@@ -1127,6 +1132,10 @@ connected, then connects, and the next recording works without a restart.
 Where the list has no default microphone, `useNativeCaptureSettings` asks
 `microphone_access` too: a plug taken away while VOCO runs is named as the
 reason, and a chosen microphone stays chosen until the list is back.
+Otherwise a start that takes the default asks again until two seconds after the
+first list that failed or named none: a sound service that stops and starts
+again drops its connections, then names no default for a moment. Later than
+that, or at a second press, the person gets the answer at once.
 In an X11 session, a snap that couldn't record when it started asks the sound
 server nothing and leaves the recording to its window. WebKit lists its
 microphones once, through its own PipeWire connection, so there a plug

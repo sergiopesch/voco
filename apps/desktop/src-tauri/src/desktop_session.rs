@@ -584,6 +584,8 @@ type OnLock = Arc<dyn Fn(Locker) + Send + Sync>;
 type OnAsk = Arc<dyn Fn() + Send + Sync>;
 /// Takes what logind says of one login's properties.
 type OnTold = Arc<dyn Fn(&HashMap<String, glib::Variant>) + Send + Sync>;
+/// Runs once a login VOCO follows has left logind.
+type OnGone = Arc<dyn Fn() + Send + Sync>;
 
 /// How VOCO knows a login whose lock it follows (`Followed`).
 #[derive(Clone)]
@@ -744,18 +746,44 @@ fn follow_login(on_lock: OnLock, on_ask: OnAsk) {
                 log::info!("VOCO can't tell which of the logins {} its window is in, so VOCO starts nothing while one of them is locked.", ids.join(", "));
             }
         }
+        let mut polled = Vec::new();
         for login in &logins {
             let (bus, path) = (bus.clone(), login.path.clone());
-            follow_lock(bus, path, follow.clone(), on_lock.clone(), on_ask.clone());
+            let on_gone = on_gone(&follow, &path, &on_lock, &on_ask);
+            polled.push((path.clone(), follow.told(&path, &on_lock), on_gone.clone()));
+            follow_lock(
+                bus,
+                path,
+                follow.clone(),
+                on_lock.clone(),
+                on_ask.clone(),
+                on_gone,
+            );
         }
         if crate::confinement::is_snap() {
-            let told = |login: &Origin| follow.told(&login.path, &on_lock);
-            let logins = logins.iter().map(|login| (login.path.clone(), told(login)));
-            poll_logins(bus, logins.collect());
+            poll_logins(bus, polled);
         }
     } else {
         log::warn!("VOCO can't tell which login its window is in, so it won't see that login's screen lock. Stop dictation before you lock the screen.");
     }
+}
+
+/// What to do once the login at `path` has left logind, whoever says so first:
+/// forget it, and look again for the one VOCO's window is in once none that VOCO
+/// followed is left. It is done once.
+fn on_gone(follow: &Follow, path: &str, on_lock: &OnLock, on_ask: &OnAsk) -> OnGone {
+    let (follow, path) = (follow.clone(), path.to_owned());
+    let (on_lock, on_ask) = (on_lock.clone(), on_ask.clone());
+    let gone = AtomicBool::new(false);
+    Arc::new(move || {
+        if gone.swap(true, Ordering::SeqCst) || !follow.ended(&LOCKED, &path, &*on_lock) {
+            return;
+        }
+        forget_login(&LOCKED);
+        set_poll(None);
+        let (on_lock, on_ask) = (on_lock.clone(), on_ask.clone());
+        std::thread::spawn(move || follow_login(on_lock, on_ask));
+    })
 }
 
 /// Look for a locker's process once a second for as long as `listening` says
@@ -925,11 +953,11 @@ fn follow_lock(
     follow: Follow,
     on_lock: OnLock,
     on_ask: OnAsk,
+    on_gone: OnGone,
 ) {
     glib::MainContext::default().invoke(move || {
         if !matches!(follow, Follow::Own) {
-            let (ended, follow) = (path.clone(), follow.clone());
-            let (on_lock, on_ask) = (on_lock.clone(), on_ask.clone());
+            let ended = path.clone();
             let _subscription = bus.signal_subscribe(
                 Some("org.freedesktop.login1"),
                 Some(MANAGER_INTERFACE),
@@ -938,13 +966,8 @@ fn follow_lock(
                 None,
                 gio::DBusSignalFlags::NONE,
                 move |_, _, _, _, _, parameters| {
-                    if removed_session(parameters).as_deref() == Some(&ended)
-                        && follow.ended(&LOCKED, &ended, &*on_lock)
-                    {
-                        forget_login(&LOCKED);
-                        set_poll(None);
-                        let (on_lock, on_ask) = (on_lock.clone(), on_ask.clone());
-                        std::thread::spawn(move || follow_login(on_lock, on_ask));
+                    if removed_session(parameters).as_deref() == Some(&ended) {
+                        on_gone();
                     }
                 },
             );
@@ -1034,7 +1057,7 @@ fn set_poll(next: Option<glib::SourceId>) {
 /// context, until none of them is left. One timer serves them all, so that
 /// after a refusal VOCO stops the dictation and looks for the plug once and not
 /// once for each. It holds the shared system bus.
-fn poll_logins(bus: gio::DBusConnection, logins: Vec<(String, OnTold)>) {
+fn poll_logins(bus: gio::DBusConnection, logins: Vec<(String, OnTold, OnGone)>) {
     glib::MainContext::default().invoke(move || {
         let mut refused = 0;
         let timer = glib::timeout_add_local(LOCK_POLL, move || {
@@ -1042,8 +1065,8 @@ fn poll_logins(bus: gio::DBusConnection, logins: Vec<(String, OnTold)>) {
                 refused,
                 LOGIND_DENIED.load(Ordering::SeqCst),
                 || {
-                    for (path, on_told) in &logins {
-                        poll_session(&bus, path, on_told);
+                    for (path, on_told, on_gone) in &logins {
+                        poll_session(&bus, path, on_told, on_gone);
                     }
                 },
                 || {
@@ -1087,10 +1110,9 @@ fn poll(
     refused
 }
 
-/// One read of LockedHint and Active for the snap's poll. A refusal is
-/// remembered for setup and `poll`; anything else waits for the next read.
-fn poll_session(bus: &gio::DBusConnection, path: &str, on_told: &OnTold) {
-    let on_told = on_told.clone();
+/// One read of LockedHint and Active for the snap's poll.
+fn poll_session(bus: &gio::DBusConnection, path: &str, on_told: &OnTold, on_gone: &OnGone) {
+    let (on_told, on_gone) = (on_told.clone(), on_gone.clone());
     bus.call(
         Some("org.freedesktop.login1"),
         path,
@@ -1101,20 +1123,34 @@ fn poll_session(bus: &gio::DBusConnection, path: &str, on_told: &OnTold) {
         gio::DBusCallFlags::NO_AUTO_START,
         LOCK_POLL.as_millis() as i32,
         gio::Cancellable::NONE,
-        move |reply| match reply {
-            Ok(reply) => {
-                LOGIND_DENIED.store(false, Ordering::SeqCst);
-                if let Some(properties) = session_properties(&reply) {
-                    on_told(&properties);
-                }
-            }
-            Err(error) => {
-                if lookup_error(&error) == LookupError::Denied {
-                    LOGIND_DENIED.store(true, Ordering::SeqCst);
-                }
-            }
-        },
+        move |reply| polled(reply, &LOGIND_DENIED, &*on_told, &*on_gone),
     );
+}
+
+/// Take logind's answer to one read of the snap's poll. A refusal is remembered
+/// for setup and `poll`. A login that logind no longer knows is gone: the
+/// SessionRemoved that says so doesn't reach a snap whose
+/// login-session-observe is disconnected then. Anything else waits for the next
+/// read.
+fn polled(
+    reply: Result<glib::Variant, glib::Error>,
+    denied: &AtomicBool,
+    on_told: &dyn Fn(&HashMap<String, glib::Variant>),
+    on_gone: &dyn Fn(),
+) {
+    match reply {
+        Ok(reply) => {
+            denied.store(false, Ordering::SeqCst);
+            if let Some(properties) = session_properties(&reply) {
+                on_told(&properties);
+            }
+        }
+        Err(error) => match lookup_error(&error) {
+            LookupError::Denied => denied.store(true, Ordering::SeqCst),
+            LookupError::Missing => on_gone(),
+            LookupError::Unavailable => {}
+        },
+    }
 }
 
 /// Record what a login's properties say, all of them or the ones a signal
@@ -2042,6 +2078,42 @@ mod tests {
         }
         let timeout = glib::Error::new(gio::IOErrorEnum::TimedOut, "fixture timeout");
         assert_eq!(lookup_error(&timeout), LookupError::Unavailable);
+    }
+
+    #[test]
+    fn a_login_the_snaps_poll_finds_gone_is_forgotten() {
+        let answer = |name: &str| -> glib::Error {
+            let name = std::ffi::CString::new(name).unwrap();
+            unsafe {
+                from_glib_full(gio::ffi::g_dbus_error_new_for_dbus_error(
+                    name.as_ptr(),
+                    c"fixture".as_ptr(),
+                ))
+            }
+        };
+        let (state, denied) = (Lockers::new(), AtomicBool::new(false));
+        let (one, two) = (login("/session/1"), login("/session/2"));
+        let follow = Follow::Perhaps(Arc::new(Candidates::new(&[one.clone(), two])));
+        let poll = |reply| {
+            polled(
+                reply,
+                &denied,
+                &|properties| follow.note(&state, &one.path, properties, &|_| {}),
+                &|| {
+                    follow.ended(&state, &one.path, &|_| {});
+                },
+            )
+        };
+        let locked = HashMap::from([("LockedHint".to_owned(), true.to_variant())]);
+        poll(Ok((locked,).to_variant()));
+        // The plug goes, and no signal says that the login ends meanwhile.
+        poll(Err(answer("org.freedesktop.DBus.Error.AccessDenied")));
+        assert!(denied.load(Ordering::SeqCst));
+        poll(Err(answer("org.freedesktop.DBus.Error.NoReply")));
+        assert_eq!(state.detail(), Some(UNSURE_DETAIL));
+        // The plug is back, and logind no longer knows the login.
+        poll(Err(answer("org.freedesktop.DBus.Error.UnknownObject")));
+        assert_eq!(state.detail(), None);
     }
 
     struct Fixture {

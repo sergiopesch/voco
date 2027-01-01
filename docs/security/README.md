@@ -273,7 +273,9 @@ problem** builds in Rust. It refuses every other address.
 
 After startup, and when you change the update channel, VOCO asks the GitHub
 releases API for the 12 newest releases, unless its cached answer is younger
-than 6 hours. **Check for updates** in Settings always asks. The request
+than 6 hours. While automatic checks are on, a check that gets no answer, as
+before the network is up or behind a firewall, is asked again every 10 minutes
+until one comes. **Check for updates** in Settings always asks. The request
 carries no account or device identifier, though GitHub sees your IP address.
 The check only tells you a release exists; only [Install update](#install-update)
 downloads one. To make no request unless you ask, open **Update settings** on the **Updates**

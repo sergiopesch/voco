@@ -335,7 +335,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const current = useStore.getState();
     if (current.dictationPurpose === "cursor") {
       // A live notification already covered the Stop it asked for. The error
-      // slot keeps the reason.
+      // slot keeps the reason, which every other notice ends with: what to do
+      // next depends on it.
       const alreadyNotified = interruptionNotifiedSession === sessionRef.current.sessionId;
       interruptionNotifiedSession = null;
       // Typed text is part of the transcript: without one nothing is missing.
@@ -343,8 +344,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       const body = reason === new CrashJournalCleanupError().message ? reason
         : alreadyNotified ? null
         : reason === UNVERIFIED_CAPTURE_REASON ? reason
-        : typedNothing ? `Nothing was typed. ${sentence(reason)}`
-        : "Some words may be missing. Check your text field before starting again.";
+        : `${typedNothing ? "Nothing was typed." : "Some words may be missing. Check your text field before starting again."} ${sentence(reason)}`;
       // Asked live to stop and try again, the person did: that start goes on.
       const notStarted = body ? refuseQueuedStart() : "";
       dictationStreamRef.current = null;
@@ -929,13 +929,13 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // Silence is valid audio, so a muted microphone interrupts nothing. After
       // a second or more of it alone, the person would wait for words in vain.
       // Say it has its own answer to a check that heard nothing.
-      const { dictationPurpose, transcript } = useStore.getState();
-      const heardOnlySilence = dictationPurpose !== "words" && !transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && heldOnlySilence(audioBufferRef.current);
-      const tellsSilence = heardOnlySilence && dictationPurpose === "cursor";
+      const { dictationPurpose } = useStore.getState();
+      const silent = dictationPurpose !== "words" && heardOnlySilence();
+      const tellsSilence = silent && dictationPurpose === "cursor";
       const tookLong = stopRequestedAtMs !== null && performance.now() - stopRequestedAtMs > QUEUED_START_LIMIT_MS;
       const notStarted = tellsSilence || tookLong ? refuseQueuedStart() : "";
       finalizeIdleState();
-      if (heardOnlySilence) setError(HEARD_ONLY_SILENCE);
+      if (silent) setError(HEARD_ONLY_SILENCE);
       // One notice, however many reasons refuse the press.
       if (tellsSilence) void showNotification("VOCO heard nothing", HEARD_ONLY_SILENCE + notStarted).catch(() => {});
       else if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
@@ -956,10 +956,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     }
   }
 
+  function heardOnlySilence(): boolean {
+    return !useStore.getState().transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && heldOnlySilence(audioBufferRef.current);
+  }
+
   /** A capture at its limit ends the dictation. Nobody pressed Stop, and the
-   * person may still be talking, so VOCO says why. */
+   * person may still be talking, so VOCO says why. Where it heard only silence
+   * the end itself says so, and to start again would only repeat that. */
   async function stopAtLimit() {
-    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor") {
+    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor" && !heardOnlySilence()) {
       void showNotification("Dictation stopped", STOPPED_AT_LIMIT).catch(() => {});
     }
     await endRecording();

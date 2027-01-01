@@ -196,6 +196,15 @@ describe("checkForUpdates", () => {
   });
 });
 
+describe("an answer in GitHub's place", () => {
+  it("is never taken for a channel without releases", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response('{"message":"Sign in"}')));
+    await expect(checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" })).rejects.toThrow("wasn't GitHub's list of releases.");
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("[]")));
+    await expect(checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" })).resolves.toMatchObject({ status: "error", error: expect.stringContaining("No matching releases") });
+  });
+});
+
 describe("update cache helpers", () => {
   it("returns a recent cached state for the matching channel and version", async () => {
     const cacheState = {

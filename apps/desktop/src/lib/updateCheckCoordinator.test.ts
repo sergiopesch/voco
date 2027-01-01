@@ -207,6 +207,27 @@ describe("UpdateCheckCoordinator", () => {
     expect(showNotification).toHaveBeenCalledOnce();
   });
 
+  it("counts a channel as checked once GitHub answered for it, whatever the answer", async () => {
+    let currentState = { ...updateState("2026.0.21", "up-to-date"), latestRelease: null, lastCheckedAt: null };
+    const noRelease: UpdateCheckState = { ...currentState, status: "error", error: "No matching releases were found." };
+    const checkForUpdates = vi.fn<(options: { channel: UpdateChannel }) => Promise<UpdateCheckState>>();
+    const coordinator = new UpdateCheckCoordinator({
+      getCurrentChannel: () => "stable",
+      getUpdateState: () => currentState,
+      setUpdateState: (state) => { currentState = state as typeof currentState; },
+      readCachedState: async () => null,
+      checkForUpdates,
+      writeCachedState: async () => {},
+      showNotification: async () => {},
+    });
+    for (const [answer, checked] of [[updateState("2026.0.22"), "stable"], [new Error("Load failed"), null], [noRelease, "stable"]] as const) {
+      if (answer instanceof Error) checkForUpdates.mockRejectedValueOnce(answer);
+      else checkForUpdates.mockResolvedValueOnce(answer);
+      await coordinator.run("stable", undefined, true);
+      expect(coordinator.lastCheckedChannel).toBe(checked);
+    }
+  });
+
   it("never leaves checking on screen once every run has ended, whatever order they end in", async () => {
     const before = updateState("2026.0.21");
     // Each case: the channel selected after each of two runs starts, which
