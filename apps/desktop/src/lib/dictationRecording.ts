@@ -835,13 +835,13 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // Silence is valid audio, so a muted microphone interrupts nothing. After
       // a second or more of it alone, the person would wait for words in vain.
       // Say it has its own answer to a check that heard nothing.
-      const { dictationPurpose, transcript } = useStore.getState();
-      const heardOnlySilence = dictationPurpose !== "words" && !transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && holdsOnlySilence(audioBufferRef.current);
-      const tellsSilence = heardOnlySilence && dictationPurpose === "cursor";
+      const { dictationPurpose } = useStore.getState();
+      const silent = dictationPurpose !== "words" && heardOnlySilence();
+      const tellsSilence = silent && dictationPurpose === "cursor";
       const tookLong = stopRequestedAtMs !== null && performance.now() - stopRequestedAtMs > QUEUED_START_LIMIT_MS;
       const notStarted = tellsSilence || tookLong ? refuseQueuedStart() : "";
       finalizeIdleState();
-      if (heardOnlySilence) setError(HEARD_ONLY_SILENCE);
+      if (silent) setError(HEARD_ONLY_SILENCE);
       // One notice, however many reasons refuse the press.
       if (tellsSilence) void showNotification("VOCO heard nothing", HEARD_ONLY_SILENCE + notStarted).catch(() => {});
       else if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
@@ -859,10 +859,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     }
   }
 
+  function heardOnlySilence(): boolean {
+    return !useStore.getState().transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && holdsOnlySilence(audioBufferRef.current);
+  }
+
   /** A capture at its limit ends the dictation. Nobody pressed Stop, and the
-   * person may still be talking, so VOCO says why. */
+   * person may still be talking, so VOCO says why. Where it heard only silence
+   * the end itself says so, and to start again would only repeat that. */
   async function stopAtLimit() {
-    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor") {
+    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor" && !heardOnlySilence()) {
       void showNotification("Dictation stopped", STOPPED_AT_LIMIT).catch(() => {});
     }
     await endRecording();

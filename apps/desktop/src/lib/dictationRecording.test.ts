@@ -580,6 +580,15 @@ it("says that the microphone sent only silence, as a muted one does", async () =
   expect(h.setError).toHaveBeenLastCalledWith(heardNothing);
 });
 
+it("says only that when a silent microphone reaches the time limit", async () => {
+  const h = harness();
+  const capture = await nativeRecording(h);
+  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(32000));
+  capture.onLimit();
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  expect(h.notify.mock.calls).toEqual([["VOCO heard nothing", heardNothing]]);
+});
+
 it("refuses the next dictation a press asked for when this one heard only silence, and says so", async () => {
   const h = harness(), finished = deferred<{ undelivered: string }>();
   await journaledRecording(h, () => finished.promise);

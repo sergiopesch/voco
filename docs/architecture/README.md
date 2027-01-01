@@ -132,7 +132,7 @@ memory only to forward the Stop tail, and clears them when the recording ends.
 Silence is valid audio: VOCO's own recorder gets zeros from a muted
 microphone and goes on. A recording of a second or more that brought no words
 and no sample other than zero tells the person at Stop that the microphone
-sent only silence.
+sent only silence. At the time limit that is the only notice.
 
 Native capture names each failure with a code or an internal message, such as
 `source-removed`. `plainFailure.ts` turns it into what the person reads: what
