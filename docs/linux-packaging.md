@@ -217,6 +217,13 @@ snap's `snap/manifest.yaml`.
   platform's libraries in the app. In the snap, `VOCO_STREAM_PYTHON` names the
   worker's wrapper, which finds its folders from its own path, since VOCO
   starts the worker with only the variables the worker reads.
+- **Memory pressure.** The snap sets `WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR=1`.
+  WebKit otherwise tries to open `/proc/zoneinfo` every five seconds, and every
+  second while memory is short. Confinement refuses it, and AppArmor logged each
+  try, about 17,000 lines a day. Only `system-observe` allows that file, and it
+  would let VOCO read about every program. Without the monitor WebKit drops no
+  caches when the computer's memory is 90% used, which freed about 10 MB of
+  VOCO's window, or when its page alone passes 1 GB. The packages keep it.
 - **Compression.** lzo. The speech model is most of the snap and barely
   compresses, and lzo keeps the worker's first read of it, at warm-up, close to
   a package's.
@@ -231,8 +238,9 @@ unsquashfs, dpkg-deb, readelf, python3 with PyYAML (`python3-yaml`) and the
   `usr/bin/voco` as `com.sergiopesch.voco`, starts at login from
   `voco-login.desktop`, with exactly VOCO's plugs and the GNOME extension's,
   the extension's content providers and only the panel slot;
-  the worker's paths; the wrappers and the helpers' links to them; that the
-  worker's Python finds its standard library and NumPy inside the snap; that no
+  the worker's paths; WebKit's memory monitor turned off; the wrappers and the
+  helpers' links to them; that the worker's Python finds its standard library
+  and NumPy inside the snap; that no
   library sits on the app's search path; and that the snap holds the Debian
   package's files and links with the same modes and SHA-256 digests, except
   the ones it leaves out, and nothing else outside its own paths;

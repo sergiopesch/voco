@@ -2079,7 +2079,10 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     eval_press_with_backend(app_handle, backend_used, Instant::now());
 }
 
-/// A toggle whose press reached VOCO at `pressed`, which the debounce goes by.
+/// A toggle whose press reached VOCO at `pressed`, which the debounce goes by:
+/// a press can wait to be told from a held key's repeat (shortcut_arbitration.rs,
+/// gnome_shortcut.rs), and counted from the toggle it would drop the next one
+/// for following that wait too closely.
 fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pressed: Instant) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
