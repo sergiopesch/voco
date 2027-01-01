@@ -91,6 +91,8 @@ the problem. The most common ones are:
 | `Pasting on … requires: …` | Install the package that provides the named program, such as `wl-clipboard` for `wl-copy`. |
 | `Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. Choose another layout or layout option in the desktop's keyboard settings. |
 | `With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | The same, but only while that lock is on, as with the option that makes Shift cancel Caps Lock. Turn the lock off. |
+| `With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. …` | Slow Keys ignores a key until it has been held for a moment, and VOCO's keys are shorter than that. Turn it off in the desktop's accessibility settings, on GNOME under **Accessibility**, then **Typing**. |
+| `Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. …` | VOCO waits out the delay of Bounce Keys before each paste, up to 1 second. Shorten it in the desktop's accessibility settings. |
 
 When `voco --check-desktop-input` passes, run `voco --setup-panel` on GNOME 46,
 48, 50 or 51, then open VOCO. See [Wayland paste keys](install.md#wayland-paste-keys).

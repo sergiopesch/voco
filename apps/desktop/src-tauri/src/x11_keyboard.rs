@@ -31,6 +31,7 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
+use crate::key_filters::KeyFilters;
 use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP, LOCKED, NO_SHIFT};
 
 /// The keysyms of the keys of a paste.
@@ -248,15 +249,21 @@ impl Server {
         Some(device.deviceid)
     }
 
-    /// The keymap the paste keys go through, and the modifiers locked. It is the
-    /// XTEST keyboard's, which the core keyboard takes on as VOCO's Shift goes
-    /// down; until then that one has the keymap of the keyboard last typed on,
-    /// which can have layout options of its own.
-    fn keymap(&self) -> Option<(Keymap, ModMask)> {
+    /// The core keyboard's state, and the keyboard whose keymap and settings the
+    /// paste keys go by: XTEST's, whose own the core keyboard takes on as VOCO's
+    /// Shift goes down. Until then that one has those of the keyboard last typed
+    /// on, which can have layout options of its own.
+    fn paste_keyboard(&self) -> Option<(xkb::GetStateReply, u16)> {
         let core = xkb::ID::USE_CORE_KBD.into();
         let state = self.connection.xkb_get_state(core).ok()?;
         let state = state.reply().ok()?;
         let keyboard = self.xtest_keyboard(state.device_id).unwrap_or(core);
+        Some((state, keyboard))
+    }
+
+    /// The keymap the paste keys go through, and the modifiers locked.
+    fn keymap(&self) -> Option<(Keymap, ModMask)> {
+        let (state, keyboard) = self.paste_keyboard()?;
         let parts = xkb::MapPart::KEY_TYPES | xkb::MapPart::KEY_SYMS | xkb::MapPart::KEY_ACTIONS;
         let (no_part, no_modifier) = (xkb::MapPart::default(), xkb::VMod::default());
         let map = self
@@ -304,6 +311,22 @@ impl Server {
         }
         let (keymap, locked) = self.keymap().ok_or(NO_XTEST)?;
         keymap.paste_keys(locked)
+    }
+
+    /// What the server's own Slow Keys and Bounce Keys ask of a key press.
+    fn key_filters(&self) -> Option<KeyFilters> {
+        use xkb::BoolCtrl;
+        let (_, keyboard) = self.paste_keyboard()?;
+        let controls = self.connection.xkb_get_controls(keyboard).ok()?;
+        let controls = controls.reply().ok()?;
+        let on = |control: BoolCtrl, delay: u16| {
+            (u32::from(controls.enabled_controls & control) != 0)
+                .then(|| Duration::from_millis(delay.into()))
+        };
+        Some(KeyFilters {
+            slow: on(BoolCtrl::SLOW_KEYS, controls.slow_keys_delay),
+            bounce: on(BoolCtrl::BOUNCE_KEYS, controls.debounce_delay),
+        })
     }
 
     /// Note on the server which keys go down next, or that none is.
@@ -361,6 +384,16 @@ pub fn keyboard_taken() -> Option<bool> {
         *server = None;
     }
     taken
+}
+
+/// The X server's Slow Keys and Bounce Keys. None on where it doesn't say.
+pub fn key_filters() -> KeyFilters {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let filters = server.as_ref().and_then(Server::key_filters);
+    filters.unwrap_or_default()
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -933,6 +966,114 @@ mod tests {
             assert_eq!(at_rest(&person), (0, locked), "{option}");
         }
         choose_layout(&person, "us", 0);
+    }
+
+    /// Turns on the server's Slow Keys or Bounce Keys, with this delay in ms, as
+    /// a desktop's accessibility settings do, or with none both off.
+    fn filter_keys(person: &Server, keyboard: u16, on: xkb::BoolCtrl, delay: u16) {
+        use x11rb::connection::RequestConnection;
+        use xkb::{BoolCtrl, Control};
+        person
+            .connection
+            .send_trait_request_without_reply(xkb::SetControlsRequest {
+                device_spec: keyboard,
+                affect_enabled_controls: BoolCtrl::SLOW_KEYS | BoolCtrl::BOUNCE_KEYS,
+                enabled_controls: on,
+                change_controls: Control::CONTROLS_ENABLED | Control::from(u32::from(on)),
+                slow_keys_delay: delay,
+                debounce_delay: delay,
+                ..Default::default()
+            })
+            .unwrap()
+            .check()
+            .unwrap();
+    }
+
+    /// VOCO's whole paste, clipboard helper included. One close behind the
+    /// person's own Shift, behind another paste or behind VOCO's Shift in its
+    /// first try waits out Bounce Keys, and one under Slow Keys changes nothing
+    /// and names it. The server takes each key without an error, also one it
+    /// ignores.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_whole_paste_outwaits_bounce_keys_and_names_slow_keys_on_a_real_server() {
+        use crate::insertion::{desktop_paste, DeliveryOutcome};
+        const SHIFT: u8 = 50;
+        const INSERT: u8 = 118;
+        const SPACE: u8 = 65;
+        const TAP: Duration = Duration::from_millis(30);
+        // Longer than a copy waits for an app that reads nothing.
+        const DELAY: u16 = 900;
+        let every = xkb::ID::USE_CORE_KBD.into();
+        let person = private_server();
+        focused_window(&person);
+        assert_eq!(key_filters(), KeyFilters::default());
+        // The person's Shift, as in a shortcut, comes up as the paste waits.
+        person.key(SHIFT, true).unwrap();
+        filter_keys(&person, every, xkb::BoolCtrl::BOUNCE_KEYS, DELAY);
+        let first = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(700));
+                person.key(SHIFT, false).unwrap();
+            });
+            desktop_paste("one")
+        });
+        let second = desktop_paste(" two");
+        // And once just before the paste, as for a capital: nothing tells VOCO.
+        std::thread::sleep(Duration::from_millis(DELAY.into()));
+        person.key(SHIFT, true).unwrap();
+        std::thread::sleep(TAP);
+        person.key(SHIFT, false).unwrap();
+        let third = desktop_paste(" three");
+        // Another program copies under VOCO's Shift, so VOCO copies again.
+        let clipboard = person.connection.intern_atom(false, b"CLIPBOARD");
+        let clipboard = clipboard.unwrap().reply().unwrap().atom;
+        let fourth = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let other = private_server();
+                let window = new_window(&other);
+                let started = Instant::now();
+                while !other.mask().is_some_and(holds_modifier) {
+                    assert!(started.elapsed() < Duration::from_secs(5));
+                }
+                let copy =
+                    other
+                        .connection
+                        .set_selection_owner(window, clipboard, x11rb::CURRENT_TIME);
+                copy.unwrap().check().unwrap();
+            });
+            desktop_paste(" four")
+        });
+        let pressed = |person: &Server| -> Vec<_> {
+            let keys = keys_received(person).into_iter();
+            keys.filter(|key| key.0 == INSERT && key.1).collect()
+        };
+        for pasted in [first, second, third, fourth] {
+            assert!(pasted.is_ok(), "{pasted:?}");
+        }
+        assert_eq!(pressed(&person), [(INSERT, true, true); 4]);
+
+        filter_keys(&person, every, xkb::BoolCtrl::SLOW_KEYS, 300);
+        let refused = desktop_paste(" five").unwrap_err();
+        assert_eq!(refused.outcome, DeliveryOutcome::NoMutation);
+        assert!(!refused.clipboard_changed, "{refused:?}");
+        assert!(refused.message.contains("Slow Keys"), "{refused:?}");
+        assert_eq!(pressed(&person), []);
+
+        // VOCO's keys go by the XTEST keyboard's settings, also after a key of a
+        // keyboard with others, as one has that came since they were changed.
+        filter_keys(&person, every, xkb::BoolCtrl::default(), 300);
+        let own = persons_keyboard(&person);
+        let xtest = person.paste_keyboard().unwrap().1;
+        for (keyboard, drops) in [(own.into(), false), (xtest, true)] {
+            filter_keys(&person, keyboard, xkb::BoolCtrl::SLOW_KEYS, 300);
+            type_on(&person, own, SPACE);
+            assert_eq!(key_filters().slow.is_some(), drops);
+            paste(|| Some(false)).unwrap();
+            assert_eq!(pressed(&person).is_empty(), drops);
+            // Off for the core keyboard too, which took them on with the keys.
+            filter_keys(&person, every, xkb::BoolCtrl::default(), 300);
+        }
     }
 
     fn is_down(person: &Server, key: u8) -> bool {

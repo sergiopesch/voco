@@ -3,6 +3,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::key_filters::KeyFilters;
 use crate::process_runner;
 use crate::selection_owner::{OwnerError, Selection, SelectionOwners, SelectionRead};
 
@@ -54,7 +55,8 @@ pub struct InsertionResult {
 pub struct PasteMetrics {
     pub preflight_ms: u64,
     pub settle_ms: u64,
-    /// For held modifiers and, on X11, for a program that had the keyboard.
+    /// For held modifiers, for Bounce Keys and, on X11, for a program that had
+    /// the keyboard.
     pub modifier_wait_ms: u64,
     pub clipboard_ms: u64,
     pub keyboard_ms: u64,
@@ -597,13 +599,17 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         x11_keys_held
     };
     let mut modifier_wait_ms = 0;
+    let mut bounce_wait_ms = 0;
     let keyboard_kept = &mut delivery.keyboard_kept;
-    let keys_free = || {
+    let keys_free = |copied| {
         let left = |waited| MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
         let mut went_down = false;
         modifier_wait_ms += wait_for_modifier_release(left(modifier_wait_ms), || {
             held().inspect(|&down| went_down |= down)
         })?;
+        if copied {
+            bounce_wait_ms += wait_for_bounce_keys(preflight.filters.bounce, held)?;
+        }
         if !wayland {
             modifier_wait_ms +=
                 wait_for_keyboard(left(modifier_wait_ms), x11_keyboard_taken, keyboard_kept);
@@ -656,7 +662,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         paste_metrics: PasteMetrics {
             preflight_ms,
             settle_ms,
-            modifier_wait_ms,
+            modifier_wait_ms: modifier_wait_ms + bounce_wait_ms,
             clipboard_ms,
             keyboard_ms,
             routed_utf8_bytes: routed.len(),
@@ -909,6 +915,27 @@ fn wait_for_modifier_release(
                 "Release the keyboard modifiers before dictating; no paste keys were sent.",
             ));
         }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    Ok(elapsed_ms(started))
+}
+
+/// With Bounce Keys on, the desktop ignores a key that goes down within `bounce`
+/// after it came up: VOCO's Shift then, and the app would get a plain Insert.
+/// VOCO can't tell when a Shift last came up, the person's in a shortcut or a
+/// capital, or its own in the paste before. So each paste waits that long just
+/// before its keys. A modifier that goes down meanwhile keeps the text for the
+/// next try.
+fn wait_for_bounce_keys(
+    bounce: Option<Duration>,
+    mut held: impl FnMut() -> Option<bool>,
+) -> Result<u64, InsertionError> {
+    let Some(bounce) = bounce else {
+        return Ok(0);
+    };
+    let started = Instant::now();
+    while started.elapsed() < bounce {
+        wait_for_modifier_release(Duration::ZERO, &mut held)?;
         std::thread::sleep(Duration::from_millis(8));
     }
     Ok(elapsed_ms(started))
@@ -1172,11 +1199,12 @@ fn hyprland_failure(failure: crate::hyprland_keys::PasteError) -> InsertionError
 
 /// Runs a paste's copy and keys, and again for as long as another program took a
 /// selection in between, at most COPIES times. `keys_free` waits until keys may
-/// go out and says whether a modifier was down meanwhile. `paste` gets what to do
-/// between the copy and the keys, and whether another run may follow.
+/// go out, told whether the copy is made, and says whether a modifier was down
+/// meanwhile. `paste` gets what to do between the copy and the keys, and whether
+/// another run may follow.
 fn copied_again<T>(
     reads: Reads,
-    mut keys_free: impl FnMut() -> Result<bool, InsertionError>,
+    mut keys_free: impl FnMut(bool) -> Result<bool, InsertionError>,
     mut paste: impl FnMut(BeforeKeys, bool) -> Result<T, InsertionError>,
 ) -> Result<T, InsertionError> {
     let mut copies = 1;
@@ -1184,11 +1212,11 @@ fn copied_again<T>(
         let again = copies < COPIES;
         // Before the copy too: while Control is down, the copy the person is
         // making would replace VOCO's, and the keys would paste theirs.
-        keys_free()?;
+        keys_free(false)?;
         let mut before_keys = || {
             // wl-copy doesn't tell VOCO of a newer copy, but one made with the
             // keyboard takes a modifier.
-            let maybe_replaced = keys_free()? && reads == Reads::Unseen;
+            let maybe_replaced = keys_free(true)? && reads == Reads::Unseen;
             if maybe_replaced && again {
                 return Err(replaced());
             }
@@ -1463,6 +1491,8 @@ fn copy_commands() -> (Command, Command) {
 struct InputPreflight {
     session: SessionKind,
     diagnostics: RuntimeDiagnostics,
+    /// The desktop's Slow Keys and Bounce Keys, as this operation found them.
+    filters: KeyFilters,
 }
 
 fn input_preflight_with(
@@ -1470,16 +1500,22 @@ fn input_preflight_with(
     clipboard_helper: &str,
     available: impl Fn(&str) -> bool + Copy,
     probe_keyboard: impl FnOnce(SessionKind) -> Result<(), String>,
+    read_filters: impl FnOnce(SessionKind) -> KeyFilters,
 ) -> InputPreflight {
     // Sample keyboard access once for this operation and again on the next one.
+    let mut filters = KeyFilters::default();
     let keyboard = match session {
-        SessionKind::Wayland | SessionKind::X11OrOther => probe_keyboard(session),
+        SessionKind::Wayland | SessionKind::X11OrOther => probe_keyboard(session).and_then(|()| {
+            filters = read_filters(session);
+            filters.check()
+        }),
         SessionKind::NoDesktop => Ok(()),
     };
     let diagnostics = runtime_diagnostics_with(session, clipboard_helper, available, &keyboard);
     InputPreflight {
         session,
         diagnostics,
+        filters,
     }
 }
 
@@ -1499,6 +1535,7 @@ fn input_preflight() -> InputPreflight {
             SessionKind::Wayland => wayland_keyboard(),
             _ => x11_keyboard_ready(),
         },
+        key_filters,
     );
     // Until login-session-observe is connected the snap can't check the session
     // it types into, so it types nothing.
@@ -1513,6 +1550,24 @@ fn input_preflight() -> InputPreflight {
         }
     }
     preflight
+}
+
+/// The desktop's Slow Keys and Bounce Keys, where VOCO can read them: on X11,
+/// and on GNOME Wayland whichever keyboard types there.
+#[cfg(target_os = "linux")]
+fn key_filters(session: SessionKind) -> KeyFilters {
+    match session {
+        SessionKind::X11OrOther => crate::x11_keyboard::key_filters(),
+        SessionKind::Wayland if crate::is_gnome_desktop(&crate::current_desktop()) => {
+            crate::key_filters::gnome()
+        }
+        _ => KeyFilters::default(),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn key_filters(_session: SessionKind) -> KeyFilters {
+    KeyFilters::default()
 }
 
 /// Whether the X server can take VOCO's paste keys; no key is sent.
@@ -1929,6 +1984,24 @@ mod tests {
     }
 
     #[test]
+    fn with_bounce_keys_on_a_paste_waits_until_the_desktop_takes_its_shift_again() {
+        const BOUNCE: Duration = Duration::from_millis(60);
+        // A Shift that VOCO doesn't know of can have come up just now.
+        let started = Instant::now();
+        assert!(wait_for_bounce_keys(Some(BOUNCE), || Some(false)).unwrap() >= 60);
+        assert!(started.elapsed() >= BOUNCE);
+        // Bounce Keys off: nothing to wait for.
+        let waited = wait_for_bounce_keys(None, || panic!("asked for nothing"));
+        assert_eq!(waited.unwrap(), 0);
+        // A modifier that goes down during the delay keeps the text.
+        let reads = Cell::new(0);
+        let taps = || Some(reads.replace(reads.get() + 1) == 2);
+        let refused = wait_for_bounce_keys(Some(BOUNCE), taps);
+        assert_eq!(refused.unwrap_err().outcome, DeliveryOutcome::NoMutation);
+        assert_eq!(reads.get(), 3);
+    }
+
+    #[test]
     fn x11_paste_waits_for_the_shortcut_release_but_not_for_a_lost_one() {
         note_x11_shortcut(true);
         assert_eq!(x11_shortcut_held(), Some(true));
@@ -1992,6 +2065,47 @@ mod tests {
         assert_eq!(routed.len(), "café\n你好\r\t\u{1b}text".len());
     }
 
+    fn no_filters(_session: SessionKind) -> KeyFilters {
+        KeyFilters::default()
+    }
+
+    #[test]
+    fn slow_keys_and_a_long_bounce_keys_leave_paste_unavailable_and_say_why() {
+        let with = |filters| {
+            input_preflight_with(
+                SessionKind::X11OrOther,
+                "xclip",
+                |_| true,
+                |_| Ok(()),
+                move |_| filters,
+            )
+        };
+        let millis = |millis| Some(Duration::from_millis(millis));
+        let slow = KeyFilters {
+            slow: millis(300),
+            bounce: None,
+        };
+        let bounce = |delay| KeyFilters {
+            slow: None,
+            bounce: millis(delay),
+        };
+        for (filters, named) in [(slow, "Slow Keys"), (bounce(5000), "Bounce Keys")] {
+            let refused = with(filters);
+            for support in [
+                &refused.diagnostics.type_simulation,
+                &refused.diagnostics.clipboard,
+            ] {
+                assert!(!support.available, "{named}");
+                assert!(support.detail.contains(named), "{}", support.detail);
+            }
+            assert!(!input_status_with(&refused).available);
+        }
+        // A delay that VOCO waits out goes with the paste that must wait.
+        let short = with(bounce(300));
+        assert!(short.diagnostics.clipboard.available);
+        assert_eq!(short.filters.bounce, millis(300));
+    }
+
     #[test]
     fn input_preflight_reuses_one_scan_and_refreshes_next_operation() {
         let scans = Cell::new(0);
@@ -2003,11 +2117,13 @@ mod tests {
                 Err("No access to /dev/uinput.".to_string())
             }
         };
-        let first = input_preflight_with(SessionKind::Wayland, "xclip", |_| true, probe);
+        let first =
+            input_preflight_with(SessionKind::Wayland, "xclip", |_| true, probe, no_filters);
         assert_eq!(scans.get(), 1);
         assert!(first.diagnostics.clipboard.available);
         assert!(first.diagnostics.type_simulation.available);
-        let second = input_preflight_with(SessionKind::Wayland, "xclip", |_| true, probe);
+        let second =
+            input_preflight_with(SessionKind::Wayland, "xclip", |_| true, probe, no_filters);
         assert_eq!(scans.get(), 2);
         // Paste cannot work without the keyboard, so readiness must not claim it.
         for support in [
@@ -2033,6 +2149,7 @@ mod tests {
                 );
                 Ok(())
             },
+            no_filters,
         );
         assert!(x11.diagnostics.clipboard.available);
         // The X11 keys go through VOCO's own connection: no helper but the
@@ -2045,6 +2162,7 @@ mod tests {
             "xclip",
             |_| true,
             |_| Err("No XTEST extension.".to_string()),
+            no_filters,
         );
         for support in [
             &refused.diagnostics.type_simulation,
@@ -2060,6 +2178,7 @@ mod tests {
                     "xclip",
                     |name| name != missing,
                     |_| keyboard.clone(),
+                    no_filters,
                 );
                 let expected = runtime_diagnostics_with(
                     SessionKind::Wayland,
@@ -3208,7 +3327,7 @@ mod tests {
         let program = fake_xclip(name);
         let _folder = Folder::of(&program);
         let runs = Cell::new(0);
-        let keys_free = || Ok(false);
+        let keys_free = |_| Ok(false);
         let error = copied_again(Reads::Seen, keys_free, |before_keys, again| {
             runs.set(runs.get() + 1);
             seen_transaction(
@@ -3268,7 +3387,7 @@ mod tests {
     fn steps(reads: Reads, down: &[usize]) -> Vec<&'static str> {
         let steps = RefCell::new(Vec::new());
         let (mut waits, step) = (0, |step| steps.borrow_mut().push(step));
-        let keys_free = || {
+        let keys_free = |_| {
             step("wait");
             waits += 1;
             Ok(down.contains(&waits))

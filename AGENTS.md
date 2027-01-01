@@ -767,6 +767,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   `_VOCO_PASTE_KEYS_DOWN` property, and the app, as it starts on X11, releases
   those a killed VOCO left there. Only the app does that, since
   `voco --check-desktop-input` may run beside a paste.
+- Slow Keys and Bounce Keys make a desktop ignore key presses, VOCO's too, on
+  every route, while each key counts as sent. The paste check reads them where it
+  can (`key_filters.rs`): the XTEST keyboard's own controls on X11, and
+  `org.gnome.desktop.a11y.keyboard` on GNOME Wayland. With Slow Keys on, no key
+  as short as VOCO's reaches the app, so the check refuses Start, and each paste
+  before its copy, and names the setting; never hold the keys longer for it. With
+  Bounce Keys on, a Shift pressed within the delay after the last one came up is
+  ignored, and the app gets a plain Insert. VOCO can't tell when the person's own
+  came up, as for a capital letter, so each paste waits out that delay between its
+  copy and its keys, also when it copies again, and a modifier that goes down
+  meanwhile makes it `no-mutation`, its text pending. A delay above 1 s is refused
+  as Slow Keys is, since Stop waits for several pastes. With both settings off
+  nothing waits. Ask the server nothing more between VOCO's Shift and Insert for
+  this.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with
