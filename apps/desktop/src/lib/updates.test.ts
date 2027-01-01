@@ -151,11 +151,48 @@ describe("checkForUpdates", () => {
       currentVersion: "2026.0.4",
       channel: "stable",
     });
-    const assertion = expect(promise).rejects.toThrow("GitHub release lookup timed out.");
+    const assertion = expect(promise).rejects.toThrow("GitHub took too long to answer.");
 
     await vi.advanceTimersByTimeAsync(15_000);
 
     await assertion;
+  });
+
+  // As fetch does: it answers at the headers, and its signal ends the body too.
+  const stalledBody = (_url: string, init?: RequestInit) => Promise.resolve(new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('[{"draft":false'));
+      init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+    },
+  })));
+
+  it("times out a release check whose answer stops halfway", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(stalledBody));
+    const outcome = vi.fn();
+    checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" }).catch((error: Error) => outcome(error.message));
+
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(outcome).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(outcome).toHaveBeenCalledWith(expect.stringMatching(/^GitHub took too long to answer\./));
+  });
+
+  it("says in plain words why a check failed and what to do, never the engine's", async () => {
+    vi.useFakeTimers();
+    const reason = async (fetched: () => Promise<unknown>) => {
+      vi.stubGlobal("fetch", fetched);
+      return checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" }).then(() => "", (error: Error) => error.message);
+    };
+    const connection = "Check your internet connection, and sign in if your Wi-Fi asks you to. Then check again.";
+    // WebKit's words without a connection, and for a sign-in page or an empty or cut answer.
+    expect(await reason(() => Promise.reject(new TypeError("Load failed")))).toBe(`VOCO couldn't reach GitHub. ${connection}`);
+    expect(await reason(async () => ({ ok: true, json: () => Promise.reject(new SyntaxError("The string did not match the expected pattern.")) })))
+      .toBe(`The answer VOCO got wasn't GitHub's list of releases. ${connection}`);
+    expect(await reason(async () => new Response("", { status: 403 })))
+      .toBe("GitHub refused the check (status 403), as it does when one network asks too often. Check again in an hour.");
+    expect(await reason(async () => new Response("", { status: 503 }))).toBe("GitHub couldn't answer (status 503). Check again later.");
+    expect(vi.getTimerCount()).toBe(0); // A check that failed leaves no time limit behind.
   });
 });
 
@@ -199,6 +236,12 @@ describe("update cache helpers", () => {
         error: "temporary network issue",
       },
     });
+
+    await expect(readCachedUpdateState("stable", "2026.0.6")).resolves.toBeNull();
+  });
+
+  it("takes a cache VOCO can't read for no answer yet, so the check goes on and replaces it", async () => {
+    vi.spyOn(tauriLib, "loadCachedUpdateState").mockRejectedValue("expected value at line 1 column 1");
 
     await expect(readCachedUpdateState("stable", "2026.0.6")).resolves.toBeNull();
   });

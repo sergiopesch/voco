@@ -46,7 +46,7 @@ it.each(["cancelled", "restarted"])("keeps late native success out of the %s ses
   const create = (startingSessionId: number) => {
     const { paste, preview } = callbacks({ onboardingTest: false, localTest: false,
       startingSessionId, cancelledRef, browserDeliveryRef: { current: null },
-      recordingStartedAtMs, firstPhraseDispatched: false,
+      recordingStartedAtMs, firstPhraseDispatched: false, waitNotified: false,
       isCurrentSession: (id: number) => id === currentSession,
       assertOutputAllowed: (id: number) => { if (id !== currentSession || cancelledRef.current) throw new Error("cancelled or replaced"); },
       pasteDesktopText: nativePaste, traceDictationEvent: trace, traceDesktopPasteMetrics: metrics,

@@ -301,6 +301,19 @@ try {
       await capture('help');
       await page.getByText('My words are not appearing',{exact:true}).click();
       await page.getByText('Keep the app you’re dictating into focused.',{exact:false}).waitFor();
+      // An opened topic's words and buttons stand clear of its card, in line with its title.
+      const topics = await page.locator('.voco-preferences__page > details').evaluateAll(details => details.map(topic => {
+        topic.open = true;
+        const title = topic.querySelector('summary'), card = topic.getBoundingClientRect();
+        const line = title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft);
+        const shown = [...topic.children].filter(child => child !== title).map(child => child.getBoundingClientRect());
+        return { topic: title.textContent, inline: shown.map(box => [Math.round(box.left - line), Math.round(card.right - box.right)]),
+          above: Math.round(shown[0].top - title.getBoundingClientRect().bottom), below: Math.round(card.bottom - shown.at(-1).bottom) };
+      }));
+      assert.ok(topics.length >= 5, JSON.stringify(topics));
+      for (const topic of topics) assert.ok(topic.inline.every(([left, right]) => left === 0 && right >= 12) && topic.above >= 12 && topic.below >= 12,
+        'An opened topic touches its card: ' + JSON.stringify(topic));
+      await capture('help-topics-open');
       await page.getByRole('button',{name:'Updates',exact:true}).click();
       await capture('updates');
       results.push({engine:name,check:'shortcut cancel, focus restoration, capture and apply; Help disclosures and Updates',passed:true});

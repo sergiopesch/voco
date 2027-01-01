@@ -141,6 +141,7 @@ cmp "${ROOT_DIR}/packaging/udev/70-voco-uinput.rules" "${EXTRACT_ROOT}/usr/lib/u
 cmp "${ROOT_DIR}/packaging/udev/voco-uinput.conf" "${EXTRACT_ROOT}/usr/lib/modules-load.d/voco-uinput.conf"
 cmp "${ROOT_DIR}/packaging/polkit/com.sergiopesch.voco.update.policy" \
   "${EXTRACT_ROOT}/usr/share/polkit-1/actions/com.sergiopesch.voco.update.policy"
+PYTHONDONTWRITEBYTECODE=1 python3 "${ROOT_DIR}/scripts/unit_drop_ins.py" "${EXTRACT_ROOT}"
 # Install update's root helper lives only where its polkit action names it.
 if [[ -e "${EXTRACT_ROOT}/usr/bin/voco-update-helper" ]]; then
   echo "Debian package ships the update helper in /usr/bin." >&2

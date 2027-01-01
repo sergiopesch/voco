@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const access = vi.hoisted(() => ({ value: { allowed: true } as { allowed: boolean; detail?: string } }));
 const systemDefault = vi.hoisted(() => ({ label: null as string | null, fails: false }));
 vi.mock("@/lib/tauri", () => ({
-  microphoneAccess: async () => access.value,
+  recordingAccess: async () => access.value,
   defaultMicrophoneLabel: async () => {
     if (systemDefault.fails) throw new Error("The sound server can't be asked");
     return systemDefault.label;

@@ -14,9 +14,12 @@ try {
     await routeTauriModules(page, 'export async function invoke(name) { if (name === "native_capture_capabilities") return {enabled:false}; if(name === "get_crash_journal_epoch") return 1; if(name.endsWith("_crash_journal")) return; throw new Error("Unexpected native command: " + name); }');
     await routeAppShell(page, isolatedShell);
     await installRendererMocks(page);
+    await page.addInitScript(() => {
+        if (new URLSearchParams(location.search).get('store') === '1') window.nativeHandlers.storeUpdates = () => true;
+    });
     // Each case starts a fresh App and enters the actual Microphone settings.
-    const load = async (failPreview = false, resumeMode = 'normal') => {
-        await page.goto(origin + '/app-microphone-check');
+    const load = async (failPreview = false, resumeMode = 'normal', query = '') => {
+        await page.goto(origin + '/app-microphone-check' + query);
         await page.waitForFunction(() => window.store?.getState().availableDevices.length === 1);
         await page.evaluate(({failPreview, resumeMode}) => {
             window.store.getState().setSurface('settings');
@@ -251,10 +254,36 @@ try {
         case: 'enumeration-after-unmount',
         passed: true
     });
+    // The lock ends the test as Test microphone began it, in the .deb and RPM as
+    // in the snap. VOCO's status says that the test is open, since the lockers
+    // that tell nobody are looked for only then.
+    for (const [install, query] of [['package', ''], ['snap', '?store=1']]) {
+        await load(false, 'normal', query);
+        await page.waitForFunction(() => window.tracks.at(-1)?.readyState === 'live');
+        const reported = open => page.waitForFunction(open =>
+            window.calls.filter(call => call[0] === 'syncRuntimeStatus').at(-1)?.[1].soundCheckOpen === open, open, {timeout: 2000});
+        await reported(true);
+        const opened = await page.evaluate(() => {
+            window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } });
+            return window.tracks.length;
+        });
+        await page.waitForFunction(() => window.tracks.every(track => track.readyState === 'ended'), null, {timeout: 2000});
+        await reported(false);
+        // While no lock could close it, no other test opens a microphone.
+        const refused = "VOCO can't see whether the screen is locked, so it opens no microphone.";
+        await page.evaluate(detail => { window.nativeHandlers.recordingAccess = () => ({ allowed: false, detail }); }, refused);
+        await page.getByRole('button', { name: 'Test microphone', exact: true }).click();
+        await page.getByText(refused, { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.tracks.length), opened);
+        results.push({
+            case: 'the-sound-check-ends-at-the-lock-' + install,
+            passed: true
+        });
+    }
     // The actual ControlPanel owns the preview stream. Retry first probes and closes
     // that probe, then a successful current result must open exactly one preview.
     await load(true);
-    await page.getByText('Initial preview failure', {
+    await page.getByText('Microphone could not be read; it may be busy. Initial preview failure', {
         exact: true
     }).waitFor();
     const beforeSuccess = await page.evaluate(() => window.streamRequests);
@@ -263,7 +292,7 @@ try {
     await page.waitForFunction(() => Number(document.querySelector('.voco-meter__fill').style.transform.match(/scaleX\(([^)]+)\)/)?.[1]) > 0);
     assert.equal(await page.evaluate(() => window.streamRequests), beforeSuccess + 2);
     assert.equal(await page.evaluate(() => window.tracks[1].readyState), 'live');
-    assert.equal(await page.getByText('Initial preview failure', {
+    assert.equal(await page.getByText('Microphone could not be read; it may be busy. Initial preview failure', {
         exact: true
     }).count(), 0);
     results.push({
@@ -271,7 +300,7 @@ try {
         passed: true
     });
     await load(true);
-    await page.getByText('Initial preview failure', {
+    await page.getByText('Microphone could not be read; it may be busy. Initial preview failure', {
         exact: true
     }).waitFor();
     const beforeFailure = await page.evaluate(() => {
@@ -285,7 +314,7 @@ try {
     await page.waitForTimeout(40);
     assert.equal(await page.evaluate(() => window.streamRequests), beforeFailure + 1);
     assert.equal(await page.evaluate(() => window.tracks.length), 0);
-    assert.equal(await page.getByText('Initial preview failure', {
+    assert.equal(await page.getByText('Microphone could not be read; it may be busy. Initial preview failure', {
         exact: true
     }).count(), 1);
     results.push({
@@ -296,7 +325,7 @@ try {
     // preview, and a late completion must not connect an obsolete context.
     for (const mode of ['reject', 'stays-suspended']) {
         await load(false, mode);
-        const message = mode === 'reject' ? 'Preview resume rejected' : 'Microphone preview audio context did not start.';
+        const message = 'Microphone access failed. ' + (mode === 'reject' ? 'Preview resume rejected' : 'Microphone preview audio context did not start.');
         await page.getByText(message, {exact:true}).waitFor();
         assert.equal(await page.evaluate(() => window.contexts.at(-1).state), 'closed');
         assert.equal(await page.evaluate(() => window.contexts.at(-1).sourceConnections), 0);

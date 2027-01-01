@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MY_WORDS_MAX_HEARD, MY_WORDS_MAX_TERMS, entryOf, heardVersion, judgeCheck, keptVersions, myWordProblem, myWordsKey,
-  termWords, tidyMyWord, versionsOf, withoutEntry,
+  termWords, tidyMyWord, versionsOf, withChange, withoutEntry,
 } from "@/lib/myWords";
 import type { HeardVersion } from "@/types";
 import cases from "../../../../tests/fixtures/mywords/entries.json";
@@ -128,6 +128,25 @@ describe("Say it", () => {
     expect(judge("Shivon Kellie", ["Siobhán Kelly"])).toMatchObject({ teaching: { heard: "Shivon Kellie", writes: "Siobhán Kelly" } });
   });
 
+  it("teaches the one word VOCO misheard in an entry listed with a full stop", () => {
+    const heard = (transcript: string, entry: string) => judge(transcript, [entry]);
+    expect(heard("Dr. Shivon Kelly.", "Dr. Siobhán Kelly")).toEqual({
+      kind: "teach", heard: "Dr. Shivon Kelly", teaching: { heard: "Shivon", writes: "Siobhán", everyday: false },
+    });
+    expect(heard("Dr. Shi Von Kelly.", "Dr. Siobhán Kelly")).toMatchObject({ teaching: { heard: "Shi Von", writes: "Siobhán" } });
+    expect(heard("T. S. Eliot.", "T. S. Elyot")).toMatchObject({ teaching: { heard: "Eliot", writes: "Elyot" } });
+    expect(heard("P.J. Chivon.", "P.J. Siobhán")).toMatchObject({ teaching: { heard: "Chivon", writes: "Siobhán" } });
+    // The whole entry can't be taught, since no version holds a full stop, so
+    // an everyday word is offered with its warning.
+    expect(heard("Dr. My raid Kelly.", "Dr. Mairéad Kelly")).toMatchObject({ teaching: { heard: "My raid", writes: "Mairéad", everyday: true } });
+    expect(heard("Dr. Kelly.", "Dr. Siobhán Kelly")).toEqual({ kind: "partial", heard: "Dr. Kelly" });
+    // Two words wrong, or a stop inside the misheard one: the worker would
+    // match no version there. A misheard initial would change every "D".
+    expect(heard("Dr. Shivon Kellie.", "Dr. Siobhán Kelly").kind).toBe("unclear");
+    expect(heard("Dr. Shi. Von Kelly.", "Dr. Siobhán Kelly").kind).toBe("unclear");
+    expect(heard("D. S. Elyot.", "T. S. Elyot").kind).toBe("unclear");
+  });
+
   it("warns before teaching a version made only of everyday words", () => {
     expect(judge("Tiger.", ["Tadhg"])).toMatchObject({ kind: "teach", teaching: { heard: "Tiger", writes: "Tadhg", everyday: true } });
     expect(judge("hand well", ["Hanwell"])).toMatchObject({ teaching: { everyday: true } });
@@ -135,6 +154,12 @@ describe("Say it", () => {
 
   it("asks for the entry again when VOCO heard its words with a pause between them", () => {
     expect(judge("Siobhán, Kelly.", ["Siobhán Kelly"])).toEqual({ kind: "unclear", heard: "Siobhán, Kelly", pause: true });
+  });
+
+  it("says when VOCO heard the entry as a sentence's own words, which the worker leaves", () => {
+    expect(judge("We work.", ["WeWork"])).toEqual({ kind: "kept", heard: "We work" });
+    expect(judge("Us.", ["U.S."])).toEqual({ kind: "kept", heard: "Us" });
+    expect(judge("Us. A.", ["U.S.A."])).toMatchObject({ kind: "unclear", pause: true });
   });
 
   it("teaches a version without the possessive VOCO heard on it", () => {
@@ -207,5 +232,33 @@ describe("Taught versions", () => {
     expect(heardVersion("St. Ives")).toBeNull();
     expect(heardVersion("x".repeat(41))).toBeNull();
     expect(heardVersion("...")).toBeNull();
+  });
+});
+
+describe("a list that changed in the file while a page showed it", () => {
+  const siobhan = { heard: "Shivon", writes: "Siobhán" }, zoe = { heard: "Zoey", writes: "Zoë" };
+  const shown = { words: ["Siobhán", "GitHub"], heard: [siobhan] };
+
+  it("saves exactly what the page asks for when the file is as it was shown", () => {
+    const renamed = { words: ["Siobhán Kelly", "GitHub"], heard: [siobhan] };
+    expect(withChange(shown, renamed, shown)).toEqual(renamed);
+  });
+
+  it("keeps what the file gained, and brings nothing back that it lost", () => {
+    const saved = { words: ["Zoë", "Siobhán"], heard: [zoe, siobhan] };
+    expect(withChange(shown, { ...shown, words: [...shown.words, "Málaga"] }, saved))
+      .toEqual({ words: ["Zoë", "Siobhán", "Málaga"], heard: [zoe, siobhan] });
+    expect(withChange(shown, { ...shown, heard: [siobhan, { heard: "get hub", writes: "GitHub" }] }, saved).words).toEqual(["Zoë", "Siobhán"]);
+    expect(withChange(shown, { ...shown, heard: [] }, saved)).toEqual({ words: ["Zoë", "Siobhán"], heard: [zoe] });
+    // Saving what the page shows again changes nothing in the file.
+    expect(withChange(shown, shown, saved)).toEqual(saved);
+  });
+
+  it("takes an entry away with the versions the file gained for it, and only once", () => {
+    const saved = { words: ["Siobhán", "Siobhán", "Zoë"], heard: [siobhan, zoe, { heard: "Shiv on", writes: "Siobhán" }] };
+    const once = withChange(shown, { words: ["GitHub"], heard: [] }, saved);
+    expect(once.words).toEqual(["Siobhán", "Zoë"]);
+    expect(withChange(shown, { words: ["GitHub"], heard: [] }, { ...saved, words: ["Siobhán", "Zoë"] }))
+      .toEqual({ words: ["Zoë"], heard: [zoe] });
   });
 });

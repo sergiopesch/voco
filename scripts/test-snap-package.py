@@ -53,7 +53,8 @@ def metadata(version="2026.0.64"):
             "command-chain": ["snap/command-chain/gpu-2404-wrapper", "snap/command-chain/desktop-launch"],
             "plugs": [*snap.VOCO_PLUGS, *snap.EXTENSION_APP_PLUGS], "slots": ["panel"],
             "environment": {"VOCO_STREAM_PYTHON": "$SNAP/usr/lib/voco/snap/python3",
-                            "VOCO_STREAM_WORKER": "$SNAP/usr/lib/voco/speech/stream_worker.py"}}},
+                            "VOCO_STREAM_WORKER": "$SNAP/usr/lib/voco/speech/stream_worker.py",
+                            "WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR": "1"}}},
         "plugs": {"desktop": {"mount-host-font-cache": False},
                   **{name: {"interface": "content", "target": f"$SNAP/{name}", "default-provider": provider}
                      for name, provider in snap.EXTENSION_CONTENT_PLUGS.items()}},
@@ -170,6 +171,7 @@ class SnapPackageTest(unittest.TestCase):
             "a second slot": ("    slots: [panel]", "    slots: [panel, spare]"),
             "no login start": ("    autostart: voco-login.desktop\n", ""),
             "another autostart entry": ("autostart: voco-login.desktop", "autostart: voco.desktop"),
+            "WebKit's memory monitor": ('      WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR: "1"\n', ""),
         }
         for name, (old, new) in changes.items():
             self.assertIn(old, template, name)
@@ -258,6 +260,8 @@ class SnapPackageTest(unittest.TestCase):
             "the system bus": lambda data: data["slots"]["panel"].update(bus="system"),
             "another worker": lambda data: data["apps"]["voco"]["environment"].update(
                 VOCO_STREAM_PYTHON="/usr/bin/python3"),
+            "WebKit's memory monitor": lambda data: data["apps"]["voco"]["environment"].pop(
+                "WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR"),
             "a hook with plugs": lambda data: data["hooks"]["configure"].update(plugs=["desktop", "home"]),
             "no login start": lambda data: data["apps"]["voco"].pop("autostart"),
             "another autostart entry": lambda data: data["apps"]["voco"].update(autostart="VOCO.desktop"),

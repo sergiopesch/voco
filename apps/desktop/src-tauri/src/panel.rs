@@ -513,12 +513,18 @@ impl Host for tauri::AppHandle {
     }
 
     fn shortcut_press(&self) {
+        use crate::gnome_shortcut::{note_bus_call, Call};
         crate::trace_hotkey_event("bus_toggle_received", Some("gnome_shortcut"));
-        if crate::gnome_shortcut::note_bus_press() {
-            crate::eval_toggle_with_backend(self, "gnome_shortcut");
-        } else {
-            crate::trace_hotkey_event("bus_toggle_repeat_ignored", Some("gnome_shortcut"));
-        }
+        let app = self.clone();
+        let call = note_bus_call(move |pressed| {
+            crate::eval_press_with_backend(&app, "gnome_shortcut", pressed);
+        });
+        let event = match call {
+            Call::Press => return,
+            Call::Unsettled => "bus_toggle_held_back",
+            Call::SamePress | Call::Repeat => "bus_toggle_repeat_ignored",
+        };
+        crate::trace_hotkey_event(event, Some("gnome_shortcut"));
     }
 
     fn toggle(&self) {
@@ -573,8 +579,8 @@ fn handle(
         return Ok(Some((companion_asks_for_work(),).to_variant()));
     }
     if method == "Toggle" && toggle_admitted() {
-        // Answered whatever the press did, a repeat included: the shortcut's
-        // command falls back to `voco --toggle` only when this call fails.
+        // Answered whatever the press did, a repeat included: after any error
+        // the shortcut's command runs `voco --toggle`.
         host.shortcut_press();
         return Ok(None);
     }

@@ -82,6 +82,17 @@ export function keptVersions(words: readonly string[], heard: readonly HeardVers
   return heard.filter(version => entryOf(words, version.writes) !== -1);
 }
 
+/** What React keeps each row of a list by: its text and, for a text listed
+ * again, as only a list written by hand can hold, its place as well. */
+export function rowKeys(texts: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return texts.map((text, index) => {
+    if (seen.has(text)) return `${text}\n${index}`;
+    seen.add(text);
+    return text;
+  });
+}
+
 /** The list without the entry at `index`, and the versions without its own. */
 export function withoutEntry(words: readonly string[], heard: readonly HeardVersion[], index: number) {
   const remaining = words.filter((_, at) => at !== index);
@@ -91,12 +102,45 @@ export function withoutEntry(words: readonly string[], heard: readonly HeardVers
   };
 }
 
+/** `list` without `items`, each taken out once. */
+function without<T extends string | HeardVersion>(list: readonly T[], items: readonly T[]): T[] {
+  const left = new Map<string, number>();
+  for (const item of items) left.set(itemKey(item), (left.get(itemKey(item)) ?? 0) + 1);
+  return list.filter(item => {
+    const count = left.get(itemKey(item)) ?? 0;
+    if (count) left.set(itemKey(item), count - 1);
+    return !count;
+  });
+}
+
+function itemKey(item: string | HeardVersion): string {
+  return typeof item === "string" ? item : `${item.heard}\n${item.writes}`;
+}
+
+/** The change from `shown` to `wanted`, made to `saved`. */
+function changed<T extends string | HeardVersion>(shown: readonly T[], wanted: readonly T[], saved: readonly T[]): T[] {
+  if (saved.length === shown.length && saved.every((item, at) => itemKey(item) === itemKey(shown[at]!))) return [...wanted];
+  return [...without(saved, without(shown, wanted)), ...without(wanted, shown)];
+}
+
+interface WordList { words: readonly string[]; heard: readonly HeardVersion[] }
+
+/** The saved list with the change the person made to the one a page showed. The
+ * settings file may have changed since, as by hand, and keeps what it gained. */
+export function withChange(shown: WordList, wanted: WordList, saved: WordList) {
+  const words = changed(shown.words, wanted.words, saved.words);
+  const heard = changed(shown.heard, wanted.heard, saved.heard);
+  // An entry that goes takes every version of it, the page's or not.
+  return { words, heard: without(shown.words, wanted.words).length ? keptVersions(words, heard) : heard };
+}
+
 /** What the recognizer wrote, as a version VOCO could learn: `shown` without
  * the punctuation around it, and `text` without a pause's comma inside as well,
- * which the worker never joins words across. Null when it can't be one. */
-export function heardVersion(transcript: string): { shown: string; text: string } | null {
+ * which the worker never joins words across, nor the full stops when the entry
+ * is `dotted`, listed with one. Null when it can't be one. */
+export function heardVersion(transcript: string, dotted = false): { shown: string; text: string } | null {
   const shown = transcript.normalize("NFC").replace(/\s+/g, " ").replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu, "");
-  const text = shown.replace(/[,;:] /g, " ");
+  const text = shown.replace(dotted ? /[,;:] |\. ?/g : /[,;:] /g, " ");
   return text && HEARD.test(text) && [...text].length <= MY_WORDS_MAX_CHARS
     && termWords(text).length <= MY_WORDS_MAX_WORDS ? { shown, text } : null;
 }
@@ -121,6 +165,9 @@ export type CheckOutcome =
   | { kind: "nothing" }
   /** `pause` when VOCO heard the entry's words with a pause between them. */
   | { kind: "unclear"; heard: string; pause?: boolean }
+  /** VOCO heard the entry's letters as words that hold a sentence together,
+   * such as "we work" for WeWork, which the worker leaves as they are. */
+  | { kind: "kept"; heard: string }
   /** VOCO heard only some words of a longer entry. */
   | { kind: "partial"; heard: string }
   | { kind: "teach"; heard: string; teaching: Teaching }
@@ -137,22 +184,30 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   const said = transcript.trim();
   if (!said || said === "(no speech detected)") return { kind: "nothing" };
   if (writesEntry(said, entry)) return { kind: "right" };
-  const heardAs = heardVersion(said);
+  const heardAs = heardVersion(said, entry.includes("."));
   if (!heardAs) return { kind: "unclear", heard: said };
   const { shown } = heardAs;
   // A possessive belongs to the sentence, not the word.
   const version = /['’]s$/u.test(heardAs.text) && !/['’]s$/u.test(entry) ? heardAs.text.slice(0, -2) : heardAs.text;
-  // The entry's own words, which the worker didn't join across a pause.
-  if (myWordsKey(version) === myWordsKey(entry)) return { kind: "unclear", heard: shown, pause: true };
+  // The entry's own words, which the worker didn't join across a pause, or left
+  // because a sentence uses them (SENTENCE_WORDS in mywords.py).
+  if (myWordsKey(version) === myWordsKey(entry)) {
+    return shown.includes(version) ? { kind: "kept", heard: shown } : { kind: "unclear", heard: shown, pause: true };
+  }
   const allEveryday = (text: string) => termWords(text).every(word => everyday(plainWord(word)));
-  // A version never spans a pause: the worker wouldn't join it there.
+  // A version never spans a pause or a full stop: the worker wouldn't join it
+  // there. So with a stop heard, only the one misheard word can be taught, even
+  // an everyday one, but never an initial, which would change that letter
+  // everywhere.
   const unbroken = (text: string) => shown.includes(text);
   const misheard = mishearing(entry, version);
   let teaching: Teaching;
-  if (misheard && !allEveryday(misheard.heard) && unbroken(misheard.heard)) teaching = { ...misheard, everyday: false };
+  if (misheard && unbroken(misheard.heard) && (shown.includes(".") ? misheard.heard.length > 1 : !allEveryday(misheard.heard))) {
+    teaching = { ...misheard, everyday: allEveryday(misheard.heard) };
+  }
   // Taught whole, a part of a longer entry would add the words VOCO missed.
   else if (!misheard && termWords(version).length < termWords(entry).length) return { kind: "partial", heard: shown };
-  else if (!unbroken(version)) return { kind: "unclear", heard: shown, pause: true };
+  else if (!unbroken(version)) return { kind: "unclear", heard: shown, pause: /[,;:] /.test(shown) };
   else teaching = { heard: version, writes: entry, everyday: allEveryday(version) };
   // Every way the list already matches, and what each writes: entries,
   // versions, and each version of one word inside the entries with it. The new

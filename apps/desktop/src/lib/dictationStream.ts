@@ -4,7 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
-export type DesktopStreamEvent = "appended" | "revised" | "deferred";
+/** "unread" is a deferral because no app has read the paste before. */
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -49,6 +50,19 @@ export function desktopChunk(suffix: string): string {
  * cadence of recognition. Counted in audio, so it can't fire while the worker
  * catches up on speech it hasn't recognized yet. */
 const QUIET_RELEASE_S = 0.75;
+
+/** Recognition that falls this far behind the voice isn't keeping up with it. */
+const BACKLOG_LIMIT_S = 3;
+
+/** A worker answers the start at once, unless it must load the speech model
+ * first: VOCO has just started, the last worker died, or other programs hold
+ * the processors and Rust starts one with a single thread. Speech waits for
+ * that this long, at most 12 MB of samples at 48 kHz: the computer is reading a
+ * file, not falling behind. */
+const LOADING_LIMIT_S = 60;
+
+/** When the person is told that their words wait for the model. */
+const LOADING_NOTICE_S = 3;
 
 /** Whether text ends a sentence: its last character is . ? ! or …, perhaps
  * followed by closing quotes or brackets. Stop leaves a space after one; a text
@@ -125,7 +139,13 @@ export class DictationStream {
   private rate = 16000;
   private captureRate: number | null = null;
   private queuedSeconds = 0;
-  private session = crypto.randomUUID();
+  // Until the worker answers the start. The speech that waited for that answer
+  // may still be queued: `carried` is how much of it recognition hasn't caught
+  // up on, and never rises again.
+  private loading = true;
+  private carried = 0;
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  readonly session = crypto.randomUUID();
   private seq = 0;
   private ending = false;
   private latest = "";
@@ -153,12 +173,14 @@ export class DictationStream {
   private qualityDropped = 0;
   private quietSamples = 0;
   private released = false;
+  // No app has read the last paste, so the words after it wait.
+  private unread = false;
   // After a recognition failure, finish() types what was recognized and not
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
   private revised = false;
-  private signalFailure: () => void = () => {};
-  private readonly failed = new Promise<void>((resolve) => { this.signalFailure = resolve; });
+  private endWait: () => void = () => {};
+  private readonly waitEnded = new Promise<void>((resolve) => { this.endWait = resolve; });
 
   private quality(event: string, fields: Record<string, number | boolean | string | null> | (() => Record<string, number | boolean | string | null>) = {}) {
     if (!this.recordDeliveryQuality) return;
@@ -207,6 +229,30 @@ export class DictationStream {
     private spacesInsidePastes = false,
   ) {
     this.schedule("start");
+    this.timers = [
+      setTimeout(() => { if (!this.failure) this.onPreview("loading"); }, LOADING_NOTICE_S * 1000),
+      // After Stop no more speech comes, so the backlog alone would never end the wait.
+      setTimeout(() => this.failLoading(), LOADING_LIMIT_S * 1000),
+    ];
+  }
+
+  private failLoading() {
+    this.fail(new Error("The speech model is still loading. Wait a minute, then start again."), "loading_limit");
+  }
+
+  private failBacklog() {
+    this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
+  }
+
+  /** After Stop no more speech comes to measure recognition by, so the clock
+   * does: what waited for the model gets as long as it took to say. If more than
+   * three seconds of it are left then, recognition isn't keeping up, and VOCO
+   * stops instead of typing for minutes into whatever has the keyboard. */
+  private limitCatchUp() {
+    if (this.loading || !this.ending || this.queuedSeconds <= BACKLOG_LIMIT_S) return;
+    this.timers.push(setTimeout(() => {
+      if (this.queuedSeconds > BACKLOG_LIMIT_S) this.failBacklog();
+    }, this.queuedSeconds * 1000));
   }
 
   private fail(error: unknown, reason = "transport_failed", kind: "recognition" | "delivery" = "recognition") {
@@ -220,7 +266,7 @@ export class DictationStream {
       this.failure = failure;
       this.revised = reason === "prefix_revision";
       this.dropPacket();
-      this.signalFailure();
+      this.endWait();
     }
     void invoke("speech_stream", {
       request: { op: "diagnostic", reason, session: this.session, dictation_session_id: this.dictationSessionId },
@@ -246,8 +292,12 @@ export class DictationStream {
     const queuedAt = performance.now();
     const seconds = (audio?.length ?? 0) / rate;
     this.queuedSeconds += seconds;
-    if (this.queuedSeconds > 3) {
-      this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
+    if (this.loading && this.queuedSeconds > LOADING_LIMIT_S) {
+      this.failLoading();
+      return;
+    }
+    if (!this.loading && this.queuedSeconds > this.carried + BACKLOG_LIMIT_S) {
+      this.failBacklog();
       return;
     }
     const sampleStart = this.enqueuedSamples;
@@ -271,6 +321,10 @@ export class DictationStream {
           throw new Error("Unexpected recognizer response");
         }
         this.respondedSamples += audio?.length ?? 0;
+        if (op === "start") {
+          this.loading = false;
+          this.carried = this.queuedSeconds;
+        }
         if (op === "finish") this.finishResponded = true;
         if (op === "push" && (response.text === null || response.text === this.latest)) this.quiet(audio?.length ?? 0);
         if (response.text === null) return;
@@ -305,6 +359,9 @@ export class DictationStream {
         this.fail(error, phase);
       } finally {
         this.queuedSeconds -= seconds;
+        this.carried = Math.min(this.carried, this.queuedSeconds);
+        if (op !== "push") this.timers.forEach(clearTimeout);
+        if (op === "start") this.limitCatchUp();
       }
     });
   }
@@ -350,6 +407,7 @@ export class DictationStream {
           this.committedSeq = hypothesisSeq;
           this.committedHypothesisCount = hypothesisCount;
           this.committed = target;
+          this.unread = false;
           this.quality("delivery_dispatched", () => ({
             delivery_seq: deliverySeq, hypothesis_seq: hypothesisSeq,
             duration_ms: performance.now() - started,
@@ -361,12 +419,16 @@ export class DictationStream {
       } catch (error) {
         const outcome = insertionOutcome(error);
         this.quality("delivery_failed", { delivery_seq: this.activeDeliverySeq, outcome });
+        this.unread = outcome === "no-mutation" && (error as Partial<InsertionError>).heldBack === "unread";
         if (outcome === "no-mutation") {
           // Nothing was typed, so the whole suffix stays pending for the next
           // hypothesis or Stop. Text that may have been typed is never replayed.
           this.pendingSince = pendingSince ?? this.pendingSince;
           this.activeDeliverySeq = null;
-          this.onPreview("deferred");
+          // Nor may it wait for more words: another quiet stretch tries again.
+          this.quietSamples = 0;
+          this.released = false;
+          this.onPreview(this.unread ? "unread" : "deferred");
         } else {
           this.deliveryUncertain = outcome === "uncertain";
           this.failedDeliverySeq = this.activeDeliverySeq;
@@ -431,7 +493,7 @@ export class DictationStream {
     this.rate = rate;
     // Ten bounded requests per second amortize JSON/IPC work on busy desktops.
     // This adds at most 100 ms of packet collection; Stop flushes the tail below.
-    // The independent three-second backlog limit and sample accounting remain.
+    // The independent backlog limits and sample accounting remain.
     const count = Math.round(rate * 0.1);
     let offset = 0;
     // Fill only one packet at a time. Splicing a complete callback repeatedly
@@ -452,17 +514,29 @@ export class DictationStream {
     const tail = this.takePacket();
     if (tail) this.schedule("push", tail);
     this.schedule("finish");
+    this.limitCatchUp();
   }
 
   cancel() {
     if (this.cancelled) return;
     this.cancelled = true;
     this.dropPacket();
+    this.timers.forEach(clearTimeout);
+    // The start may be answered only once the model has loaded, minutes later.
+    if (this.loading) this.endWait();
     this.pending = this.pending.then(async () => {
       await invoke("speech_stream", { request: { op: "cancel", session: this.session, seq: this.seq++, dictation_session_id: this.dictationSessionId } }).catch(() => {});
       await this.delivery;
       this.terminal();
     });
+  }
+
+  /** For a dictation that ends without finish(): the words that waited for an
+   * app to take the last paste, once a paste in flight is over. None where
+   * recognition revised them. */
+  async waiting(): Promise<string> {
+    await this.delivery;
+    return this.unread && !this.revised ? this.latest.slice(this.committed.length) : "";
   }
 
   /** Rejects only for recognition failures, with a RecognitionFailure.
@@ -472,10 +546,10 @@ export class DictationStream {
    * A recognition failure first lets the words recognized before it go out,
    * as the final text does: every push returned only words no later one could
    * change. Words that recognition revised are the exception, and stay
-   * untyped. A failure also ends the wait for the worker, which may never
-   * answer. */
+   * untyped. A failure, or a cancel before the start is answered, also ends the
+   * wait for the worker, which may never answer. */
   async finish(): Promise<{ undelivered: string; uncertain: boolean; complete: boolean; text: string }> {
-    await Promise.race([this.pending, this.failed]);
+    await Promise.race([this.pending, this.waitEnded]);
     await this.delivery;
     if (this.failure && !this.revised && !this.cancelled) {
       this.salvaging = true;

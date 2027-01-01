@@ -24,7 +24,7 @@ export interface DesktopCaptureTailEnv {
   nativeCaptureRef: Ref<NativeCaptureSession | null>;
   cancelledRef: Ref<string | null>;
   recordingSampleRate: () => number;
-  stopRecording: () => void;
+  stopAtLimit: () => void;
   persistNativeRetainedSource: (
     native: NativeCaptureSession,
     outcome: NativeCaptureTerminalOutcome,
@@ -89,7 +89,7 @@ export function createDesktopCaptureTail(env: DesktopCaptureTailEnv) {
       env.traceDictationEvent("dictation_recording_limit_reached", {
         durationMs: maxAudioSeconds * 1000,
       }).catch(() => {});
-      void env.stopRecording();
+      env.stopAtLimit();
     }
     return appendResult.appendedSampleCount;
   }

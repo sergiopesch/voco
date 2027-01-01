@@ -45,7 +45,7 @@ try {
         // The Snap Store's VOCO, whose last screen always shows GNOME's setup.
         if (new URLSearchParams(location.search).get('store') === '1') window.nativeHandlers.storeUpdates = () => true;
         window.nativeHandlers.getDesktopInputStatus = () => ({ available: true, detail: '' });
-        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'other-desktop', detail: 'Use the VOCO tray menu for status and Stop.', canEnable: false });
+        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'other-desktop', detail: "VOCO's live panel is only for GNOME. You don't need it on this desktop.", canEnable: false });
         window.nativeHandlers.saveConfigPatch = ([patch]) => {
             if (window.failNextSave) {
                 window.failNextSave = false;
@@ -185,11 +185,31 @@ try {
     await page.locator('.voco-words-name').getByRole('button', { name: /^Say it/ }).click();
     await result().getByText('The check couldn’t finish.').waitFor();
     assert.ok(Date.now() - failedAt < 3000, 'A failed start is reported at once');
-    await result().getByText('Initial preview failure', { exact: false }).waitFor();
+    await result().getByText('Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings.', { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.calls.filter(call => call[0] === 'showNotification').length), 0);
     assert.deepEqual(await page.evaluate(() => ({ status: window.store.getState().status, error: window.store.getState().error })),
         { status: 'idle', error: null });
     results.push({ case: 'a-failed-start-is-reported-in-place', passed: true });
+
+    // The screen locks after the check shows "starting" and before its
+    // microphone opens: none opens behind the lock, and the check just ends.
+    const streams = () => page.evaluate(() => window.streamRequests || 0);
+    const before = await streams();
+    await page.evaluate(() => {
+        const held = new Promise(resolve => { window.releaseRecordingAccess = resolve; });
+        window.nativeHandlers.recordingAccess = async () => { await held; return { allowed: true }; };
+    });
+    await page.locator('.voco-words-name').getByRole('button', { name: /^Say it/ }).click();
+    await page.waitForFunction(() => window.store.getState().status === 'starting');
+    // The check looks for its start every 50 ms.
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } }));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => { window.releaseRecordingAccess(); delete window.nativeHandlers.recordingAccess; });
+    await page.waitForFunction(() => window.store.getState().status === 'idle');
+    assert.equal(await streams(), before, 'A lock as the check starts opened the microphone');
+    await result().getByText('VOCO didn’t hear anything.').waitFor();
+    results.push({ case: 'a-lock-as-a-check-starts-opens-no-microphone', passed: true });
 
     // Anything else is theirs to type, and checks the same way.
     const more = page.getByRole('textbox', { name: 'Anything else VOCO should know?' });
@@ -274,6 +294,98 @@ try {
     assert.deepEqual(await saves(), []);
     await shot('setup-ready-skipped');
     results.push({ case: 'skip-saves-nothing-and-says-where-to-come-back', passed: true });
+
+    // The last screen names the shortcut, so it is also pressed before Done:
+    // the first press hides setup, the next dictates. Neither that dictation
+    // nor a start VOCO refuses takes the passed voice test back, so Done
+    // finishes setup once the launcher brings it up again.
+    const press = () => page.evaluate(() => { window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'shortcut' } }); });
+    const reopen = async () => {
+        await page.evaluate(() => {
+            window.nativeHandlers.takeLauncherActivation = () => { const opened = window.launched; window.launched = false; return Boolean(opened); };
+            window.launched = true;
+            window.listeners['voco:activate']({ payload: null });
+        });
+        await page.locator('.voco-setup').waitFor();
+    };
+    for (const available of [true, false]) {
+        await load({ config: { myWords: ['Siobhán Kelly'] } });
+        await page.evaluate(available => {
+            window.nativeHandlers.getDesktopPasteStatus = () => ({ enabled: true, available, streamingEnabled: true, detail: 'VOCO can’t type yet.' });
+            window.nativeHandlers.pasteDesktopText = () => ({ outcome: 'dispatched', pasteMetrics: null });
+            window.heardNext = 'Words for the editor.';
+        }, available);
+        await page.getByRole('button', { name: 'Continue', exact: true }).click();
+        await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+        await press();
+        await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+        await press();
+        if (available) {
+            await page.waitForFunction(() => window.store.getState().status === 'recording');
+            await page.evaluate(() => {
+                const loud = Float32Array.from({ length: 1600 }, (_, i) => Math.sin(i / 20) * 0.2);
+                window.captureWorklet.port.onmessage({ data: { type: 'samples', data: loud } });
+            });
+            await press();
+            await page.waitForFunction(() => window.store.getState().status === 'idle');
+            assert.ok(await pastes() > 0, 'The dictation pasted its words');
+        } else {
+            await page.waitForFunction(() => window.calls.some(call => call[0] === 'showNotification' && call[1] === 'Dictation setup incomplete'));
+        }
+        await reopen();
+        await page.getByText('Voice test complete.', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Done', exact: true }).click();
+        await page.waitForFunction(() => window.store.getState().surface === 'hidden', null, { timeout: 3000 })
+            .catch(() => assert.fail(`Done did nothing after ${available ? 'a dictation' : 'a refused start'} from the shortcut`));
+        assert.deepEqual(await saves(), [{ onboardingCompleted: true }]);
+    }
+    results.push({ case: 'done-finishes-setup-after-a-dictation-from-the-shortcut', passed: true });
+
+    // A start from the shortcut whose microphone fails puts that voice test in
+    // doubt. Setup says what went wrong and offers the test and the microphone
+    // again, and a test that passes leads straight back to Done.
+    const lastScreen = async () => {
+        await load({ config: { myWords: ['Siobhán Kelly'] } });
+        await page.getByRole('button', { name: 'Continue', exact: true }).click();
+        await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    };
+    await lastScreen();
+    await page.evaluate(() => {
+        window.nativeHandlers.getDesktopPasteStatus = () => ({ enabled: true, available: true, streamingEnabled: true, detail: '' });
+        window.failNextStream = true;
+    });
+    await press();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await press();
+    await page.waitForFunction(() => window.store.getState().status === 'error');
+    await reopen();
+    await page.getByRole('alert').filter({ hasText: 'Microphone could not be read; it may be busy.' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 0);
+    const enabledButtons = () => page.locator('.voco-setup button:enabled').allInnerTexts();
+    assert.deepEqual(await enabledButtons(), ['Change microphone', 'Test again'], 'A microphone that failed left setup no way on');
+    await shot('setup-microphone-failed-after-words');
+    await page.evaluate(() => { window.heardNext = 'This is my voice, typed.'; });
+    await page.getByRole('button', { name: 'Test again', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().status === 'recording');
+    await page.evaluate(() => window.say());
+    await page.getByRole('button', { name: 'Finish test', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    assert.deepEqual(await saves(), [{ onboardingCompleted: true }]);
+    results.push({ case: 'a-microphone-that-fails-after-the-words-step-can-be-tested-again', passed: true });
+
+    // Done's own save can fail, as on a full disk: setup says why, and Done saves again.
+    await lastScreen();
+    await page.evaluate(() => { window.failNextSave = true; });
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: 'No space left on device' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 1, 'A save that failed once took Done away');
+    await shot('setup-done-not-saved');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    assert.deepEqual(await saves(), [{ onboardingCompleted: true }]);
+    results.push({ case: 'done-saves-again-after-a-failed-save', passed: true });
 
     // A fresh install's panel loads at the next login. Until then the focused
     // app also gets the shortcut, so the last screen leads with that and the fix.

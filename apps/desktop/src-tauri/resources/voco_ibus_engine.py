@@ -13,6 +13,7 @@ from __future__ import annotations
 import signal
 import secrets
 import time
+import unicodedata
 from typing import Any, Optional
 
 import gi
@@ -132,6 +133,13 @@ SHIFTED_KEYVAL_NAMES = {
     "question": "slash",
     "asciitilde": "grave",
 }
+# The evdev codes, which IBus sends beside each keysym, of the keys that type
+# these characters on a US keyboard, by the character's own keysym.
+US_KEYCODES = {
+    ord(character): code
+    for first, row in ((2, "1234567890"), (16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm"))
+    for code, character in enumerate(row, first)
+}
 SENSITIVE_INPUT_HINT_MASK = int(IBus.InputHints.PRIVATE) | int(
     getattr(IBus.InputHints, "HIDDEN_TEXT", 0)
 )
@@ -197,7 +205,9 @@ class VocoCoordinator:
         self.trigger_to_deliver = None
         return {"armed": armed, "trigger": trigger}
 
-    def consume_shortcut(self, engine: "VocoEngine", keyval: int, state: int) -> bool:
+    def consume_shortcut(
+        self, engine: "VocoEngine", keyval: int, state: int, keycode: int = 0
+    ) -> bool:
         key = int(IBus.keyval_to_lower(keyval))
         if int(state) & int(IBus.ModifierType.RELEASE_MASK):
             if key in self.consumed_shortcut_keys:
@@ -208,7 +218,7 @@ class VocoCoordinator:
                      and engine is self.focused_engine and engine.focus_active
                      and engine.can_accept_preedit)
         if key in self.consumed_shortcut_keys:
-            if available and any(_matches_session_hotkey(keyval, state, hotkey, self.dictating)
+            if available and any(_matches_session_hotkey(keyval, state, hotkey, self.dictating, keycode)
                                  for hotkey in self.shortcut_specs):
                 return True  # A held matching chord must not create another toggle.
             # A lost release must never capture later ordinary typing, a changed
@@ -217,7 +227,7 @@ class VocoCoordinator:
         if not available:
             return False
         for hotkey in self.shortcut_specs:
-            if _matches_session_hotkey(keyval, state, hotkey, self.dictating):
+            if _matches_session_hotkey(keyval, state, hotkey, self.dictating, keycode):
                 token = secrets.token_hex(24)
                 self.trigger_to_deliver = {"triggerId": token,
                                            "mode": "dictation"}
@@ -278,8 +288,8 @@ class VocoEngine(IBus.Engine):
         self._voco_content_type_revision: Optional[int] = None
         self._voco_destroyed = False
 
-    def do_process_key_event(self, keyval: int, _keycode: int, state: int) -> bool:
-        return self.coordinator.consume_shortcut(self, keyval, state)
+    def do_process_key_event(self, keyval: int, keycode: int, state: int) -> bool:
+        return self.coordinator.consume_shortcut(self, keyval, state, keycode)
 
     def do_focus_in(self) -> None:
         self._enter_focus(("legacy",))
@@ -582,6 +592,21 @@ def _event_shortcut_keyval(keyval: int) -> int:
     return int(IBus.keyval_to_lower(keyval))
 
 
+def _types_other_script_on(keyval: int, keycode: int, expected_keyval: int) -> bool:
+    """A layout without Latin letters types its own on the shortcut's key, and
+    the armed engine keeps every other route from taking it there. A Latin
+    layout names its keys itself, wherever they are."""
+    if keycode != US_KEYCODES.get(expected_keyval):
+        return False
+    character = IBus.keyval_to_unicode(keyval)
+    return (
+        len(character) == 1
+        and unicodedata.category(character)[0] in "LMN"
+        and not character.isascii()
+        and not unicodedata.name(character, "LATIN").startswith("LATIN")
+    )
+
+
 def session_control_hotkey_specs(
     dictation_hotkey: str,
 ) -> tuple[tuple[frozenset[str], int], ...]:
@@ -594,6 +619,7 @@ def _matches_session_hotkey(
     state: int,
     expected: tuple[frozenset[str], int],
     shift_may_be_vocos: bool = False,
+    keycode: int = 0,
 ) -> bool:
     actual_modifiers = _event_shortcut_modifiers(state)
     if actual_modifiers is None:
@@ -602,7 +628,8 @@ def _matches_session_hotkey(
     return (
         (actual_modifiers == expected_modifiers
          or shift_may_be_vocos and actual_modifiers == expected_modifiers | {"shift"})
-        and _event_shortcut_keyval(keyval) == expected_keyval
+        and (_event_shortcut_keyval(keyval) == expected_keyval
+             or _types_other_script_on(keyval, keycode, expected_keyval))
     )
 
 

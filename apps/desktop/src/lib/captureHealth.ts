@@ -44,7 +44,7 @@ export function monitorCaptureHealth({
 
   for (const track of tracks) {
     if (track.muted) mutedSince.set(track, startedAt);
-    const ended = () => interrupt("The microphone disconnected or stopped capturing audio.");
+    const ended = () => interrupt("The microphone was disconnected or stopped working. Check its connection, then try again.");
     const mute = () => mutedSince.set(track, now());
     const unmute = () => mutedSince.delete(track);
     track.addEventListener("ended", ended);
@@ -61,11 +61,11 @@ export function monitorCaptureHealth({
     if (disposed) return;
     const current = now();
     if (tracks.length === 0 || tracks.some((track) => track.readyState === "ended")) {
-      interrupt("The microphone disconnected or stopped capturing audio.");
+      interrupt("The microphone was disconnected or stopped working. Check its connection, then try again.");
     } else if ([...mutedSince.values()].some((since) => current - since >= muteTimeoutMs)) {
-      interrupt("The microphone stopped providing audio while muted by the system.");
+      interrupt("Your system has muted the microphone. Check your sound settings, then try again.");
     } else if (current - lastSampleAt >= sampleTimeoutMs) {
-      interrupt("Audio capture stopped responding.");
+      interrupt("The microphone sent no audio. Check its connection and your sound settings, then try again.");
     } else if (current - startedAt >= maximumDurationMs) {
       dispose();
       onDurationLimit();

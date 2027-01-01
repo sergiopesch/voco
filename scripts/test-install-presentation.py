@@ -52,6 +52,8 @@ body = '''
 VOCO_TERMINAL_COLUMNS="$3"
 VOCO_DOWNLOAD_DIR=$(mktemp -d)
 if [[ "$4" == resume ]]; then head -c 262144 "$5" > "$VOCO_DOWNLOAD_DIR/package"; fi
+# Every write to /dev/full fails as on a full disk.
+if [[ "$4" == no-room ]]; then ln -s /dev/full "$VOCO_DOWNLOAD_DIR/package"; fi
 voco_download "VOCO download" "$VOCO_DOWNLOAD_DIR/package" "$1"
 sha256sum "$VOCO_DOWNLOAD_DIR/package"
 '''
@@ -61,7 +63,7 @@ try:
         root = Path(folder)
         payload = root / 'payload'
         payload.write_bytes(PAYLOAD)
-        for case in ['tty', 'narrow', 'redirected', 'no-color', 'plain', 'dumb', 'failure', 'connection-failure', 'resume', 'cancel']:
+        for case in ['tty', 'narrow', 'redirected', 'no-color', 'plain', 'dumb', 'failure', 'connection-failure', 'no-room', 'resume', 'cancel']:
             case_dir = root / case
             case_dir.mkdir()
             env = {**os.environ, 'TMPDIR': str(case_dir), 'TERM': 'xterm-256color'}
@@ -111,9 +113,9 @@ try:
                         process.kill()
                         process.wait()
                     os.close(master)
-            expected = 8 if case == 'failure' else 4 if case == 'connection-failure' else 130 if case == 'cancel' else 0
+            expected = 8 if case == 'failure' else 4 if case == 'connection-failure' else 3 if case == 'no-room' else 130 if case == 'cancel' else 0
             assert code == expected, (case, code, data.decode(errors='replace'))
-            if case not in ['failure', 'connection-failure', 'cancel']:
+            if case not in ['failure', 'connection-failure', 'no-room', 'cancel']:
                 assert hashlib.sha256(PAYLOAD).hexdigest().encode() in data, case
                 assert re.search(rb'2\.0 MiB received .* \d+s', data), case
             if case in ['redirected', 'no-color', 'plain', 'dumb']:
@@ -128,11 +130,13 @@ try:
             if case == 'resume':
                 assert 262144 in ranges, ranges
             files = list(case_dir.iterdir())
-            if case in ['failure', 'connection-failure']:
-                assert (b'This release file is unavailable.' if case == 'failure' else b'Check your connection and run the installer again.') in data
+            if case in ['failure', 'connection-failure', 'no-room']:
+                assert (b'This release file is unavailable.' if case == 'failure' else b"It couldn't be saved in " + os.fsencode(case_dir)
+                        if case == 'no-room' else b'Check your connection and run the installer again.') in data, data
                 assert len(files) == 1 and files[0].suffix == '.log', files
                 assert files[0].stat().st_mode & 0o777 == 0o600
                 if case == 'failure': assert '404' in files[0].read_text()
+                if case == 'no-room': assert b'TMPDIR=/var/tmp bash voco-install' in data and b'connection' not in data, data
             else:
                 assert not files, (case, files)
             print(f'PASS {case}', flush=True)

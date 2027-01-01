@@ -15,13 +15,16 @@ export const BIND_BY_HAND = {
 } as const;
 export type BindByHand = keyof typeof BIND_BY_HAND;
 
-function anyApp(byHand: BindByHand | null): string {
-  const how = byHand
+function bindStep(byHand: BindByHand | null): string {
+  return byHand
     ? `add ${BIND_BY_HAND[byHand].files.map(({ file, lines }) =>
       `${lines.length === 1 ? "a line" : "lines"} such as ${lines.join(" and ")} to ${file}`).join(", or ")}`
     : "assign the command voco --toggle to a shortcut in your desktop's keyboard settings";
-  return `To dictate into other apps, start dictation from the tray or ${how}.`;
 }
+
+/** What the person presses where only their desktop's binding reaches VOCO,
+ *  which never learns the key, nor whether they have bound one yet. */
+export const BOUND_KEY = "the key you bind to voco --toggle";
 
 /** config.rs's DEFAULT_HOTKEY, for a config that hasn't loaded yet. */
 export const DEFAULT_HOTKEY = "Super+X";
@@ -43,28 +46,48 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
   // Where only a desktop binding reaches VOCO, the saved shortcut isn't the
   // keys the person presses, so nothing names it as theirs.
   const desktopBinding = current.route === "desktop-binding";
+  const keys = desktopBinding ? null : hotkey;
   const byHand = current.byHand ?? null;
+  // About the desktop, not the keys: it holds for a shortcut only just saved.
+  const trayStart = observation?.trayStart !== false;
+  const waitsFor = desktopInput?.shortcutWaitsFor;
+  const anyApp = !trayStart && waitsFor === "login"
+    ? `${desktopInput?.detail} Until then, you can ${bindStep(byHand)}.`
+    : `To dictate into other apps, ${trayStart ? "start dictation from the tray or " : ""}${bindStep(byHand)}.`;
+  const start = trayStart ? "Start dictation from the tray." : "Shortcut help says how to start dictation.";
+  const press = (key: string) => `Click where you want the text, then press ${key}. VOCO's bars move once it is listening.`;
   return {
     available,
     unavailable: current.state === "unavailable",
     /** The keys to show as the shortcut; null where VOCO can't know them. */
-    keys: desktopBinding ? null : hotkey,
+    keys,
     /** Sway or Hyprland: a desktop binding is a line of its configuration. */
     byHand,
     instruction: desktopInput?.available === false
       ? `Desktop setup needed. ${desktopInput.detail}`
-      : desktopBinding
-      ? available ? "Press your desktop's shortcut to dictate at your cursor." : "Start dictation from the tray."
       : available
-      ? `Press ${hotkey} to dictate at your cursor.`
-      : `Shortcut configured: ${hotkey}. Start dictation from the tray.`,
+      ? `Press ${keys ?? BOUND_KEY} to dictate at your cursor.`
+      : desktopBinding
+      ? start
+      : `Shortcut configured: ${hotkey}. ${start}`,
+    /** The notice after Hide to tray: what starts a dictation now. Null where
+     *  nothing does yet: setup's last screen or, for someone who hasn't seen it
+     *  since the start, Rust's own notice says what it waits for. */
+    ready: available ? press(keys ?? BOUND_KEY)
+      : trayStart ? "Click where you want the text, then choose Start dictation in the VOCO tray menu."
+      : waitsFor ? null
+      : press(BOUND_KEY),
     detail: current.detail,
     // Text is pasted into the focused app whichever route starts dictation.
     setup: current.state === "focus-required"
-      ? `The optional VOCO Dictation input source handles this shortcut only in supported text fields. ${anyApp(byHand)}`
-      : !available && !desktopBinding
-        ? anyApp(byHand)
-        : null,
+      ? `The optional VOCO Dictation input source handles this shortcut only in supported text fields. ${anyApp}`
+      : available
+      // Rust's detail there ends with "or whether you have set one."
+      ? desktopBinding ? `If you haven't, ${bindStep(byHand)}.` : null
+      // The route's own detail already says how to bind a key.
+      : desktopBinding
+      ? trayStart ? "You can also start dictation from the tray." : null
+      : anyApp,
   };
 }
 

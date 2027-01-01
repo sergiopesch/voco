@@ -12,7 +12,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const CLAIM_TTL: Duration = Duration::from_secs(2);
-const SESSION_TTL: Duration = Duration::from_secs(600);
+/// How long a claimed field takes text, here and in content.js. The recording's
+/// 600 seconds start after the claim and its final words follow its end, so
+/// this leaves a minute for both.
+const SESSION_TTL: Duration = Duration::from_secs(660);
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How many requests VOCO stopped waiting for are remembered at once. A tab's
 /// receipt comes before its next trigger, so it takes that many tabs, each
@@ -828,6 +831,28 @@ mod tests {
         assert_eq!(status.committed_character_count, 4);
         assert!(status.engine_active && status.ownership_intact);
         assert_eq!(status.finalization_outcome, None);
+    }
+    #[test]
+    fn the_last_words_of_the_longest_recording_reach_the_field() {
+        let (broker, mut browser, rx) = fixture();
+        let id = trigger(&mut browser, &rx);
+        claim(&broker, &mut browser, id);
+        let claimed = |ago| {
+            let mut state = broker.shared.state.lock().unwrap();
+            state.session.as_mut().unwrap().issued = Instant::now() - Duration::from_secs(ago);
+        };
+        // The field is claimed before the microphone opens. A recording ends
+        // 600 seconds after that, and its final words follow the Stop.
+        claimed(630);
+        let worker = broker.clone();
+        let t = std::thread::spawn(move || worker.append(1, "", "last words"));
+        let request = read(&mut browser);
+        assert_eq!(request["type"], "append");
+        send(&mut browser, &receipt(&request, "applied", 10)).unwrap();
+        assert!(t.join().unwrap().unwrap().ready);
+        claimed(661);
+        assert!(!broker.get_status().ready);
+        assert!(broker.append(1, "last words", " too late").is_err());
     }
     #[test]
     fn every_receipt_identity_and_count_is_required() {

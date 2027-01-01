@@ -4,6 +4,9 @@
 mod browser_protocol;
 #[path = "../browser_socket.rs"]
 mod browser_socket;
+#[path = "../core_dumps.rs"]
+#[allow(dead_code)]
+mod core_dumps;
 use browser_protocol::{allowed_origin, read_frame, write_frame};
 use std::io;
 use std::net::Shutdown;
@@ -45,6 +48,10 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 fn main() {
+    // The words for the browser's field pass through here.
+    if let Err(error) = core_dumps::refuse() {
+        eprintln!("A crash could write dictated words to a core dump: {error}");
+    }
     if let Err(error) = run() {
         eprintln!("{error}");
         std::process::exit(1);

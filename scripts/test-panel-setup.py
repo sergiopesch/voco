@@ -1,12 +1,105 @@
 """Panel setup must distinguish installation, activation and session restart."""
+import contextlib
 import importlib.util
 from pathlib import Path
+import sys
+import tempfile
+import types
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('panel_setup', ROOT / 'apps/desktop/src-tauri/resources/voco_gnome_panel.py')
 panel = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(panel)
+
+
+class Shell:
+    """What setup reaches of a GNOME session: org.gnome.shell's two lists and
+    the Shell's Extensions interface, as GNOME's extensionSystem.js keeps them.
+    Stands in for GI, so the suite needs neither PyGObject nor a session."""
+
+    def __init__(self, enabled=(), disabled=(), known=None, locked=(), version='46.0'):
+        self.keys = {'enabled-extensions': list(enabled), 'disabled-extensions': list(disabled)}
+        # GetExtensionInfo's answer for the companion; None while Shell hasn't found it.
+        self.known = known
+        self.locked = set(locked)
+        self.version = version
+        self.asked = []
+        self.saved = []
+
+    def loads(self, uuid):
+        # _getEnabledExtensions: the disabled list takes precedence.
+        return uuid in self.keys['enabled-extensions'] and uuid not in self.keys['disabled-extensions']
+
+    def enable(self, uuid):
+        # enableExtension: false for a UUID Shell hasn't found; otherwise both
+        # lists are set, and true is returned whether or not a write was allowed.
+        if self.known is None or uuid != panel.UUID:
+            return False
+        if 'disabled-extensions' not in self.locked:
+            self.keys['disabled-extensions'] = [item for item in self.keys['disabled-extensions'] if item != uuid]
+        if 'enabled-extensions' not in self.locked and uuid not in self.keys['enabled-extensions']:
+            self.keys['enabled-extensions'].append(uuid)
+        if self.loads(uuid) and self.known['state'] in (2, 6):
+            self.known['state'] = 1
+        return True
+
+    def call_sync(self, name, path, interface, method, parameters, *rest):
+        self.asked.append(method)
+        if method == 'Get':
+            return Variant('(v)', (self.version,))
+        if method == 'GetExtensionInfo':
+            return Variant('(a{sv})', (dict(self.known or {}),))
+        assert method == 'EnableExtension', method
+        return Variant('(b)', (self.enable(parameters.unpack()[0]),))
+
+    # Gio.Settings
+    def get_strv(self, key):
+        return list(self.keys[key])
+
+    def set_strv(self, key, value):
+        if key in self.locked:
+            return False
+        self.saved.append((key, list(value)))
+        self.keys[key] = list(value)
+        return True
+
+    def get_boolean(self, key):
+        assert key == 'disable-user-extensions', key
+        return False
+
+    def is_writable(self, key):
+        return key not in self.locked
+
+
+class Variant:
+    def __init__(self, signature, value):
+        self.value = value
+
+    def unpack(self):
+        return self.value
+
+
+@contextlib.contextmanager
+def session(shell):
+    """Run panel.check against SHELL, with the companion's files in place."""
+    settings = types.SimpleNamespace(new=lambda schema: shell, sync=lambda: None)
+    gio = types.SimpleNamespace(bus_get_sync=lambda *args: shell, Settings=settings,
+                                BusType=types.SimpleNamespace(SESSION=1),
+                                DBusCallFlags=types.SimpleNamespace(NO_AUTO_START=1))
+    idle = types.SimpleNamespace(pending=lambda: False, iteration=lambda block: False)
+    with tempfile.TemporaryDirectory() as data:
+        glib = types.SimpleNamespace(Variant=Variant, get_user_data_dir=lambda: data,
+                                     MainContext=types.SimpleNamespace(default=lambda: idle))
+        gi = types.ModuleType('gi')
+        gi.require_version = lambda name, version: None
+        gi.repository = types.ModuleType('gi.repository')
+        gi.repository.Gio, gi.repository.GLib = gio, glib
+        with mock.patch.dict(sys.modules, {'gi': gi, 'gi.repository': gi.repository}), \
+                mock.patch.object(panel, 'PACKAGE', ROOT / 'integrations/gnome' / panel.UUID), \
+                mock.patch.object(panel.time, 'sleep', lambda seconds: None):
+            yield
 
 
 class PanelSetupTests(unittest.TestCase):
@@ -102,6 +195,112 @@ class PanelSetupTests(unittest.TestCase):
             self.assertIn('Remove that folder', status['detail'])
         self.assertIn('/srv/data/', panel.classify('50.1', True, {}, True, False, Path('/srv/data/x'))['detail'])
         self.assertEqual(panel.classify('50.1', False, {}, True, False, Path('/x'))['status'], 'missing')
+
+    def test_every_state_reads_as_before_while_gnome_keeps_the_companion_on(self):
+        current, old = str(panel.COMPANION_VERSION), str(panel.COMPANION_VERSION - 1)
+        matrix = [({}, False, 'disabled'), ({}, True, 'restart'),
+                  ({'state': 1, 'version-name': current}, True, 'active'),
+                  ({'state': 1, 'version-name': old}, True, 'restart'),
+                  ({'state': 2}, False, 'disabled'), ({'state': 2}, True, 'restart'),
+                  ({'state': 3}, False, 'error'), ({'state': 3}, True, 'error'),
+                  ({'state': 4}, False, 'disabled'), ({'state': 4}, True, 'restart'),
+                  ({'state': 6}, False, 'disabled'), ({'state': 6}, True, 'restart')]
+        for info, enabled, expected in matrix:
+            status = panel.classify('46.0', True, info, enabled, False)
+            self.assertEqual((status['status'], status['canEnable']), (expected, expected == 'disabled'), info)
+            # Another extension on GNOME's disabled list says nothing of the companion.
+            for disabled in ([], ['other@example.com']):
+                shell = Shell(['first@example.com', panel.UUID] if enabled else ['first@example.com'], disabled,
+                              dict(info) if info else None)
+                with session(shell):
+                    self.assertEqual(panel.check(False), status, (info, enabled, disabled))
+                self.assertEqual(shell.saved, [], 'a check changes nothing')
+                self.assertNotIn('EnableExtension', shell.asked)
+
+    def test_enabling_a_companion_gnome_never_turned_off_leaves_the_disabled_list_alone(self):
+        shell = Shell(['first@example.com'], ['other@example.com'])
+        with session(shell):
+            self.assertEqual(panel.check(True)['status'], 'restart')
+        self.assertEqual(shell.saved, [('enabled-extensions', ['first@example.com', panel.UUID])])
+
+    def test_setup_takes_the_companion_and_only_it_off_gnomes_disabled_list(self):
+        # `gnome-extensions disable`, which removal's steps name, and the Extensions
+        # app leave the UUID on the disabled list, which Shell reads first. With
+        # VOCO removed and installed again, Shell hasn't found the companion yet,
+        # so setup writes the lists itself.
+        others = ['first@example.com', 'last@example.com']
+        for enabled in (['other@example.com'], ['other@example.com', panel.UUID]):
+            shell = Shell(enabled, ['first@example.com', panel.UUID, 'last@example.com'])
+            with session(shell):
+                checked = panel.check(False)
+                # Never `restart`: no sign-in loads a companion GNOME keeps off.
+                self.assertEqual((checked['status'], checked['canEnable']), ('disabled', True), enabled)
+                self.assertEqual(shell.saved, [], 'a check changes nothing')
+                setup = panel.check(True)
+            self.assertEqual((setup['status'], setup['canEnable']), ('restart', False), enabled)
+            self.assertIn('Sign out and back in', setup['detail'])
+            self.assertEqual(shell.keys, {'enabled-extensions': ['other@example.com', panel.UUID],
+                                          'disabled-extensions': others}, enabled)
+            self.assertNotIn('EnableExtension', shell.asked, 'Shell refuses a UUID it has not found')
+            self.assertTrue(shell.loads(panel.UUID), 'the next sign-in loads it')
+        self.assertEqual(panel.disabled_without_companion([panel.OLD_UUID, panel.UUID, 'a@b', panel.UUID]),
+                         [panel.OLD_UUID, 'a@b'])
+        self.assertEqual(panel.disabled_without_companion([]), [])
+
+    def test_a_companion_shell_found_and_keeps_off_is_enabled_through_shell(self):
+        # INITIALIZED (6) after a sign-in with the UUID on the disabled list,
+        # INACTIVE (2) once it was turned off while loaded.
+        for state in (6, 2):
+            for enabled in ([], [panel.UUID]):
+                shell = Shell(enabled, [panel.UUID, 'other@example.com'],
+                              {'state': state, 'version-name': str(panel.COMPANION_VERSION)})
+                with session(shell):
+                    checked = panel.check(False)
+                    self.assertEqual((checked['status'], checked['canEnable']), ('disabled', True), (state, enabled))
+                    self.assertNotIn('EnableExtension', shell.asked)
+                    self.assertEqual(panel.check(True)['status'], 'active', (state, enabled))
+                self.assertEqual(shell.asked.count('EnableExtension'), 1)
+                # Shell's own EnableExtension clears its list; setup writes nothing beside it.
+                self.assertEqual(shell.saved, [])
+                self.assertEqual(shell.keys, {'enabled-extensions': [panel.UUID],
+                                              'disabled-extensions': ['other@example.com']})
+        # A copy Shell marked out of date at login is enabled the same way, and awaits that login.
+        shell = Shell([panel.UUID], [panel.UUID], {'state': 4, 'version-name': str(panel.COMPANION_VERSION - 3)})
+        with session(shell):
+            self.assertEqual(panel.check(False)['status'], 'disabled')
+            setup = panel.check(True)
+        self.assertEqual(setup['status'], 'restart')
+        self.assertIn('Panel update installed', setup['detail'])
+        self.assertEqual((shell.asked.count('EnableExtension'), shell.keys['disabled-extensions']), (1, []))
+
+    def test_a_locked_disabled_list_names_the_policy_and_the_extensions_app(self):
+        # A policy's lock: Shell's EnableExtension, which the Extensions app's
+        # switch calls too, answers true there and leaves the companion off.
+        for known in (None, {'state': 6, 'version-name': str(panel.COMPANION_VERSION)}):
+            for enabled in (['other@example.com'], ['other@example.com', panel.UUID]):
+                before = {'enabled-extensions': enabled, 'disabled-extensions': [panel.UUID]}
+                shell = Shell(enabled, [panel.UUID], known and dict(known), locked=['disabled-extensions'])
+                with session(shell):
+                    setup = panel.check(True)
+                    self.assertEqual((setup['status'], setup['canEnable']), ('blocked', False), (known, enabled))
+                    self.assertIn('policy keeps the VOCO panel turned off', setup['detail'])
+                    self.assertIn('Extensions app', setup['detail'])
+                    self.assertIn('Contact your administrator', setup['detail'])
+                    # Never as awaiting a sign-in, at setup or at a later check.
+                    self.assertNotEqual(panel.check(False)['status'], 'restart')
+                # Enabled beside an entry that keeps it off, it would promise a panel no sign-in loads.
+                self.assertEqual((shell.saved, shell.keys), ([], before))
+                self.assertNotIn('EnableExtension', shell.asked)
+        # The lock matters only while the companion is on the list.
+        shell = Shell([], ['other@example.com'], locked=['disabled-extensions'])
+        with session(shell):
+            self.assertEqual(panel.check(True)['status'], 'restart')
+        self.assertEqual(shell.keys, {'enabled-extensions': [panel.UUID], 'disabled-extensions': ['other@example.com']})
+        # A policy on the enabled list keeps its own message.
+        shell = Shell([], [panel.UUID], locked=['enabled-extensions'])
+        with session(shell):
+            self.assertIn('Your desktop policy prevents enabling extensions', panel.check(True)['detail'])
+        self.assertEqual(shell.saved, [])
 
     def test_debian_maps_every_runtime_extension_file(self):
         import json

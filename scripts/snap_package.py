@@ -37,6 +37,8 @@ EXCLUDED = (
     # The snap has no /dev/uinput; on Wayland only the companion types for it.
     "usr/lib/udev/rules.d/70-voco-uinput.rules",
     "usr/lib/modules-load.d/voco-uinput.conf",
+    # systemd reads no drop-in from a snap, and snapd names the snap's scope.
+    "usr/lib/systemd",
     # IBus can't start an engine from inside a snap.
     "usr/share/ibus/component/voco.xml",
     "usr/libexec/voco-ibus-engine",
@@ -77,11 +79,12 @@ SLOTS = {"panel": {"interface": "dbus", "bus": "session", "name": "com.sergiopes
 # The metainfo's update item; the snap replaces it with the store's updates.
 UPDATE_ITEM = "Update checks against GitHub Releases, and Install update, which verifies a release's signature before your password installs it; VOCO never updates on its own"
 STORE_UPDATES = "The Snap Store keeps VOCO up to date"
-# What App Center's listing says about where the snap types, and the license
-# the license field can't name.
+# What App Center's listing says about where the snap types and who can't use
+# its window (AGENTS.md, The snap), and the license the license field can't name.
 SNAP_TYPING = ("The snap types in GNOME on Wayland, after you allow it once in GNOME's "
                "own dialog, and in X11 sessions; nothing else to install. On other "
-               "Wayland desktops, use VOCO's .deb or RPM from its GitHub releases.")
+               "Wayland desktops, use VOCO's .deb or RPM from its GitHub releases. "
+               "With a screen reader, use the .deb: it finds nothing in the snap's window.")
 MODEL_LICENSE = ("VOCO is MIT-licensed, and its speech runtime Apache-2.0. The speech model, "
                  "NVIDIA's Nemotron, comes under the NVIDIA Open Model License, and the snap "
                  "carries every license and notice.")
@@ -93,12 +96,13 @@ LICENSE = "MIT AND Apache-2.0"
 AUTOSTART = "voco-login.desktop"
 
 # The template's reviewed lines (check-devops.sh): strict on core24 with the
-# GNOME extension, VOCO's own plugs, the panel slot on the session bus, and the
-# login start entry.
+# GNOME extension, VOCO's own plugs, the panel slot on the session bus, the
+# login start entry, and no refusal in the system log every few seconds.
 RECIPE_LINES = ("base: core24", "confinement: strict", "grade: stable", "    extensions: [gnome]",
                 f"    autostart: {AUTOSTART}",
                 f"    plugs: [{', '.join(VOCO_PLUGS)}]", "    slots: [panel]", "  panel:",
-                "    interface: dbus", "    bus: session", "    name: com.sergiopesch.voco.Panel")
+                "    interface: dbus", "    bus: session", "    name: com.sergiopesch.voco.Panel",
+                '      WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR: "1"')
 # Plugs a reviewer would have to approve, which VOCO never needs.
 UNREVIEWED_PLUGS = ("network", "network-bind", "home", "removable-media", "personal-files",
                     "system-files", "hardware-observe", "system-observe", "raw-usb", "uinput",
@@ -179,7 +183,7 @@ def _text(node):
 
 def description(metainfo):
     """The store's summary and description, from the packages' AppStream
-    metainfo: the snap's typing note added, and store updates for update checks."""
+    metainfo: the snap's limits added, and store updates for update checks."""
     component = ET.parse(metainfo).getroot()
     summary = _text(component.find("summary"))
     blocks = []
@@ -298,7 +302,8 @@ def verify_metadata(snap, version):
         raise ValueError(f"The voco app must have only the panel slot: {app.get('slots')}")
     environment = app.get("environment", {})
     for name, value in (("VOCO_STREAM_PYTHON", f"$SNAP/{PRIVATE}/python3"),
-                        ("VOCO_STREAM_WORKER", "$SNAP/usr/lib/voco/speech/stream_worker.py")):
+                        ("VOCO_STREAM_WORKER", "$SNAP/usr/lib/voco/speech/stream_worker.py"),
+                        ("WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR", "1")):
         if environment.get(name) != value:
             raise ValueError(f"Unexpected {name}: {environment.get(name)!r}")
     plugs = snap.get("plugs", {})

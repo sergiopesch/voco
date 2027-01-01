@@ -54,7 +54,7 @@ impl Install {
         if snap {
             return Self::Snap;
         }
-        if executable != Some(Path::new(crate::update_install::INSTALLED_APP)) {
+        if !crate::update_install::from_the_package(executable) {
             return Self::Source;
         }
         match kind {
@@ -183,6 +183,22 @@ mod tests {
         );
         assert_eq!(
             Install::of(false, built, Some(PackageKind::Deb)),
+            Install::Source
+        );
+        // The kernel's name for each program once an upgrade or a new build
+        // replaced its file.
+        let replaced = Some(Path::new("/usr/bin/voco (deleted)"));
+        let rebuilt = Some(Path::new("/home/sam/voco/target/release/voco (deleted)"));
+        assert_eq!(
+            Install::of(false, replaced, Some(PackageKind::Deb)),
+            Install::Deb
+        );
+        assert_eq!(
+            Install::of(false, replaced, Some(PackageKind::Rpm)),
+            Install::Rpm
+        );
+        assert_eq!(
+            Install::of(false, rebuilt, Some(PackageKind::Deb)),
             Install::Source
         );
         assert_eq!(Install::of(false, installed, None), Install::Source);

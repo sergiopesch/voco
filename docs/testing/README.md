@@ -15,7 +15,7 @@ or desktop session and stops at the first failure:
 | Group | Steps |
 | --- | --- |
 | Source provenance | `verify-speech-engine.py`, which finds no second speech engine in shipping source or dependency metadata; `verify-tray-backport.py` and `verify-shortcut-backport.py`, which check the vendored tray and shortcut crates against upstream and that the app resolves only those copies |
-| Speech reports, the package assembler and the speech runtime | `test:dictation-quality`, `test:dictation-quality-events`, `test:speech-report`, `test:speech-package` (the package assembler, the model's tokenizer, the Debian maintainer script, and the RPM and snap checks), `test:speech-runtime` (the worker's unit tests), `test-report-performance.py` and `test-check-privacy.py` |
+| Speech reports, the package assembler and the speech runtime | `test:dictation-quality`, `test:dictation-quality-events`, `test:speech-report`, `test:speech-package` (the package assembler, the model's tokenizer, the Debian maintainer script, the systemd drop-ins, and the RPM and snap checks), `test:speech-runtime` (the worker's unit tests), `test-report-performance.py` and `test-check-privacy.py` |
 | Capture and desktop integration | `test-panel-setup.py`, `audio-worklet-capture.test.mjs`, `test:native-capture-audit`, `test:ibus`, `test-native-kde-identity.py` and `test-speech-worker.py` |
 | Dictation scoring and evaluation tools | `comparative-dictation.test.mjs`, `test-audio-continuity.py`, `speech-score.test.mjs`, `speech-integrity.test.mjs`, `speech-continuity.test.mjs`, `browser-long-accuracy.test.mjs`, `browser-capture-lifecycle.test.mjs` and `test:dictation-evaluation` |
 | The desktop app | Vitest, as `vitest run` in `apps/desktop` |
@@ -62,7 +62,7 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:native-capture-renderer` | Native source selection and capture-failure recovery; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
-| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping |
+| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
 | `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; and Report a problem |
 | `npm run test:brand-motion` | The setup, popover, settings and Review surfaces with synthetic state, as [Branding](../branding.md#check-the-presentation) describes |
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
@@ -108,7 +108,7 @@ against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application`
 runs in a private X11 session with a PulseAudio fixture. The fixture's source
 carries a PipeWire serial, as every source of PipeWire's PulseAudio service
 does, so VOCO's own recorder captures, and each case fails if another did. It
-has fifteen cases:
+has sixteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -116,7 +116,10 @@ has fifteen cases:
 - **`lock`:** a fake logind on a private system bus (`fixtures/fake-logind.py`)
   serves the session, locked when VOCO starts. The shortcut starts nothing until
   it unlocks. A lock then stops a running dictation, the clip reaches no field,
-  and after unlocking a dictation delivers as in `delivery`.
+  and after unlocking a dictation delivers as in `delivery`. On the same bus a
+  stand-in for RealtimeKit (`fixtures/fake-realtimekit.py`) must be asked for a
+  higher priority for each of the speech worker's threads that recognize, and
+  for no other.
 - **`screensaver`:** a stand-in for xfce4-screensaver
   (`fixtures/fake-screensaver.py`), which locks Xfce without telling logind,
   takes its name on the session bus after VOCO started, already active. The
@@ -136,7 +139,9 @@ has fifteen cases:
   load its window again and say once that the dictation was interrupted. The
   web process then dies again, and the shortcut is pressed while the window
   loads: that press must wait for the new renderer and start a dictation, which
-  delivers as in `delivery`.
+  delivers as in `delivery`. It then dies at rest, and once more during a
+  dictation of nothing in which the hidden window got the keyboard: VOCO must
+  put the window away for good, which gives the keyboard back.
 - **`modifier-hold`:** Alt is held from the start of speech until VOCO has
   requested a paste, and 0.3 s more. That paste must wait for the release, then
   deliver as in `delivery`.
@@ -167,21 +172,41 @@ has fifteen cases:
   desktop shortcut runs it for a key held a second and a half, at GNOME's
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
-  apart must start and stop a dictation.
+  apart must start and stop a dictation. In a last dictation, of nothing, the
+  harness gives VOCO's hidden window the keyboard: the window must stay mapped,
+  and give the keyboard back once the dictation ends.
+- **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
+  Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
+  second layout, switched to and back, then Dvorak and Russian after it
+  (`fixtures/x11-keyboard-layout.py`, which also presses the keys by their
+  numbers, in the layout in use). The shortcut must be the key that types `d`
+  in the layout in use and no other, and under Russian, which has no `d`, the
+  key marked D on a US keyboard. Before each press, every top-level window must
+  have the grab on that key too, since GNOME delivers the shortcut through those
+  alone. It dictates nothing.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
-  itself once it's ready, with no second launch. The harness then tells the
-  popover it has the hidden window's size, as a window manager's answer to
-  VOCO's move does, and the popover must go on telling the X server its own
-  size and no other. Settings, opened from that popover while the harness
-  sends such answers with the popover's size, must keep its own size, stand in
-  the middle of its work area, and accept its minimum size again a second
-  later.
+  itself once it's ready, with no second launch. Escape must hide it, and the
+  hidden window must give the keyboard back then and each time the harness
+  gives it the keyboard again, until the harness insists. Mapped again, it must
+  ask to be left out of the taskbar and the pager. A popover opened under the
+  pointer, with the keyboard following the pointer, must stay mapped while it
+  opens. After another launch the
+  harness tells the popover it has the hidden window's size, as a window
+  manager's answer to VOCO's move does, and the popover must go on telling the
+  X server its own size and no other. Settings, opened from that popover while
+  the harness sends such answers with the popover's size, must keep its own
+  size, stand in the middle of its work area, and accept its minimum size again
+  a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; the two launch cases don't dictate.
+The dictation cases keep WebKit's OpenGL on, as a computer with a graphics card
+does. The launch cases leave that to VOCO, which must turn it off where the
+machine has no card.
+
 `--browser-application` runs a short recording and, with
 `VOCO_BROWSER_LONG_CAPTURE=1`, a long one.
 
@@ -201,8 +226,26 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
 - `browser`: a Chromium input, a textarea, empty editors, a placeholder, a
   selection, non-ASCII text, a focus change and the address bar. All must pass.
 
+With the production paste, `applications` on `x11` also gives its Xvfb one
+keyboard layout after another with `setxkbmap`, and VOCO's shortcut grab must
+take the key that types the shortcut in each, follow a change, keep the old key
+while another program holds the new one, stay where the person types it as
+VOCO's own keys go out, and leave no key held once it is given up. A paste must
+be Shift+Insert under each option that gives a Shift key another job, or send
+nothing and say why, and an option that only the person's keyboard has must
+change nothing about it. Another case ends VOCO in the middle of a paste, by a
+signal it handles and by one it can't: no key may stay down once it has ended,
+or once the next VOCO has started.
+
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
+With it, `x11` has more cases than those above: a modifier pressed under VOCO's
+Shift must get no Insert, a paste must wait while another program has the
+keyboard, as a window manager has for a moment after Alt+Tab, and VOCO must copy
+nothing while Control is down, so that a copy made then never lands in the
+words' place. An application stopped in the middle of a dictation must end up
+with every word once: the words after the paste it hasn't read wait for it, or
+go to the clipboard with that paste at Stop, whatever was copied meanwhile.
 On `gnome-wayland` that code types through VOCO's real virtual keyboard, which
 the [uinput bridge](#the-uinput-bridge) replays, so it needs
 `VOCO_UINPUT_BRIDGE=1`. With `VOCO_DELIVERY_KEYS=companion`, the session loads
@@ -266,14 +309,15 @@ own test hook (`XDG_DESKTOP_PORTAL_TEST_APP_INFO_KIND`) from the metadata
 `snap routine portal-info` gives the `voco` snap, under the app ID
 `voco_voco`, with a stand-in for the desktop entry snapd installs.
 
-The suite answers GNOME's one dialog over AT-SPI: Allow Remote Interaction,
-then Share. The probe's Clutter keyboard inside the Shell presses Super+X,
+The suite answers GNOME's dialog over AT-SPI: Allow Remote Interaction, then
+Share. The probe's Clutter keyboard inside the Shell presses Super+X,
 VOCO's default, so the tester's keys open no remote desktop session of their
 own, and GNOME's daemon runs the shortcut's real command, which calls the
 fixture's `Toggle`. Each paste goes to `fixtures/paste-field.py` on Wayland
 and under XWayland and must land exactly, from one Shift+Insert. It checks, in
 order: dictation without GNOME's permission opens no session and types
-nothing; Allow typing shows GNOME's dialog once; each dictation restores the
+nothing; Allow typing with Remember This Selection cleared keeps nothing and
+says to leave it ticked; Allow typing shows GNOME's dialog once; each dictation restores the
 permission without a dialog and closes its session when it ends; the
 remote-access icon's Stop stops the dictation, and the next paste sends no
 key; a session no dictation reports needing closes by itself; VOCO's shortcut
@@ -283,7 +327,8 @@ chord is down goes out within 250 ms of Super coming up, by GNOME's keyboard
 connection; with Super let go before X the paste waits for nothing; a chord
 held past the repeat delay, whose every repeat runs the command, toggles once
 and keeps its paste waiting; a press half a second after the last, during a
-dictation, toggles; a paste under Control alone waits for its release, and
+dictation, toggles, and one let go right after its first repeat toggles once;
+a paste under Control alone waits for its release, and
 types nothing when it is held past 1.5 s; a modifier pressed while the fixture
 holds VOCO's Shift gets no Insert, and the same text lands once it is up; with
 the connection turned off, as on a GNOME that gives none, a paste waits the
@@ -291,7 +336,8 @@ repeat delay plus 400 ms after the shortcut's last call, and one that outwaits
 its 1.5 s under a held chord types nothing and lands afterwards; a connection
 taken as reporting no modifiers closes its session, and a plain one opens and
 types; a chord held for 1.5 s with no dictation toggles once, and the next
-press toggles; the keys with Shift toggle during a dictation, from a second
+press toggles; with nothing to say the keys came up in between, a second press
+420, 500 and 580 ms after the first toggles too; the keys with Shift toggle during a dictation, from a second
 entry that goes when it ends, and do nothing the rest of the time; a saved
 change moves the shortcut at once, three times over,
 after which only the new keys toggle; keys another custom shortcut or a GNOME
@@ -425,9 +471,13 @@ account, because dictation replaces the clipboard, and made-up sentences.
 5. Switch windows while you dictate. Later words go to the new window; the first
    keeps only what it had.
 6. Watch the tray icon or GNOME panel as the microphone starts, while you speak
-   and while VOCO finishes. Open Settings and Review from its menu.
-7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again,
-   open Review, and find the interrupted dictation with Copy transcript and Discard.
+   and while VOCO finishes. Open Settings and Review from its menu, if your desktop
+   shows one.
+7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again:
+   it notifies "Dictation saved in Review". Open VOCO from the app menu: the
+   popover offers Review, which holds the interrupted dictation with Copy
+   transcript and Discard. Discard it, and the popover offers Review no more. Do
+   the same with `pkill -x voco`, and with Quit VOCO in the tray menu.
 8. Start VOCO with `VOCO_PERFORMANCE_LOG=1 voco`, dictate, quit, and run the
    [report scripts](../troubleshooting.md#performance-logs).
    `npm run report:linux-runtime` prints the session, desktop and paste helpers.

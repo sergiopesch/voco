@@ -169,6 +169,8 @@ def serve(protocol, source, model, metrics, spellings=None):
                          buffered_audio_s=model.gate.pending_n / (model.rate or 16000),
                          has_text=bool(text), fresh_hypothesis=fresh, spelling=spelling.mode, **fields, **model.metrics)
             print(json.dumps({'session': session, 'seq': seq, 'text': text, 'mode': 'append-only'}), file=protocol, flush=True)
+        except BrokenPipeError:
+            raise  # VOCO has gone: no answer reaches it (stream_worker.py).
         except Exception as error:
             # No arbitrary exception message, request data or transcript in diagnostics.
             metrics.emit('request_failed', op=op, error_type=type(error).__name__, error_code=error_code(error), **metadata(request))

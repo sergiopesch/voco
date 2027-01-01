@@ -17,16 +17,19 @@ with `libc::poll`; idle operation has no periodic wakeup. Command senders queue
 before signaling, and the actor rechecks the queue after draining bounded wake
 bytes. A full signal buffer is already readable. Buffered x11rb events are drained
 before any fd wait; X events therefore do not wait for a 50 ms timer. The actor
-schedules no wait deadline, and fd error/hangup closes the actor. The direct libc
+schedules a wait deadline only while a hotkey waits for a key another client
+holds (below), and fd error/hangup closes the actor. The direct libc
 dependency is pinned to the application's existing locked 0.2.183, with no library
-version upgrade.
+version upgrade. The direct log dependency, the application's own, reports such a
+hotkey.
 
 Event draining is bounded so a continuous backlog cannot starve command handling
 indefinitely. Registration/unregistration propagate actor send or reply-channel
 failure instead of reporting success after actor shutdown.
 
 Modified upstream files: `Cargo.toml` and `src/platform_impl/x11/mod.rs`. New
-production module: `src/platform_impl/x11/wake.rs`. The X11 actor's
+production modules: `src/platform_impl/x11/wake.rs` and
+`src/platform_impl/x11/layout.rs`. The X11 actor's
 bulk-registration response now sends one terminal result, avoiding a bounded
 reply-channel deadlock on a partial registration failure. Unregister checks all
 server replies before reporting success, so a buffered write cannot report a
@@ -44,6 +47,44 @@ succeeded; errors from the other windows are ignored, since a window can vanish
 and another client may hold the same grab on it. Unregistering removes the
 grabs from the root and from its children.
 
-Tests live beside the new module and in the X11 actor. The application's
+Upstream grabs the lowest keycode that has the hotkey's symbol in any layout of
+the keymap and at any level, and refuses a hotkey no layout has. `layout.rs`
+reads the keymap and the layout in use through XKB instead. It takes the key that
+types the symbol in that layout, the one that needs the fewest modifiers where
+several do, then the first other layout that has it, and for a letter or digit
+that none has, its place on a US keyboard. A letter is the key that types it
+without Shift, since a Turkish keyboard has the capital I on its ı key, not its i
+key, where upstream looks for the capital on any level. A digit counts with Shift,
+as on a French keyboard, but not with AltGr. In a layout a key lacks, one of its
+own answers, as XKB's group info for the key says.
+
+A grab names a key by its number, and upstream finds that number once, as it
+registers a hotkey, and again to unregister it: with Dvorak set after
+registration, the hotkey's own key did nothing and its letter reached the
+application, while the key marked with the old letter fired. The actor selects
+XKB's events for a new or changed keymap and for the layout in use, since a client
+that uses XKB gets no core MappingNotify, and after each burst of them moves each
+hotkey, with its grabs on the root and on its children, to the key that types it
+then (`follow_layout`). It moves one only once it has the root grab on the new key.
+Where another client holds that key, the hotkey stays on its old one, a warning is
+logged, and the actor asks again after 250 ms, then twice as long after each
+refusal, up to a minute. A hotkey held down through a move is reported released.
+The actor sends the grabs it moved, or made on a new window, before it waits for
+the next event, or the windows would keep the grab of the layout before.
+
+The keymap is that of the keyboard last typed on, which XInput 2 names, and never
+the XTEST keyboard's. The server gives the core keyboard the keymap of whichever
+sent the last key, so where the physical keyboards alone have the layout, the
+application's own XTEST keys would move each hotkey away and back.
+
+Unregistering removes a hotkey from the key it is on, found by its id, so none
+stays grabbed after the layout changed.
+
+Two keys have their own X keysyms: upstream looks `Quote` up as a curly quotation
+mark, which keyboards don't have, and `NumLock` as F1.
+
+Tests live beside the new modules and in the X11 actor. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
-that keeps Super as Mutter does.
+that keeps Super as Mutter does, and its `layout-change` case changes and
+switches the layout under a registered shortcut. Its X11 delivery suite runs the
+grab in one keyboard layout after another.
