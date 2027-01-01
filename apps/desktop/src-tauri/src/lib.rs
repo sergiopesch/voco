@@ -104,8 +104,6 @@ mod portal_keys;
 #[cfg(target_os = "linux")]
 mod shortcut_chord;
 mod tray;
-#[cfg(target_os = "linux")]
-mod tray_host;
 
 use config::{
     load_cached_update_check, save_cached_update_check, AppConfig, AppConfigPatch,
@@ -3038,7 +3036,7 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
-    !panel::is_attached() && tray_host_present() == Some(false)
+    !panel::is_attached() && status_notifier_host_present() == Some(false)
 }
 
 #[cfg(target_os = "linux")]
@@ -3046,7 +3044,7 @@ fn tray_starts_dictation() -> bool {
     shortcut_readiness::tray_starts(
         panel::is_attached(),
         login_start::compositor(),
-        tray_host_present,
+        status_notifier_host_present,
     )
 }
 
@@ -3055,9 +3053,9 @@ fn tray_starts_dictation() -> bool {
     true
 }
 
-/// Without the companion or a tray, which stock Debian and Fedora GNOME both
-/// lack, VOCO has nothing in the top bar. After the panel's usual attach time,
-/// say so once and how to add one.
+/// Without the companion or a StatusNotifier host, which stock Debian and
+/// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
+/// usual attach time, say so once and how to add one.
 #[cfg(target_os = "linux")]
 fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -3079,12 +3077,6 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
         let detail = panel_setup::missing_top_bar_detail(status);
         send_notification("VOCO has no icon in the top bar", &detail);
     });
-}
-
-/// Whether a tray of either kind shows VOCO's icon; None when unknown.
-#[cfg(target_os = "linux")]
-fn tray_host_present() -> Option<bool> {
-    tray_host::present(status_notifier_host_present(), !is_wayland_session())
 }
 
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.

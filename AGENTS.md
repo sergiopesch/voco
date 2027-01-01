@@ -1298,8 +1298,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   leave primary presses and touches to the pill.
 - Only the tray's menu offers Start dictation, so a text sends the person
   there only where that menu can be opened: not while the companion is
-  attached, not without a tray, and never in Sway, whose own bar shows the icon
-  without its menu. Rust decides it (`tray_starts` in
+  attached, not without a StatusNotifier host, and never in Sway, whose own
+  bar shows the icon without its menu. Rust decides it (`tray_starts` in
   `shortcut_readiness.rs`) and `shortcutPresentation.ts` alone words it; no
   shortcut detail from Rust names the tray. Without a tray the texts give the
   `voco --toggle` binding, or first the sign-in the shortcut waits for, and
@@ -1322,8 +1322,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 - On GNOME the fallback tray needs an AppIndicator extension. Ubuntu turns one
   on; Debian 13 and Fedora 44 don't, so there the companion is VOCO's only
   top-bar presence. When 20 s after startup neither the companion is attached nor
-  a tray shows the icon, VOCO notifies once with what the panel still needs
-  (`missing_top_bar_detail`): after a fresh install, where the
+  a StatusNotifier host owns its name, VOCO notifies once with what the panel
+  still needs (`missing_top_bar_detail`): after a fresh install, where the
   installer has enabled it, only the sign-in that loads it. Where the same
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
@@ -1338,10 +1338,6 @@ and the update check. [The snap](#the-snap) lists its rules.
 - GNOME's privacy microphone indicator appears while the capture stream exists and
   shifts the indicators on its left, VOCO included. Never hide it or hold a stream
   open to avoid that.
-- A tray is a StatusNotifier host or, in an X11 session, a panel that owns the X
-  server's notification area (`tray_host.rs`). MATE's on Debian and i3bar are
-  only the second: libayatana-appindicator puts VOCO's icon and menu there, and
-  VOCO said that it had no icon. Nothing counts on Wayland but the first.
 - Each bar of the tray's meter reaches 3:1 on light panels and on dark ones, at
   every size from 16 px, so it carries a graphite edge: silver alone nearly
   vanished on Xfce's and MATE's light panels while VOCO recorded. The

@@ -48,7 +48,6 @@ LAYOUT_TESTS = ('the_shortcut_is_the_key_that_types_it_on_a_real_server',
                 'the_shortcut_stays_where_the_person_types_it_as_words_go_out_on_a_real_server',
                 'a_paste_is_shift_insert_whatever_a_shift_key_does_on_a_real_server',
                 'an_option_on_the_persons_keyboard_alone_leaves_the_paste_on_a_real_server')
-TRAY_TEST = 'a_panel_s_notification_area_is_found_on_a_real_server'
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -171,9 +170,9 @@ def toolkit(kind):
     wait_for(ask, {'focus': 'document', 'entry': 'Hello Linux.', 'document': 'Another field.'}, 'Second field')
 
 
-def x11_test(name, module='x11_keyboard'):
-    """One of a module's ignored tests, against the private Xvfb."""
-    ran = subprocess.run([os.environ['VOCO_FIXTURE_PASTE_BINARY'], '--ignored', '--exact', f'{module}::tests::{name}'],
+def x11_test(name):
+    """One of x11_keyboard.rs's ignored tests, against the private Xvfb."""
+    ran = subprocess.run([os.environ['VOCO_FIXTURE_PASTE_BINARY'], '--ignored', '--exact', f'x11_keyboard::tests::{name}'],
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
     # libtest also exits 0 when its filter matches nothing.
     assert ran.returncode == 0 and 'test result: ok. 1 passed' in ran.stdout, ran.stdout + ran.stderr
@@ -339,7 +338,6 @@ try:
         trial("A modifier pressed under VOCO's Shift", modifier_under_shift, 'VOCO_FIXTURE_PASTE_BINARY')
         trial('VOCO ends during a paste', lambda: x11_test(ENDING_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('Keyboard layouts', keyboard_layouts, 'VOCO_FIXTURE_PASTE_BINARY')
-        trial("An X11 panel's notification area", lambda: x11_test(TRAY_TEST, 'tray_host'), 'VOCO_FIXTURE_PASTE_BINARY')
     trial('GNOME Text Editor', text_editor)
     trial('GNOME Terminal / Bash', lambda: bash('VOCO-bash-fixture', gnome_terminal('VOCO-bash-fixture')))
     trial('GNOME Terminal / nano', lambda: nano('VOCO-nano-fixture', gnome_terminal('VOCO-nano-fixture')))

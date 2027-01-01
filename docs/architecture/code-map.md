@@ -40,7 +40,6 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `core_dumps.rs` — Keeps a crash of VOCO, its worker, its window or its browser host from writing a core dump, which would hold dictated words and keep the dead process's microphone open.
 - `crash_recovery.rs` — Text-only crash journal and the Review store.
 - `tray.rs` — Tray icon, menu, status line and meter animation.
-- `tray_host.rs` — Whether anything shows the tray icon: a StatusNotifier host or, in an X11 session, a panel with the X server's older notification area.
 - `tray_icons.rs` — Writes the state icons and 64 meter frames once, to paths that stay valid for the process lifetime, after removing the ones an earlier VOCO left behind.
 - `panel.rs` — GNOME companion bridge on D-Bus (`com.sergiopesch.voco.Panel1`), its shortcut lease and the work it hands the companion through `NextRequest`.
 - `panel_setup.rs` — Bounded companion check and setup; a check is reused for 20 seconds, or 2 seconds after a failure.
