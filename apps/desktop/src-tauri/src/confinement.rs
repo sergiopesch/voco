@@ -142,6 +142,10 @@ pub const MICROPHONE_RESTART_DETAIL: &str = "The VOCO snap can't use the microph
 pub const MICROPHONE_RECONNECTED_DETAIL: &str =
     "VOCO can use the microphone you connected once it restarts. Quit VOCO and open it again.";
 
+/// Without snapd, which alone knows what the snap may do, Ubuntu's sound server
+/// shows it no microphone, however many are connected.
+const SNAPD_SILENT_DETAIL: &str = "Your system's snap service isn't answering, so VOCO can't use the microphone. Restart the computer, then try again.";
+
 /// The audio-record plug as this process started, about when WebKit listed
 /// its microphones; set only in the snap.
 static RECORD_AT_START: OnceLock<Option<bool>> = OnceLock::new();
@@ -172,6 +176,8 @@ fn access_at_start(at_start: Option<bool>) -> MicrophoneAccess {
 #[serde(rename_all = "camelCase")]
 pub struct MicrophoneAccess {
     pub allowed: bool,
+    /// Why it isn't, and what to do; where it is, what to say all the same of a
+    /// microphone that is missing or won't record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<&'static str>,
 }
@@ -195,7 +201,8 @@ pub fn microphone_access() -> MicrophoneAccess {
     )
 }
 
-/// A snapctl that can't answer leaves the capture to report what went wrong.
+/// A snapctl that can't answer refuses nothing, since snapd may be back before
+/// the capture needs it, and only names the reason for one that fails.
 /// `native` is native capture, which connects to PipeWire only once it may
 /// record; `at_start` is the plug as this process started.
 fn microphone_access_for(
@@ -204,22 +211,21 @@ fn microphone_access_for(
     native: bool,
     at_start: Option<bool>,
 ) -> MicrophoneAccess {
-    let detail = if !confined {
-        None
-    } else if connected() == Some(false) {
+    let connected = if confined { connected() } else { Some(true) };
+    let refusal = if connected == Some(false) {
         Some(if native {
             MICROPHONE_DETAIL
         } else {
             MICROPHONE_RESTART_DETAIL
         })
-    } else if !native && at_start == Some(false) {
+    } else if confined && !native && at_start == Some(false) {
         Some(MICROPHONE_RECONNECTED_DETAIL)
     } else {
         None
     };
     MicrophoneAccess {
-        allowed: detail.is_none(),
-        detail,
+        allowed: refusal.is_none(),
+        detail: refusal.or(connected.is_none().then_some(SNAPD_SILENT_DETAIL)),
     }
 }
 
@@ -254,10 +260,12 @@ fn recording_access_for(
     if !microphone.allowed {
         return microphone;
     }
-    let detail = uncovered();
-    MicrophoneAccess {
-        allowed: detail.is_none(),
-        detail,
+    match uncovered() {
+        None => microphone,
+        detail => MicrophoneAccess {
+            allowed: false,
+            detail,
+        },
     }
 }
 
@@ -351,13 +359,11 @@ mod tests {
         assert!(!refused.allowed);
         assert_eq!(refused.detail, Some(MICROPHONE_DETAIL));
         assert!(MICROPHONE_DETAIL.contains("snap connect voco:audio-record"));
-        // Connected, or snapctl couldn't say: the capture itself decides.
-        for answer in [Some(true), None] {
-            assert_eq!(
-                microphone_access_for(true, || answer, true, Some(false)),
-                allowed
-            );
-        }
+        // Connected: the capture itself decides.
+        assert_eq!(
+            microphone_access_for(true, || Some(true), true, Some(false)),
+            allowed
+        );
         // Outside the snap nothing asks snapctl.
         assert!(microphone_access_for(false, || panic!("asked snapctl"), false, None).allowed);
     }
@@ -418,8 +424,12 @@ mod tests {
         // What snapctl prints while snapd is stopped, with exit code 1.
         let stopped = b"error: cannot communicate with server: Post \"http://localhost/v2/snapctl\": dial unix /run/snapd-snap.socket: connect: connection refused\n";
         assert_eq!(plug_state(Some(1), stopped), None);
-        let access = microphone_access_for(true, || plug_state(Some(1), stopped), true, None);
-        assert!(access.allowed && access.detail.is_none());
+        // So the capture decides, and where it finds no microphone the person
+        // reads why. It isn't that none is connected.
+        let access = || microphone_access_for(true, || plug_state(Some(1), stopped), true, None);
+        assert!(access().allowed);
+        assert!(access().detail.unwrap().contains("snap service"));
+        assert_eq!(recording_access_for(access(), || None), access());
     }
 
     #[test]

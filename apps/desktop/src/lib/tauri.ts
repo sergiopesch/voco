@@ -49,11 +49,13 @@ export async function loginStartByHand(): Promise<LoginStartByHand | null> {
 
 export interface MicrophoneAccess {
   allowed: boolean;
-  /** What to do about it, when not allowed. */
+  /** What to do about it, when not allowed; else why a microphone may be
+   * missing or fail all the same. */
   detail?: string;
 }
 
-/** Refused only in the snap, until its audio-record plug is connected. */
+/** Refused only in the snap, until its audio-record plug is connected. While
+ * snapd doesn't answer nothing is refused, and `detail` says so. */
 export async function microphoneAccess(): Promise<MicrophoneAccess> {
   return invoke<MicrophoneAccess>("microphone_access");
 }

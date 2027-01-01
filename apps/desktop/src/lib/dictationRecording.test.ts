@@ -262,6 +262,18 @@ it("leaves the microphone to the capture when its access check can't answer", as
   expect(h.captureSelection).toHaveBeenCalledOnce();
 });
 
+it("names the snap service that isn't answering where the microphone it hides can't open", async () => {
+  const h = harness();
+  const silent = "Your system's snap service isn't answering, so VOCO can't use the microphone. Restart the computer, then try again.";
+  vi.mocked(h.env.recordingAccess).mockResolvedValue({ allowed: true, detail: silent });
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockRejectedValue("Source not in catalog");
+  await h.startRecording();
+  expect(h.notify.mock.calls).toEqual([["Microphone could not start", silent]]);
+  // The log still gets the capture's own words.
+  expect(h.log.mock.calls).toEqual([["Source not in catalog"]]);
+});
+
 it("ends the dictation at a live recognition failure and notifies once", async () => {
   const h = harness();
   failing.add("speech_stream");

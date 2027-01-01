@@ -370,6 +370,7 @@ open it once more.
 | **Microphone changed** | The microphone you chose was disconnected or stopped working, or your system's sound server restarted, so VOCO uses the system default. Choose it again when it's connected. |
 | `VOCO requires a microphone sample rate from 8 to 96 kHz.` | Choose a supported format in your sound settings, then restart VOCO. |
 | **Microphone setup required**, with **No default microphone is available.** | Connect a microphone, or choose one on the **Settings** page. If your system's default input is a speaker monitor, choose a microphone instead. |
+| `Your system's snap service isn't answering, so VOCO can't use the microphone. …` | Ubuntu shows the snap no microphone while snapd, the service that manages snaps, is stopped. Restart the computer, or run `sudo systemctl start snapd`. Then start again. |
 | **Microphone setup required** after the microphone you chose failed or was unplugged | VOCO stopped using it. Choose one again on the **Settings** page, or press your shortcut to dictate with the system default. |
 | **The microphone was disconnected or stopped working.** or **The microphone sent no audio.** | Check its connection and your sound settings, then start again. |
 | **The microphone list changed.** | A microphone came or went, or the sound server restarted, since VOCO read the list. Choose **Refresh devices**, then pick the microphone again. |

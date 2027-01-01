@@ -565,7 +565,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
             }
           },
           onLimit: () => { if (isCurrentSession(startingSessionId)) void stopAtLimit(); },
-        }).catch((error: unknown) => { throw new Error(told(error, microphoneFailure)); });
+        }).catch((error: unknown) => { throw new Error(told(error, failure => access?.detail ?? microphoneFailure(failure))); });
         if (!isCurrentSession(startingSessionId) || cancelledRef.current) {
           await native.cancel().catch(() => {});
           assertOutputAllowed(startingSessionId);
