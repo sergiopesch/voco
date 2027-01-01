@@ -688,7 +688,11 @@ fn restore_hotkey(
 ) -> String {
     match rebind(previous) {
         Ok(()) => error,
-        Err(rollback) => format!("{error}; restoring {previous} also failed: {rollback}"),
+        Err(rollback) => {
+            warn!("Could not go back to the shortcut {previous}: {rollback}");
+            let stop = if error.ends_with('.') { "" } else { "." };
+            format!("{error}{stop} VOCO can't use {previous} again either.")
+        }
     }
 }
 
@@ -3862,10 +3866,7 @@ mod tests {
             rebound.push(hotkey.to_string());
             Err("grab refused".into())
         });
-        assert_eq!(
-            failed,
-            "save failed; restoring Alt+D also failed: grab refused"
-        );
+        assert_eq!(failed, "save failed. VOCO can't use Alt+D again either.");
         assert_eq!(rebound, ["Alt+D", "Alt+D"]);
     }
 
