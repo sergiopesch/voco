@@ -52,7 +52,8 @@ pa_operation *pa_stream_cork(pa_stream *s,int cork,pa_stream_success_cb_t cb,voi
 pa_operation *pa_stream_update_timing_info(pa_stream *s,pa_stream_success_cb_t cb,void *data) {
     assert(s==&stream); timing_calls++; return make_op(cb,data);
 }
-pa_stream_state_t pa_stream_get_state(const pa_stream *s) { assert(s==&stream); return PA_STREAM_READY; }
+static pa_stream_state_t stream_now=PA_STREAM_READY;
+pa_stream_state_t pa_stream_get_state(const pa_stream *s) { assert(s==&stream); return stream_now; }
 int pa_stream_is_suspended(const pa_stream *s) { assert(s==&stream); return 0; }
 size_t pa_stream_readable_size(const pa_stream *s) { assert(s==&stream); return incoming_bytes; }
 int pa_stream_peek(pa_stream *s,const void **data,size_t *size) { assert(s==&stream); *data=incoming; *size=incoming_bytes; return 0; }
@@ -226,6 +227,16 @@ static void fault(unsigned mode) {
     overflow_cb(&stream,p); assert(!strcmp(p->status.error,reason));
     vc_tick(p); complete(0,1); complete(1,1); vc_tick(p); detached(p); prefix(p,1);
     vc_cancel(p); assert(!strcmp(p->status.error,reason)); free(p);
+}
+/* A source removed just after Stop's cork takes the stream with it, and then
+ * nothing answers the cork: Stop ends there, with all that came before. */
+static void gone_case(pa_stream_state_t state,const char *reason) {
+    vc_pulse *p=fresh(); deliver(p,1); stream_now=state; stream_state(&stream,p);
+    assert(!strcmp(p->status.error,reason) && !p->status.stopped); free(p);
+    stream_now=PA_STREAM_READY; p=fresh(); deliver(p,1); vc_stop(p); assert(cork_calls==1 && !p->status.stopped);
+    stream_now=state; stream_state(&stream,p); stream_now=PA_STREAM_READY;
+    assert(!strcmp(p->status.error,reason) && p->status.stopped && !p->status.cork_ack);
+    vc_tick(p); detached(p); prefix(p,1); free(p);
 }
 static void cancel_case(void) {
     vc_pulse *p=fresh(); deliver(p,1); vc_stop(p); assert(nops==1);
@@ -527,6 +538,7 @@ static void rejected_streams(void) {
 }
 int main(void) {
     overflow();for(unsigned i=0;i<3;i++)stop_case(i);for(unsigned i=0;i<4;i++)fault(i);cancel_case();
+    gone_case(PA_STREAM_FAILED,"stream-failed");gone_case(PA_STREAM_TERMINATED,"stream-terminated");
     const unsigned durations[]={200,500,1000,2000};
     for(unsigned d=0;d<4;d++)for(unsigned pattern=0;pattern<4;pattern++)for(unsigned publication=0;publication<3;publication++)profile(durations[d],pattern,publication);
     split_edge();capacity_edge();highwater_edge();wrap_edge();reuse_edge();ceiling_edge();terminal_tail_edge();occupancy_profile(56);occupancy_profile(63);
@@ -536,5 +548,5 @@ int main(void) {
     default_lookup_cases();
     record_targets();
     rejected_streams();
-    puts("{\"passed\":true,\"cases\":105,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
+    puts("{\"passed\":true,\"cases\":107,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
 }

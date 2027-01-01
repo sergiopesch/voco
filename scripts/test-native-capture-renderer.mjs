@@ -1073,9 +1073,23 @@ try {
     assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='syncRuntimeStatus').at(-1)[1].nativeMicrophoneReady),false);
     // The recorder's own name for the failure, stream-failed, stays in the log.
     assert.equal(await page.evaluate(()=>window.store.getState().error),plainWords.disconnected);
-    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').at(-1).slice(1)),['Dictation interrupted','Nothing was typed. '+plainWords.disconnected]);
+    // What came before the failure is recognized, and only copied: the microphone also goes as the screen does.
+    const lastWords=['Dictation copied to clipboard',"VOCO didn't type your last words. Press Shift+Insert or Ctrl+V to paste them."];
+    assert.deepEqual(await stoppedNotices(),[lastWords,['Dictation interrupted','Some words may be missing. Check your text field before starting again. '+plainWords.disconnected]]);
+    assert.equal(await page.evaluate(()=>window.copiedText),'Fixture transcript');assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);
     assert.equal((await state()).streams,0);assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,1);
-    expected.push('native-tail-failure-clears-prefix-without-auto-transcription');record(expected.at(-1));
+    expected.push('microphone-that-fails-leaves-what-came-before-on-the-clipboard');record(expected.at(-1));
+    // Another login or a text console in front takes the sound card as the screen locks, and VOCO hears of the two in either order: the lock is why it stopped.
+    for(const first of ['microphone','lock']){
+      await activate();
+      if(first==='microphone'){await page.evaluate(()=>window.unhealthy=true);await page.waitForFunction(()=>window.store.getState().status==='processing');}
+      await page.evaluate(()=>{window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail:null}});window.unhealthy=true;});
+      await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(100);
+      assert.deepEqual((await stoppedNotices()).sort(),[lastWords,['Dictation stopped','VOCO stopped listening when the screen locked.']].sort(),first);
+      assert.equal(await page.evaluate(()=>window.copiedText),'Fixture transcript');assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);
+      assert.equal(await page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='native_capture_cancel').length),1);
+      expected.push('screen-lock-beside-a-microphone-that-fails-names-the-lock-'+first+'-first');record(expected.at(-1));
+    }
     // A microphone list that can't be read afterwards, as while the sound server restarts, doesn't make VOCO forget that the choice was lost.
     const listReads=()=>page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length);
     const reads=await listReads();await page.evaluate(()=>{window.catalogError='Existing per-user Pulse socket unavailable';navigator.mediaDevices.dispatchEvent(new Event('devicechange'));});

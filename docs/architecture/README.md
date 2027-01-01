@@ -130,7 +130,7 @@ source waiting for ever for a buffer, and WebKit's main thread waiting for it,
 so the window answers nothing more. The stream opened for the names stays
 open, unread, until it is that old.
 
-For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
+For WebKit capture, `captureHealth.ts` checks every 250 ms. It interrupts the
 recording if the track ends, stays muted by the system for 3 seconds, or
 delivers no samples for 5 seconds. Both capture paths stop normally after 600
 seconds, and VOCO notifies "Dictation stopped" with the reason, since nobody
@@ -594,7 +594,7 @@ Recognition runs through Stop, so the full transcript is still available.
 
 Stop flushes capture, forwards the retained samples the stream hasn't received,
 sends the partial packet and asks the worker to finish. The AudioWorklet must
-confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
+confirm its flush within 80 ms, or the recording counts as interrupted. Then:
 
 - If every word was typed, VOCO first makes sure somebody has read the last
   paste, where it can tell, and waits for a busy app until 3 seconds after its
@@ -620,10 +620,13 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   what isn't typed yet goes out as above: pasted, else copied, else kept in
   Review. Then VOCO notifies "Dictation interrupted". Words recognition revised
   stay untyped.
-- A capture interruption types nothing more and copies nothing, unless words
-  wait for an app to take the last paste: VOCO copies those as above, or keeps
-  them in Review. Then it notifies "Dictation interrupted", asks you to check
-  the text field and says why.
+- A capture interruption ends the dictation at once too, and VOCO types nothing
+  more: the microphone also goes as another login or a text console comes to the
+  front, where keys could land in the wrong place. The worker still recognizes
+  all that came before, and VOCO copies what isn't typed, or keeps it in Review.
+  Then it notifies "Dictation interrupted", asks you to check the text field and
+  says why. When the screen locked first, or within half a second after, the
+  lock is why, and VOCO notifies "Dictation stopped" instead.
 
 A press of the shortcut while the person's own Stop still finishes asks for the
 next dictation. It waits in the session (`queuedAction`) and starts once this one

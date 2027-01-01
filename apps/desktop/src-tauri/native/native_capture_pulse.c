@@ -261,6 +261,12 @@ static void verify_before_uncork(pa_context*c,const pa_source_info*i,int eol,voi
     vc_pulse*p=data;
     if(eol>0&&!p->status.error[0]&&!p->stopping&&p->stream)operation(p,pa_stream_cork(p->stream,0,uncork_cb,p));
 }
+/* Nothing answers the cork of a stream that is gone: libpulse drops it without
+ * a callback. All that the stream brought is here, so a Stop under way ends. */
+static void stream_gone(vc_pulse*p,const char*reason) {
+    fail(p,reason);
+    if(p->stopping)p->status.stopped=1;
+}
 static void stream_state(pa_stream*s,void*data) {
     vc_pulse*p=data;
     switch(pa_stream_get_state(s)) {
@@ -284,9 +290,9 @@ static void stream_state(pa_stream*s,void*data) {
             operation(p,pa_context_get_source_info_by_index(p->context,p->selected.index,verify_before_uncork,p));
             break;
         }
-        case PA_STREAM_FAILED:fail(p,"stream-failed");
+        case PA_STREAM_FAILED:stream_gone(p,"stream-failed");
         break;
-        case PA_STREAM_TERMINATED:if(!p->status.stopped)fail(p,"stream-terminated");
+        case PA_STREAM_TERMINATED:if(!p->status.stopped)stream_gone(p,"stream-terminated");
         break;
         default:break;
     }

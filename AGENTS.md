@@ -1035,11 +1035,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   copied, or kept in Review, as above. Words recognition revised are the
   exception: they stay untyped and uncopied. An answer that arrives after the
   failure adds no words.
-- A failed microphone ends the dictation without a Stop, and the words it hadn't
-  typed are dropped, as a rule the last letter. But words that wait for an app to
-  take the last paste (`DictationStream.waiting`) can be the whole dictation, and
-  VOCO said that a Stop copies them, so they are copied, or kept in Review, as at
-  Stop.
+- A failed microphone, or a Stop whose tail nothing confirms, ends the dictation
+  as a Stop does, but VOCO types nothing more (`DictationStream.stopTyping`):
+  the microphone also goes as another login or a text console comes to the
+  front, and keys sent then could land there. What came before is recognized to
+  its end and copied, or kept in Review, and only then is the failure reported.
+  logind takes the sound card in the same moment as the screen, and VOCO hears
+  of the two in either order, so where the lock came first, or within half a
+  second after (`lostWithScreen`), the lock ended the dictation and VOCO says
+  that instead. The voice test and Say it drop what such a failure ended.
 - When a desktop dictation's whole final text went out, with no cancel or
   failed or uncertain paste, and it ends a sentence (`endsSentence`: . ? ! or …,
   perhaps before closing quotes or brackets), Stop pastes one space on its own

@@ -26,7 +26,7 @@ VARIABLES phase,      \* "idle", "starting", "recording", "error", and
           queued,     \* queuedAction: "none", a "stop" asked for while
                       \* starting, or a "start" asked for while stopping
           status,     \* what the store shows: idle, starting, recording, processing, error
-          cancelled,  \* cancelledRef: this session was cancelled
+          cancelled,  \* cancelRecording ended this session
           asked,      \* a Stop was asked of this session, and not taken back
           sessions,   \* sessionId
           locked,     \* the screen is locked
