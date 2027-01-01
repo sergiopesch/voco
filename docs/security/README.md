@@ -30,7 +30,7 @@ only network request is the [release check](#release-check); only
 | Note that `voco --toggle` has reached VOCO, an empty file | `$XDG_CONFIG_HOME/voco/toggle-command` | You reset the settings |
 | [Login start](../architecture/README.md#start-at-login) entry | `$XDG_CONFIG_HOME/autostart/voco-login.desktop` | You turn off **Start VOCO when you sign in**, run setup again or reset the settings |
 | [Install update](#install-update)'s download | `$XDG_STATE_HOME/voco/update/` | The install finishes, fails or is cancelled, or VOCO starts again after a quit or a crash interrupted it |
-| Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes |
+| Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes or, if VOCO ends first, the next start moves it to Review |
 | Review | `$XDG_STATE_HOME/voco/crash-recovery/recovered.json` | You discard the entry, or five newer entries push it out |
 | [Opt-in logs](../architecture/README.md#logs) | `performance/`, `stream-performance/` and `hotkey-trace.jsonl` in `$XDG_STATE_HOME/voco/` | They rotate at 8 MiB |
 | Debug audio | `$XDG_STATE_HOME/voco/debug-native-captures/` | You delete it |
@@ -54,6 +54,25 @@ audio or window titles. Debug audio exists only when `VOCO_DEV_NATIVE_CAPTURE`,
 it then holds the raw audio of one recording per launch. Removing an entry
 unlinks its file and doesn't overwrite the disk, so rely on disk encryption for
 data at rest.
+
+A crash leaves no core dump, which would hold dictated words and audio in
+`/var/lib/systemd/coredump` or `/var/crash`, and which Ubuntu offers to send in
+a problem report. As the first thing it does, VOCO sets its limit on the size of
+a core dump to 1 byte, at which the kernel writes no file and starts neither
+systemd-coredump nor Apport. The speech worker, WebKit's processes, the paste
+helpers and `voco-browser-host` run with the same limit, in the snap too. Only
+the kernel's log names a program that crashed. A program VOCO opens for you,
+such as your browser, keeps the limit it would have had.
+
+VOCO can't set that limit where an administrator allows none above 0, as with
+`* hard core 0` in `/etc/security/limits.conf`. The kernel then still writes no
+file, but it hands a crash to a program such as Apport, which decides what it
+keeps. VOCO's log says so when it starts. Turn that program off on such a
+computer if no dictated words may reach the disk.
+
+Setting `VOCO_DEV_CORE_DUMPS=1`, for a developer, leaves your system's own
+handling of crashes in place: a dump then holds everything the crashed process
+had in memory.
 
 ## Clipboard and paste
 
@@ -111,11 +130,24 @@ the paste, but when logind refuses VOCO, as it refuses the snap until
 `login-session-observe` is connected, VOCO stops the paste, on X11 as on
 Wayland. These checks do not lock the session: a switch after the last check
 can still redirect the keys. VOCO also follows the screen lock that logind
-reports for that session: while the screen is locked it sends no keys and its
-shortcut starts nothing, and locking the screen stops a dictation. A session
+reports for that session: while the screen is locked it sends no keys, neither
+its shortcut nor the Chromium extension starts a dictation, and locking the
+screen stops one. A session
 that logind reports as no longer active counts as locked in the same way, on
 X11 as on Wayland: after a switch to another user or a text console, and
-behind the greeter that light-locker shows as its lock screen. The `.deb` and
+behind the greeter that light-locker shows as its lock screen. A VOCO that runs
+outside the session its window is in, as one started over SSH with the
+desktop's `DISPLAY` does, finds that session by its display: by the X server or
+compositor behind it, or by the display's name in logind. If neither tells,
+VOCO goes by every session its window could be in: your graphical ones, or
+without one your text consoles'. It then neither listens nor types while any of
+them is locked or while none is in front, and it says so when it refuses to
+start. Only in a desktop that belongs to no such session, such as a VNC server
+you started by hand over SSH, does VOCO follow no session's lock; its log says
+so. Logind has to tell VOCO that the server runs in another session: the snap
+can't ask, and for a VNC server that runs as your systemd user service logind
+names no session. There VOCO goes by the desktop at the computer as well, and
+refuses while that one is locked. The `.deb` and
 RPM also stop a dictation when logind asks the session to lock, as
 `loginctl lock-session` and idle tools do; that request alone refuses nothing
 afterwards, because logind sends it whether or not a locker answers.
@@ -474,7 +506,7 @@ commit passed CI, then uploads it as a draft to check before publishing.
   prompt, can answer it.
 - On X11, every client in the session can read the selections and observe
   keyboard input.
-- Dictated text stays in the crash journal until the recording finishes, and
-  in Review until you discard it.
+- Dictated text stays in the crash journal until the recording finishes, or
+  until the next start when VOCO ends first, and in Review until you discard it.
 - Automated tests check these rules with synthetic audio in private sessions.
   They don't replace an independent review.

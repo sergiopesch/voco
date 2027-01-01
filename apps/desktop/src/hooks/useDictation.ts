@@ -541,7 +541,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     };
   }, []);
 
-  const toggle = useCallback((triggerId?: string, action?: DictationTriggerAction, expectedSessionId?: number) => {
+  const toggle = useCallback((triggerId?: string, action?: DictationTriggerAction, expectedSessionId?: number, detail = STOPPED_AT_LOCK) => {
     if (expectedSessionId !== undefined && expectedSessionId !== sessionRef.current.sessionId) return false;
     if (!admitsDictationTrigger(sessionRef.current.phase, activeTriggerIdRef.current, triggerId, action)) {
       void traceDictationEvent(action === "start" ? "dictation_trigger_start_rejected" : "dictation_trigger_stop_rejected").catch(() => {});
@@ -556,7 +556,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     // person is queued instead, and runs once the recording is live.
     if (triggerId === "session:locked" && sessionRef.current.phase === "starting") {
       void traceDictationEvent("dictation_trigger_stop_admitted").catch(() => {});
-      void cancelRecording(STOPPED_AT_LOCK);
+      void cancelRecording(detail);
       return true;
     }
     // Admission is authorization/phase validation, not proof capture or teardown completed.

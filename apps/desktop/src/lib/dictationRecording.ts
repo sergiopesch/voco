@@ -35,6 +35,12 @@ import type { Ref } from "./desktopCaptureTail";
 /** Unverified capture is never typed; Stop explains that with this sentence. */
 const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your audio, so it didn't type this recording. Try again.";
 
+/** A press while a Stop finishes asks for the next dictation. A Stop takes less
+ * than a second as a rule, but about a minute when its speech waited for the
+ * speech model. One longer than this starts nothing: VOCO would open the
+ * microphone long after the press, when the person no longer expects it. */
+const QUEUED_START_LIMIT_MS = 10_000;
+
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
 /**
@@ -221,7 +227,9 @@ export function createDictationRecording(env: DictationRecordingEnv) {
 
   /** Refuses the start that waits for this Stop. A Stop that ends in a notice
    * asks the person to see to their words first, which VOCO listening again
-   * would belie. Returns what the notice adds, so that the press is answered. */
+   * would belie, and one that took long gets to the press too late
+   * (QUEUED_START_LIMIT_MS). Returns what the notice adds, so that the press is
+   * answered. */
   function refuseQueuedStart(next = ": press the shortcut again when you're ready.") {
     if (sessionRef.current.queuedAction !== "start") return "";
     sessionRef.current = dropQueuedStart(sessionRef.current);
@@ -436,7 +444,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           journal = null;
           if (!crashRecoveryUnavailableNotified) {
             crashRecoveryUnavailableNotified = true;
-            void showNotification("Crash recovery unavailable", "Dictation continues, but VOCO can't recover it if VOCO exits unexpectedly.").catch(() => {});
+            void showNotification("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.").catch(() => {});
           }
         }
       }
@@ -816,6 +824,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // The dictation completed, so a missed checkpoint no longer matters;
       // checkpoint text that could not be deleted still takes the recovery path.
       await finishJournal().catch(failure => { if (failure instanceof CrashJournalCleanupError) throw failure; });
+      if (stopRequestedAtMs !== null && performance.now() - stopRequestedAtMs > QUEUED_START_LIMIT_MS) {
+        const notStarted = refuseQueuedStart();
+        if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
+      }
       finalizeIdleState();
     } catch (error) {
       if (!isCurrentSession(stoppingSessionId)) return;

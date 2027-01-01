@@ -23,7 +23,8 @@ next dictation starts as soon as they are in, so wait for **Listening** before
 you speak. Another press before then takes it back. If VOCO tells you that those
 words went to the clipboard or to [Review](#review), or that the dictation was
 interrupted, it doesn't start the next one: see to your words, then press the
-shortcut again.
+shortcut again. Nor does it when the last words took more than 10 seconds, as
+they can while the speech model [still loads](#limits). A notification says so.
 
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen
@@ -38,7 +39,10 @@ second of the lock. VOCO can't
 see every screen locker, and from the snap it sees none of those and none of
 the Xfce, Cinnamon and MATE ones: stop dictation before you lock there, or
 VOCO keeps listening, and what you say is typed into the lock screen or lost
-behind it. The [platform notes](platform/README.md#known-limits) list the
+behind it. If you start VOCO over SSH rather than from the desktop, it can't
+always tell which desktop it is on, so it starts nothing while any desktop it
+could be on is locked, and tells you so. The
+[platform notes](platform/README.md#known-limits) list the
 lockers VOCO sees, with a lock script for any other.
 
 ## Where your words go
@@ -296,8 +300,12 @@ turn the extension off for the tab, click its toolbar button again.
 ## Review
 
 Review keeps text that didn't reach your app: a dictation that was running when
-VOCO closed unexpectedly, or one VOCO could neither paste nor copy. Choose
-**Review** in the tray menu or the GNOME panel menu. Each
+VOCO closed, or one VOCO could neither paste nor copy. VOCO can close during a
+dictation because it crashed, or because you quit it, signed out or shut down
+before you stopped dictating. The next time it starts, it shows **Dictation
+saved in Review**.
+
+Choose **Review** in the tray menu or the GNOME panel menu. Each
 **Interrupted dictation** has **Copy transcript** and **Discard**, and some of
 its words may already be in your app. VOCO keeps the five most recent entries
 until you discard them.
@@ -308,7 +316,7 @@ until you discard them.
 | --- | --- |
 | `~/.config/voco/` | Settings and a copy of them, the last update check, and a backup of old settings if you reset them |
 | `~/.config/autostart/voco-login.desktop` | The entry that starts VOCO when you sign in, while that's on |
-| `~/.local/state/voco/crash-recovery/` | A copy of the text while you dictate, deleted when the dictation ends normally, and Review entries |
+| `~/.local/state/voco/crash-recovery/` | A copy of the text while you dictate, deleted when the dictation ends normally and kept for Review when VOCO closes first, and Review entries |
 | `~/.local/state/voco/` | Diagnostic logs, only if you turn them on (see [Performance logs](troubleshooting.md#performance-logs)) |
 | `~/.local/share/com.sergiopesch.voco/` | Data and cache for VOCO's window |
 
@@ -372,7 +380,9 @@ rm -f ~/.config/autostart/voco-login.desktop
   three seconds, a notification says so. After you stop, VOCO goes on typing what
   waited for about as long as it took you to say. If the model takes longer than
   a minute, or the computer is too slow to catch up, VOCO stops and shows
-  **Dictation interrupted**.
+  **Dictation interrupted**. If VOCO closes first, what still waited is lost:
+  Review keeps only words VOCO had recognised, because VOCO never saves your
+  voice.
 - On Wayland, typing needs access to `/dev/uinput`, which the package gives only
   the user of the active local session. Outside GNOME 46, 48, 50 and 51, the
   shortcut also needs a desktop binding. The snap types on Wayland only on

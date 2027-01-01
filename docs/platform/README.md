@@ -355,6 +355,22 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   are gone after unlocking. A screensaver takes the keyboard before it says it
   is active: what VOCO pastes in between, well under a second of speech, still
   goes to the lock screen, and on Cinnamon into its password field.
+- logind reports the lock of one session, and VOCO follows the one its window
+  is in. Started outside it, as over SSH, VOCO finds it by its display. When it
+  can't, as on GNOME and KDE Plasma on Wayland, when you are signed in to two
+  desktops at once or when you start the snap over SSH, VOCO starts nothing
+  while any desktop it could be on is locked or while none is in front, and
+  says **One of your desktops on this computer is locked or not in front**.
+  Unlock that desktop or sign out of it, or, if you started VOCO over SSH, open
+  it from the desktop you are using instead.
+- In a desktop that you start by hand outside a graphical session, such as a VNC
+  server over SSH, VOCO follows the lock of no session, and its log says **VOCO
+  can't tell which login its window is in**. Stop dictation before you lock that
+  desktop. The snap, and VOCO on a VNC server that runs as your systemd user
+  service, can't tell such a desktop from yours at the computer: there VOCO
+  starts nothing while the one at the computer is locked or not in front, and
+  says so as above. Opening VOCO again changes nothing: unlock the one at the
+  computer or sign out of it.
 - VOCO can't see a screen locker that is none of those: one that isn't named
   above or runs under another name, xscreensaver before version 6, and for
   the snap every locker and screensaver outside GNOME and KDE Plasma. On Sway

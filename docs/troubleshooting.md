@@ -41,6 +41,22 @@ from your computer, so read it before you share it.
 RUST_LOG=debug voco
 ```
 
+### Core dumps
+
+If VOCO crashes, `coredumpctl` lists nothing and Ubuntu offers no report: a
+[core dump would hold what you dictated](security/README.md#what-voco-keeps), so
+VOCO writes none. To find the cause of a crash that repeats, quit VOCO and start
+it with core dumps turned on:
+
+```bash
+VOCO_DEV_CORE_DUMPS=1 voco
+```
+
+Dictate made-up sentences only. The dump holds everything VOCO had in memory,
+words and audio included, so never attach it to a report, and delete it when
+you're done. While the system writes it, for up to a minute, the microphone can
+stay open and VOCO can't start again.
+
 ## The installer stops
 
 The installer prints the reason. When it keeps a log, it prints the path after
@@ -92,14 +108,14 @@ it, before DNF started. After a manual install, the checks in
 | What you see | What to do |
 | --- | --- |
 | **Desktop setup needed**, or a **Dictation setup incomplete** notification | VOCO doesn't record when it can't paste. Run `voco --check-desktop-input` and fix what it names. |
-| **VOCO can't find a desktop session.** | VOCO was started somewhere it can't see your desktop, such as a text console, an SSH session or a script with no desktop variables set. Open VOCO from your desktop. If you start a Wayland desktop such as Sway from a text console, check that `WAYLAND_DISPLAY` is set in the environment VOCO starts from. |
+| **VOCO can't find a desktop session.** | VOCO was started somewhere it can't see your desktop, such as a text console, an SSH session or a script with no desktop variables set, and it closed again. Open VOCO from your desktop. If you start a Wayland desktop such as Sway from a text console, check that `WAYLAND_DISPLAY` is set in the environment VOCO starts from. |
 | **VOCO hidden** | A VOCO window was open. Click where you want the text, then press the shortcut again. |
 | **Processor not supported**, with `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; this one lacks …` | VOCO can't recognize speech on this processor, so it doesn't record. The message names the missing features. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then open VOCO again. On a computer without them, VOCO can't run. |
 | **Dictation could not start** or **Microphone could not start** | Read the reason in the notification. For microphone reasons, see [Microphone problems](#microphone-problems). |
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
 | **Choose a microphone in Microphone settings.** | Choose a microphone on the **Settings** page. |
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
-| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Quit VOCO from its menu and open it again. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it, and its tray icon or GNOME panel reads **Quit and reopen VOCO**. Quit VOCO from its menu, or run `pkill -x voco` if there's no tray icon or panel, then open it again. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 
 ## The tray says Speech model needs attention
 
@@ -135,7 +151,15 @@ events for a bug report, see [Shortcut traces](#shortcut-traces).
 
 While the screen is locked the shortcut starts nothing, and with the `.deb`
 and RPM that includes a screen locker left running, such as swaylock or
-i3lock: VOCO takes the screen for locked for as long as that program runs.
+i3lock: VOCO takes the screen for locked for as long as that program runs. A
+VOCO started outside the desktop it types in, as over SSH, follows the lock of
+the login it finds its window in, or of each login that could be the one, and
+names them when you run `voco` in a terminal. When you press the shortcut and
+one of those is locked, it shows **Dictation could not start** with **One of
+your desktops on this computer is locked or not in front**: unlock that desktop
+or sign out of it. If you started VOCO over SSH, you can also quit it and open it
+from the desktop you are using. In a VNC desktop, the locked one can be yours at
+the computer: see [Known limits](platform/README.md#known-limits).
 
 ## Dictation stopped by itself
 
@@ -144,6 +168,11 @@ locked.** when the screen locks, when you switch to another user or to a text
 console, and, with the `.deb` or RPM, when a tool such as swayidle or
 `loginctl lock-session` asks your session to lock. The words it hadn't typed are on the clipboard. Unlock, or
 come back to your session, and start again.
+
+Where VOCO can't tell which of your desktops it is on, any of them that locks
+stops it, and it says **VOCO stopped listening because one of your desktops on
+this computer was locked or no longer in front**. The shortcut then says what to
+do, as in [The shortcut does nothing](#the-shortcut-does-nothing).
 
 If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it
@@ -273,18 +302,23 @@ the rest of the recording:
 The words VOCO already typed stay in your app. When recognition fell behind
 or stopped answering, VOCO first types the words it had already recognised,
 and copies them to the clipboard if it can't. When the speech model hadn't
-loaded yet, VOCO recognised nothing, so nothing was typed. In the other cases,
-words it hadn't typed yet aren't kept. Either way VOCO heard nothing after the
-interruption, so check the end of your text and start again. A next dictation
-you had already asked for doesn't start by itself.
+loaded yet, VOCO recognised nothing, so nothing was typed. When VOCO's window
+stopped, all it had heard is in Review. In the other cases, words it hadn't
+typed yet aren't kept. Either way VOCO heard nothing after the interruption, so
+check the end of your text and start again. A next dictation you had already
+asked for doesn't start by itself.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with
 `VOCO_WINDOW_CAPTURE=1`, **Dictation won't
 be typed** means VOCO can't confirm it receives all of your audio. Stop and try
 again. If it happens again, quit and reopen VOCO.
 
-If VOCO or its window closed during a dictation, or VOCO couldn't paste or copy
-the rest, the text is in [Review](everyday-use.md#review).
+If VOCO or its window closed during a dictation, whether it crashed or you quit
+or signed out, or VOCO couldn't paste or copy the rest, the text is in
+[Review](everyday-use.md#review). VOCO tells you so. If VOCO closed, it shows
+**Dictation saved in Review** the next time it starts. If only its window
+crashed, it shows **Dictation interrupted** or **VOCO stopped working** at once,
+and the notice names Review.
 
 ## Microphone problems
 
@@ -411,6 +445,7 @@ gives the reason:
 | Reason | What to do |
 | --- | --- |
 | `VOCO is running but could not receive the launcher request` | The running VOCO didn't answer. This can happen with a copy started before an upgrade. Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. |
+| `VOCO is already running but doesn't answer` | The running VOCO or its window is frozen, or it crashed and hasn't ended yet. Wait a moment, then open VOCO again. If it still doesn't answer, run `pkill -KILL -x voco`, or sign out and back in, then open VOCO. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). |
 | `could not write the tray icons: …` | VOCO keeps its tray icons in `$XDG_RUNTIME_DIR/voco`, which is usually a small memory-backed folder. Free space there, or sign out and back in, then open VOCO again. |
 
 ## Install update didn't install
