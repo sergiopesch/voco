@@ -297,7 +297,14 @@ impl AppConfig {
     }
 
     pub fn save(&self) -> Result<(), Box<dyn std::error::Error>> {
-        save_at(self, &Self::config_path()?)
+        save_at(self, &Self::config_path()?).map_err(|error| {
+            // An updated snap's old process may no longer write its settings.
+            if crate::confinement::replaced() {
+                crate::confinement::REPLACED_DETAIL.into()
+            } else {
+                error
+            }
+        })
     }
 
     pub fn reset_to_defaults() -> Result<Self, Box<dyn std::error::Error>> {

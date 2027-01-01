@@ -373,7 +373,7 @@ exit "$FIXTURE_EXIT"
                     path.chmod(0o755)
                 env = {**os.environ, 'TMPDIR': folder, 'PATH': folder+':'+os.environ['PATH'], 'TERM':'xterm-256color', 'FIXTURE_EXIT':str(outcome)}
                 env.pop('NO_COLOR', None)
-                body = '\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'
+                body = '\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'
                 code, output = terminal(['bash','-c',PREFIX+body], env, reply=(b'Fixture choice [y/N]: ', b'yes\n'))
                 self.assertEqual(code, outcome, output.decode(errors='replace'))
                 self.assertIn(b'Choice accepted', output)
@@ -485,7 +485,7 @@ voco_ui_pause
             sudo.chmod(0o755)
             env={**os.environ,'PATH':folder+':'+os.environ['PATH'],'TMPDIR':folder,'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
-            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'],env)
             self.assertEqual(code,0,output)
             self.assertIn(b'ORDINARY APT: apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- /synthetic.deb',output)
 
@@ -508,7 +508,7 @@ if [[ "$LC_ALL" == C.UTF-8 ]]; then printf 'Unpacking voco (test) ...\n'; else p
                      'FIXTURE_SUDO':'sudo-rs 0.2.13-0ubuntu1.2' if route=='sudo-rs' else 'Sudo version 1.9.15p5',
                      'VOCO_INSTALL_PLAIN':'1' if route=='plain' else '0'}
                 env.pop('NO_COLOR',None); env.pop('LC_ALL',None)
-                code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+                code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'],env)
                 self.assertEqual(code,0,output.decode(errors='replace'))
                 self.assertNotIn(b'Unpacking voco (test)',output)
                 self.assertEqual(b'Entpacken von voco (test)' in output,route=='plain',output.decode(errors='replace'))
@@ -545,7 +545,7 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
                      'FIXTURE_SUDO':'sudo-rs 0.2.13-0ubuntu1.2' if route=='sudo-rs' else 'Sudo version 1.9.15p5',
                      'VOCO_INSTALL_PLAIN':'1' if route=='plain' else '0'}
                 env.pop('NO_COLOR',None)
-                code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+                code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'],env)
                 self.assertEqual(code,0,output.decode(errors='replace'))
                 self.assertEqual(len(calls.read_text().splitlines()),expected,calls.read_text())
                 self.assertNotIn(refusal.encode(),output)
@@ -561,7 +561,7 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
             env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
             for locked in (True,False):
-                body=f'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_dpkg_locked() {{ {str(locked).lower()}; }}\nvoco_run_apt /synthetic.deb\n'
+                body=f'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_dpkg_locked() {{ {str(locked).lower()}; }}\nvoco_run_apt 2 /synthetic.deb\n'
                 code,output=terminal(['bash','-c',PREFIX+body],env)
                 self.assertEqual(code,0,output.decode(errors='replace'))
                 self.assertEqual(b'Waiting for another program to finish installing software.' in output,locked,output)
@@ -595,7 +595,7 @@ printf 'Unpacking voco (test) ...\n'
                 path.chmod(0o755)
             env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
-            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'],env)
             self.assertEqual(code,0,output.decode(errors='replace'))
             self.assertIn(b'Setting up VOCO.',output)
             self.assertNotIn(b'Unpacking voco (test)',output)
@@ -607,8 +607,18 @@ printf 'Unpacking voco (test) ...\n'
             root=Path(folder)
             (root/'sudo').write_text('#!/bin/bash\n[[ "$1" == --version ]] && { echo "sudo-rs 0.2.13-0ubuntu1.2"; exit 0; }\n'
                                      'if [[ "$1" == -v || "$1" == -n ]]; then exit 0; fi\nexec "$@"\n')
+            (root/'dpkg-query').write_text('#!/bin/bash\ncat "$TMPDIR/state"\n')
+            # This release is installed, and the first run leaves it unpacked: APT
+            # reinstalls the one and can't reinstall the other.
+            (root/'state').write_text('install ok installed\t2\tamd64\n')
             (root/'apt-get').write_text('''#!/bin/bash
-[[ -t 0 ]] || { printf 'pmstatus:voco:20:Unpacking voco\n' >&3; exit 100; }
+if [[ ! -t 0 ]]; then
+  [[ " $* " == *" install -y --reinstall --allow-downgrades -- /synthetic.deb " ]] || exit 66
+  printf 'install ok half-configured\t2\tamd64\n' > "$TMPDIR/state"
+  printf 'pmstatus:voco:20:Unpacking voco\n' >&3
+  exit 100
+fi
+[[ "$*" == "install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- /synthetic.deb" ]] || { echo 'E: Internal Error, No file name for voco:amd64'; exit 100; }
 printf 'Fixture choice [y/N]: '
 read -r answer
 [[ "$answer" == yes ]] || exit 55
@@ -618,7 +628,7 @@ printf '\nChoice accepted\n'
                 path.chmod(0o755)
             env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
-            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env,
+            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'],env,
                                  reply=(b'Fixture choice [y/N]: ',b'yes\n'))
             self.assertEqual(code,0,output.decode(errors='replace'))
             self.assertIn(b'APT runs again here, where it can ask you.',output)
@@ -871,6 +881,26 @@ class InstallerArtTests(unittest.TestCase):
                     self.assertIn(b'\x1b\\', command)
                 with self.assertRaises(ProcessLookupError):
                     os.kill(int((Path(folder) / 'animator').read_text()), 0)
+
+    def test_an_animation_stopped_as_it_starts_says_nothing(self):
+        # Frames that follow each other at once, as on a busy computer, stop each
+        # animation before it has set its own traps.
+        body = """
+VOCO_TERMINAL_COLUMNS=80 VOCO_TERMINAL_ROWS=24
+voco_ui_init
+voco_ui_stage 0 'Getting your desktop ready.' 'Checking your system.'
+for step in {1..40}; do
+  voco_ui_pause
+  voco_ui_now_ms
+  VOCO_UI_INTRO_START=$VOCO_UI_NOW
+  voco_ui_animate 'Getting your desktop ready.' "Step $step" '—'
+done
+voco_ui_close
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            code, output = terminal(['bash', '-c', PREFIX + body], art_env(folder, VOCO_INSTALL_NO_MOTION='0'))
+            self.assertEqual(code, 0, output)
+            self.assertNotIn('No record of process', output.decode())
 
     def test_a_resting_card_is_not_drawn_again(self):
         for mode in ('quadrant', 'kitty'):

@@ -52,13 +52,22 @@ def shown(folder):
         return str(folder)
 
 
+# GNOME turns off every extension the person added when its Shell crashes within
+# a minute after sign-in (org.gnome.Shell-disable-extensions.service). Those of
+# its session mode stay on, such as Ubuntu's dock. The command comes with GNOME;
+# the Extensions app doesn't come with Ubuntu. Either loads the panel at once.
+EXTENSIONS_OFF = ("The GNOME extensions you added are turned off, VOCO's panel too. GNOME does that by itself "
+                  'when it crashes soon after you sign in. Turn them on in the Extensions app, or with this '
+                  'command in a terminal: gsettings set org.gnome.shell disable-user-extensions false')
+
+
 def classify(version, installed, info, enabled, globally_disabled, user_copy=None):
     if version.split('.')[0] not in SUPPORTED_SHELLS:
         return result('unsupported', 'The VOCO panel supports GNOME 46, 48, 50 and 51. Dictation still works, but without the panel the focused app also receives the shortcut. To avoid that, choose another shortcut in VOCO and configure it in your desktop to run voco --toggle.')
     if not installed:
         return result('missing', 'The VOCO panel files are missing. Reinstall the complete VOCO package.')
     if globally_disabled:
-        return result('blocked', 'GNOME extensions are turned off. Turn them on in Extensions, then check again.')
+        return result('blocked', EXTENSIONS_OFF)
     # Never removed here: the folder is the user's, and only they know where it came from.
     if user_copy is not None:
         return result('blocked', f"Another copy of the VOCO panel, in {shown(user_copy)}, takes the place of the one VOCO installed, and it isn't the version this VOCO needs. Remove that folder, then save your work and sign out and back in.")
@@ -163,7 +172,7 @@ def main():
     try:
         status = check('--enable' in sys.argv[1:])
     except Exception:
-        status = result('unavailable', 'Panel status is unavailable. Open Extensions to check VOCO, or use the tray menu.')
+        status = result('unavailable', 'Panel status is unavailable. Open Extensions to check VOCO.')
     print(json.dumps(status))
 
 

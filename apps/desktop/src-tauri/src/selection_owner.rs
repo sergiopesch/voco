@@ -5,15 +5,19 @@
 //! program's read can't be told from the app's, the next copy waits for one.
 //!
 //! That is xclip 0.13 as released, which Ubuntu and Debian ship. Fedora builds
-//! xclip from later source, which reports differently in two ways. It never
+//! xclip from later source, which reports differently with `-verbose`. It never
 //! says it waits for request number 1, the line 0.13 prints before any request
 //! arrives; and it counts TARGETS queries as answered requests, so its counts
-//! can't tell a read from an app asking which formats there are. Both say
+//! can't tell a read from an app asking which formats there are. But it has
+//! `-debug`, which also names what each request asked for, and VOCO starts any
+//! xclip whose help lists that option with it (report_option). Both say
 //! "Waiting for selection requests" once they have asked the X server for the
 //! selection, and that line is what VOCO takes as owning it. A helper that
-//! didn't then name request 1 proves with its answers only that the X server
-//! has the new owner: VOCO never takes one for a read (Progress::reads_only),
-//! and the paste keeps its fixed settle.
+//! names neither request 1 nor what it is asked for proves with its answers
+//! only that the X server has the new owner: VOCO never takes one for a read
+//! (Progress::reads_only), and the paste keeps its fixed settle. No xclip
+//! reports the text, but the later ones name the window that asked by its
+//! title, so never log what a helper reports.
 //!
 //! Each helper keeps its selection until another owner takes it, as a forked
 //! xclip does, and outlives VOCO: the pipe it reports on always has a reader
@@ -29,8 +33,11 @@ use std::time::{Duration, Instant};
 use crate::process_runner;
 
 /// Answered requests remembered per helper. Later ones don't matter: a paste
-/// waits for the first read after its keys.
-const TRACKED_REQUESTS: usize = 8;
+/// waits for the first read after its keys. On Wayland each clipboard manager
+/// can read a copy before them, in every format it offers.
+const TRACKED_REQUESTS: usize = 32;
+/// An xclip prints its help within milliseconds; this only bounds a hang.
+const HELP_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Selection {
@@ -77,9 +84,10 @@ pub(crate) struct SelectionRead {
 #[derive(Default)]
 struct Progress {
     owned: bool,
-    /// The helper said it waits for request number 1, as xclip 0.13 does
-    /// before any request arrives: each request it counts after that is a read
-    /// of the contents. Without that line its counts include TARGETS queries.
+    /// `served` has reads of the contents alone: the helper said it waits for
+    /// request number 1, as xclip 0.13 does before any request arrives, which
+    /// counts nothing else, or it names what each request asked for. Without
+    /// either its counts include TARGETS queries.
     reads_only: bool,
     /// The helper closed its reports, so it has exited or is about to.
     finished: bool,
@@ -92,10 +100,22 @@ struct Progress {
 /// What one line of a helper's report says.
 #[derive(Debug, PartialEq, Eq)]
 enum Report {
+    /// It will name what each request asks for.
+    NamesTargets,
+    /// What the request it answers now asks for.
+    AskedFor(Asked),
     /// It has asked the X server for the selection.
     Owns,
     /// It waits for request number N, so it has answered N - 1.
     WaitsFor(u64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// Which formats there are, or GTK's own, which a GTK 3 text view tries
+    /// before it asks for the text it pastes.
+    Formats,
+    Contents,
 }
 
 impl Report {
@@ -104,6 +124,15 @@ impl Report {
         if line == "Waiting for selection requests, Control-C to quit" {
             return Some(Self::Owns);
         }
+        if line == "xclip: debug: Debugging enabled." {
+            return Some(Self::NamesTargets);
+        }
+        if let Some(target) = line.strip_prefix("xclib: debug: target: ") {
+            return Some(Self::AskedFor(match target {
+                "TARGETS" | "GTK_TEXT_BUFFER_CONTENTS" => Asked::Formats,
+                _ => Asked::Contents,
+            }));
+        }
         line.strip_prefix("Waiting for selection request number ")?
             .parse()
             .ok()
@@ -111,9 +140,40 @@ impl Report {
     }
 }
 
+/// The option that has `program`, an xclip, report what it answers: `-debug`
+/// where its help lists it. xclip 0.13 as released has no such option and would
+/// take it for a file to read. Asked once for each program.
+fn report_option(program: &str) -> &'static str {
+    static KNOWN: Mutex<Vec<(String, &'static str)>> = Mutex::new(Vec::new());
+    let mut known = KNOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, option)) = known.iter().find(|(name, _)| name == program) {
+        return option;
+    }
+    let help = process_runner::command(program)
+        .arg("-help")
+        .spawn()
+        .map_err(|error| error.to_string())
+        .and_then(|child| process_runner::wait_with_output(child, HELP_TIMEOUT, 64 * 1024));
+    let Ok(help) = help else {
+        // The next copy asks again.
+        return "-verbose";
+    };
+    let lists_debug = [help.stdout, help.stderr].iter().any(|help| {
+        String::from_utf8_lossy(help)
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some("-debug"))
+    });
+    let option = if lists_debug { "-debug" } else { "-verbose" };
+    known.push((program.to_string(), option));
+    option
+}
+
 struct Helper {
     selection: Selection,
-    pid: libc::pid_t,
+    /// `None` where VOCO holds the selection itself.
+    pid: Option<libc::pid_t>,
 }
 
 struct Shared {
@@ -146,6 +206,28 @@ impl SelectionOwners {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// The selections VOCO holds itself (wayland_selection.rs), which tell of
+    /// every read through the notes.
+    pub(crate) fn voco(selections: [Selection; 2]) -> (Self, SelectionNotes) {
+        let mut owners = Self::new();
+        for selection in selections {
+            owners.helpers.push(Helper {
+                selection,
+                pid: None,
+            });
+            owners.progress().push(Progress {
+                owned: true,
+                reads_only: true,
+                ..Progress::default()
+            });
+        }
+        let notes = SelectionNotes {
+            shared: Arc::clone(&owners.shared),
+            selections,
+        };
+        (owners, notes)
+    }
+
     /// Starts `program`, an xclip, owning `selection` with `text`, and returns
     /// once it owns the selection.
     pub(crate) fn own(
@@ -160,7 +242,12 @@ impl SelectionOwners {
         })?;
         let mut command = process_runner::command(program);
         command
-            .args(["-verbose", "-selection", selection.as_str(), "-in"])
+            .args([
+                report_option(program),
+                "-selection",
+                selection.as_str(),
+                "-in",
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::from(helper_reader))
             .stderr(Stdio::from(helper_writer));
@@ -177,7 +264,10 @@ impl SelectionOwners {
             progress.len() - 1
         };
         let pid = child.id() as libc::pid_t;
-        self.helpers.push(Helper { selection, pid });
+        self.helpers.push(Helper {
+            selection,
+            pid: Some(pid),
+        });
         let (input, reports) = (child.stdin.take(), Some(std::fs::File::from(reports)));
         let child = Arc::new(Mutex::new(Some(child)));
         let shared = Arc::clone(&self.shared);
@@ -217,10 +307,12 @@ impl SelectionOwners {
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                // Unreaped until `finished` is set, which needs this lock, so
-                // the group can't be another process's.
-                // SAFETY: kill only signals the helper's own process group.
-                unsafe { libc::kill(-self.helpers[index].pid, libc::SIGKILL) };
+                if let Some(pid) = self.helpers[index].pid {
+                    // Unreaped until `finished` is set, which needs this lock,
+                    // so the group can't be another process's.
+                    // SAFETY: kill only signals the helper's own process group.
+                    unsafe { libc::kill(-pid, libc::SIGKILL) };
+                }
                 return Err(OwnerError::Failed(format!(
                     "The input helper didn't own the selection within {} ms.",
                     timeout.as_millis()
@@ -233,6 +325,33 @@ impl SelectionOwners {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
+    }
+
+    /// Waits up to `timeout` until the two copies have been read `reads` times.
+    pub(crate) fn wait_reads(&self, reads: usize, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        let mut progress = self.progress();
+        loop {
+            let read: usize = progress.iter().map(|progress| progress.served.len()).sum();
+            let left = deadline.saturating_duration_since(Instant::now());
+            if read >= reads || left.is_zero() || progress.iter().any(|progress| progress.finished)
+            {
+                return;
+            }
+            progress = self
+                .shared
+                .changed
+                .wait_timeout(progress, left)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// How often the two copies had been read by `at`.
+    pub(crate) fn reads_by(&self, at: Instant) -> usize {
+        let progress = self.progress();
+        let reads = progress.iter().flat_map(|progress| &progress.served);
+        reads.filter(|&&read| read <= at).count()
     }
 
     /// Reads of its contents the CLIPBOARD helper had answered by `at`: none
@@ -288,6 +407,40 @@ impl SelectionOwners {
         }
     }
 
+    /// Waits up to `timeout` until the X server has every new owner. `before`
+    /// says who owned CLIPBOARD and PRIMARY, in that order, before the copy, and
+    /// `owners_now` asks the server who does. A clipboard manager can own a
+    /// selection before the copy and take it back after, so a helper that has
+    /// answered a request or lost its selection was the owner too, whoever is
+    /// now.
+    pub(crate) fn wait_switched(
+        &self,
+        before: [u32; 2],
+        owners_now: impl Fn() -> Option<[u32; 2]>,
+        timeout: Duration,
+    ) {
+        let deadline = Instant::now() + timeout;
+        // The request is usually there within half a millisecond.
+        let mut pause = Duration::from_micros(200);
+        while let Some(now) = owners_now() {
+            let late = self
+                .helpers
+                .iter()
+                .zip(self.progress().iter())
+                .any(|(helper, progress)| {
+                    let selection = helper.selection as usize;
+                    now[selection] == before[selection]
+                        && progress.served.is_empty()
+                        && !progress.finished
+                });
+            if !late || Instant::now() >= deadline {
+                return;
+            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_millis(5));
+        }
+    }
+
     /// Waits up to `timeout` from `inserted`, the Insert press, until the app
     /// has read a selection, and says which. The clipboard manager reads each new
     /// CLIPBOARD once: where that read hasn't come by the Insert press, the
@@ -336,6 +489,11 @@ impl SelectionOwners {
     /// Whether another program has taken a selection these helpers held.
     pub(crate) fn lost_a_selection(&self) -> bool {
         self.lost().is_some()
+    }
+
+    /// Whether the text goes when VOCO does, as VOCO holds it itself.
+    pub(crate) fn end_with_voco(&self) -> bool {
+        self.helpers.iter().any(|helper| helper.pid.is_none())
     }
 
     /// Whether no helper holds its selection any more, so nobody can still read
@@ -397,6 +555,58 @@ impl SelectionOwners {
     }
 }
 
+/// What becomes of selections that VOCO holds itself, as their thread sees it:
+/// the part of a helper's reports, by each selection's place.
+#[derive(Clone)]
+pub(crate) struct SelectionNotes {
+    shared: Arc<Shared>,
+    selections: [Selection; 2],
+}
+
+impl SelectionNotes {
+    fn progress(&self) -> MutexGuard<'_, Vec<Progress>> {
+        self.shared
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A program has all of the text.
+    pub(crate) fn served(&self, index: usize) {
+        let served = &mut self.progress()[index].served;
+        if served.len() < TRACKED_REQUESTS {
+            served.push(Instant::now());
+        }
+        self.shared.changed.notify_all();
+    }
+
+    /// Another program took the selection.
+    pub(crate) fn lost(&self, index: usize) {
+        self.progress()[index].lost.get_or_insert_with(Instant::now);
+        self.shared.changed.notify_all();
+    }
+
+    /// Nobody can read the text from VOCO any more.
+    pub(crate) fn gone(&self, index: usize) {
+        self.progress()[index].finished = true;
+        self.shared.changed.notify_all();
+    }
+
+    /// Whether the selection still has the text.
+    pub(crate) fn holds(&self, index: usize) -> bool {
+        let progress = &self.progress()[index];
+        progress.lost.is_none() && !progress.finished
+    }
+
+    /// The selections that still have it.
+    pub(crate) fn held(&self) -> Vec<Selection> {
+        (0..self.selections.len())
+            .filter(|&index| self.holds(index))
+            .map(|index| self.selections[index])
+            .collect()
+    }
+}
+
 /// The pipe a helper reports on: this process's read end, then the helper's
 /// standard output and standard error. A helper must outlive VOCO, still
 /// holding the text, and a report written once VOCO has gone would kill it
@@ -437,6 +647,9 @@ fn serve(
     if let Some(mut input) = input {
         let _ = input.write_all(&text);
     }
+    // Of a helper that names what it is asked for: whether it does, and what the
+    // request asked that it counts next.
+    let (mut names_targets, mut asked) = (false, None);
     if let Some(reports) = reports {
         for line in BufReader::new(reports).split(b'\n') {
             let Ok(line) = line else { break };
@@ -450,16 +663,24 @@ fn serve(
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let helper = &mut progress[index];
             match report {
+                Report::NamesTargets => {
+                    names_targets = true;
+                    helper.reads_only = true;
+                }
+                Report::AskedFor(what) => asked = Some(what),
                 Report::Owns => helper.owned = true,
                 // xclip 0.13 names request 1 before any request arrives.
                 Report::WaitsFor(1) => {
                     helper.owned = true;
                     helper.reads_only = true;
                 }
-                Report::WaitsFor(_) if helper.served.len() < TRACKED_REQUESTS => {
-                    helper.served.push(now);
+                Report::WaitsFor(_) => {
+                    let what = asked.take();
+                    helper.reads_only &= !names_targets || what.is_some();
+                    if what != Some(Asked::Formats) && helper.served.len() < TRACKED_REQUESTS {
+                        helper.served.push(now);
+                    }
                 }
-                Report::WaitsFor(_) => {}
             }
             drop(progress);
             shared.changed.notify_all();
@@ -493,9 +714,9 @@ pub(crate) mod tests {
     /// request for the contents each time `S.serve` appears and one TARGETS
     /// query each time `S.query` appears, and exits when `S.clear` appears, as
     /// on SelectionClear. It reports as xclip 0.13 does: it names request 1
-    /// before any arrives, and a TARGETS query isn't counted. With a file
-    /// `later` in its folder it reports as xclip built from later source does
-    /// (later_xclip).
+    /// before any arrives, and a TARGETS query isn't counted. With the files
+    /// `later` and `debug` in its folder it reports as xclips built from later
+    /// source do (later_xclip, fedoras_xclip).
     /// It also exits once its folder is gone or after about 10 s, so a stand-in
     /// never outlives its test: one left polling would load the whole machine.
     pub(crate) fn fake_xclip(name: &str) -> PathBuf {
@@ -512,7 +733,16 @@ pub(crate) mod tests {
         write_program(
             &program,
             r#"#!/bin/sh
-dir=${0%/*} selection=$3
+dir=${0%/*} selection=$3 debug=
+if [ "$1" = -help ]; then
+  echo "      -verbose     running commentary"
+  [ -e "$dir/debug" ] && echo "      -debug       garrulous verbiage (foreground)"
+  exit 0
+elif [ "$1" = -debug ]; then
+  [ -e "$dir/debug" ] || exit 1
+  debug=1
+  echo "xclip: debug: Debugging enabled."
+fi >&2
 echo "$selection" >> "$dir/order"
 cat > "$dir/$selection.text" || exit 1
 [ -e "$dir/$selection.fail" ] && exit 1
@@ -523,19 +753,18 @@ echo "Waiting for selection requests, Control-C to quit" >&2
 number=1 polls=0
 [ -e "$dir/later" ] || echo "  Waiting for selection request number $number" >&2
 while [ -d "$dir" ] && [ ! -e "$dir/$selection.clear" ] && [ "$polls" -lt 5000 ]; do
-  answered=
-  if [ -e "$dir/$selection.serve" ]; then
-    rm -f "$dir/$selection.serve"
-    answered=1
-  fi
-  if [ -e "$dir/$selection.query" ]; then
-    rm -f "$dir/$selection.query"
-    [ -e "$dir/later" ] && answered=1
-  fi
-  if [ -n "$answered" ]; then
+  for asked in query serve; do
+    [ -e "$dir/$selection.$asked" ] || continue
+    rm -f "${dir:?}/$selection.$asked"
+    target=UTF8_STRING
+    if [ "$asked" = query ]; then
+      [ -e "$dir/later" ] || continue
+      target=TARGETS
+    fi
+    [ -n "$debug" ] && echo "xclib: debug: target: $target" >&2
     number=$((number + 1))
     echo "  Waiting for selection request number $number" >&2
-  fi
+  done
   polls=$((polls + 1))
   sleep 0.002
 done
@@ -544,12 +773,20 @@ done
         program
     }
 
-    /// The same stand-in reporting as the xclip Fedora ships, built from source
-    /// later than 0.13: it never names request 1, and it counts a TARGETS query
-    /// as an answered request.
+    /// The same stand-in reporting as an xclip built from source later than
+    /// 0.13 does with `-verbose`: it never names request 1, and it counts a
+    /// TARGETS query as an answered request.
     pub(crate) fn later_xclip(name: &str) -> PathBuf {
         let program = fake_xclip(name);
         std::fs::write(program.with_file_name("later"), b"").unwrap();
+        program
+    }
+
+    /// The xclip Fedora ships: that one with a `-debug`, which names what each
+    /// request asks for.
+    pub(crate) fn fedoras_xclip(name: &str) -> PathBuf {
+        let program = later_xclip(name);
+        std::fs::write(program.with_file_name("debug"), b"").unwrap();
         program
     }
 
@@ -616,7 +853,7 @@ done
     fn finish(owners: &SelectionOwners, program: &Path) {
         release(program);
         for helper in &owners.helpers {
-            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid));
+            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid.unwrap()));
             wait_until(|| !proc_path.exists());
         }
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
@@ -714,6 +951,67 @@ done
     }
 
     #[test]
+    fn an_xclip_that_names_what_it_is_asked_for_tells_of_reads_alone() {
+        let program = fedoras_xclip("selection-debug");
+        let _folder = Folder(program.parent().unwrap().to_path_buf());
+        let owners = own_both(&program, b"Synthetic phrase.");
+        assert_eq!(
+            std::fs::read(program.with_file_name("clipboard.text")).unwrap(),
+            b"Synthetic phrase."
+        );
+        // Nobody has asked for anything, and the helpers can tell.
+        assert_eq!(owners.reads(), Some(0));
+        let inserted = Instant::now();
+        signal(&program, Selection::Clipboard, "query");
+        wait_until(|| !program.with_file_name("clipboard.query").exists());
+        assert_eq!(owners.read_after(inserted, Duration::from_millis(30)), None);
+        assert_eq!(owners.reads(), Some(0));
+        signal(&program, Selection::Clipboard, "serve");
+        let read = owners.read_after(inserted, Duration::from_secs(5)).unwrap();
+        assert_eq!(read.selection, Selection::Clipboard);
+        assert!(read.after >= Duration::from_millis(30));
+        assert_eq!(owners.reads(), Some(1));
+        finish(&owners, &program);
+    }
+
+    #[test]
+    fn an_xclip_is_asked_to_name_requests_only_where_its_help_has_the_option() {
+        for (program, option) in [
+            (fake_xclip("option-released"), "-verbose"),
+            (later_xclip("option-later"), "-verbose"),
+            (fedoras_xclip("option-fedora"), "-debug"),
+        ] {
+            assert_eq!(report_option(program.to_str().unwrap()), option);
+            // It was asked once: the answer stays, whatever is there now.
+            std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
+            assert_eq!(report_option(program.to_str().unwrap()), option);
+        }
+        assert_eq!(report_option("/nonexistent/voco-test-xclip"), "-verbose");
+    }
+
+    #[test]
+    fn a_copy_voco_holds_waits_for_the_reads_it_expects_and_no_longer() {
+        let (owners, notes) = SelectionOwners::voco([Selection::Clipboard, Selection::Primary]);
+        let long = Duration::from_secs(60);
+        owners.wait_reads(0, long);
+        let started = Instant::now();
+        owners.wait_reads(1, Duration::from_millis(30));
+        assert!(started.elapsed() >= Duration::from_millis(30));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                notes.served(0);
+                std::thread::sleep(Duration::from_millis(30));
+                notes.served(1);
+            });
+            owners.wait_reads(2, long);
+            assert_eq!(owners.reads(), Some(2));
+        });
+        // Nobody can read a copy that is gone.
+        notes.gone(0);
+        owners.wait_reads(3, long);
+    }
+
+    #[test]
     fn the_lines_of_a_report_are_told_apart() {
         assert_eq!(
             Report::parse(b"Waiting for selection requests, Control-C to quit"),
@@ -727,6 +1025,21 @@ done
             Report::parse(b"  Waiting for selection request number 12\r"),
             Some(Report::WaitsFor(12))
         );
+        assert_eq!(
+            Report::parse(b"xclip: debug: Debugging enabled."),
+            Some(Report::NamesTargets)
+        );
+        for (target, asked) in [
+            ("TARGETS", Asked::Formats),
+            ("GTK_TEXT_BUFFER_CONTENTS", Asked::Formats),
+            ("UTF8_STRING", Asked::Contents),
+            ("text/plain;charset=utf-8", Asked::Contents),
+        ] {
+            assert_eq!(
+                Report::parse(format!("xclib: debug: target: {target}").as_bytes()),
+                Some(Report::AskedFor(asked))
+            );
+        }
         let others: [&[u8]; 6] = [
             b"Using selection: XA_PRIMARY",
             b"    + Creating new requestor for window id 0x40001a",
@@ -913,7 +1226,7 @@ done
         let owners = own_both(&program, b"text");
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
         for helper in &owners.helpers {
-            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid));
+            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid.unwrap()));
             wait_until(|| !proc_path.exists());
         }
     }
@@ -925,11 +1238,13 @@ done
         for helper in &owners.helpers {
             // The helper holds a read end of its own report pipe, so no report
             // can meet a pipe without a reader, and its write end never blocks.
-            let end =
-                |fd: u32| std::fs::read_link(format!("/proc/{}/fd/{fd}", helper.pid)).unwrap();
+            let end = |fd: u32| {
+                std::fs::read_link(format!("/proc/{}/fd/{fd}", helper.pid.unwrap())).unwrap()
+            };
             assert!(end(2).to_string_lossy().starts_with("pipe:"));
             assert_eq!(end(1), end(2), "standard output must be the report pipe");
-            let flags = std::fs::read_to_string(format!("/proc/{}/fdinfo/2", helper.pid)).unwrap();
+            let flags =
+                std::fs::read_to_string(format!("/proc/{}/fdinfo/2", helper.pid.unwrap())).unwrap();
             let flags = flags
                 .lines()
                 .find_map(|line| line.strip_prefix("flags:"))
@@ -940,11 +1255,12 @@ done
         }
         release(&program);
         for helper in &owners.helpers {
-            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid));
+            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid.unwrap()));
             wait_until(|| !proc_path.exists());
             // SAFETY: waitpid only observes our own child, which the helper's
             // thread must already have reaped.
-            let result = unsafe { libc::waitpid(helper.pid, std::ptr::null_mut(), libc::WNOHANG) };
+            let result =
+                unsafe { libc::waitpid(helper.pid.unwrap(), std::ptr::null_mut(), libc::WNOHANG) };
             assert_eq!(result, -1);
         }
         assert_eq!(

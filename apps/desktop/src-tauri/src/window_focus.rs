@@ -14,7 +14,7 @@
 //!
 //! And giving the keyboard back when nobody asked. On X11 the hidden window
 //! stays mapped (`hide_overlay_window`), an ordinary window nobody can see. A window manager gives a window it maps
-//! the keyboard, as KWin and xfwm4 do when VOCO starts, and a window that had
+//! the keyboard, as KWin and xfwm4 did when VOCO started, and a window that had
 //! the keyboard when VOCO hid it, at Hide to tray, Escape or setup's Done,
 //! kept it: what the person typed next went nowhere, and a dictation pasted
 //! into VOCO's own hidden window, until they clicked in another window. Only
@@ -22,7 +22,9 @@
 //! hidden window gives it back the one way every window manager understands:
 //! it is unmapped, which passes the keyboard on by the window manager's own
 //! rules, and mapped again with a user time of zero, which EWMH defines as a
-//! window that asks for no keyboard.
+//! window that asks for no keyboard. It asks for none from its first map
+//! ([`before_first_map`]): given back only once VOCO had started, the keyboard
+//! was away for up to half a second at every start.
 //!
 //! It gives the keyboard back every time, not only as it hides. When the window
 //! in front closes, Marco and Muffin give the keyboard to the window on top,
@@ -87,6 +89,17 @@ fn x11_window(gtk_window: &gtk::ApplicationWindow) -> Option<gdkx11::X11Window> 
         .and_then(|surface| surface.downcast::<gdkx11::X11Window>().ok())
 }
 
+/// VOCO begins to show the window: whoever gives it the keyboard from here on,
+/// it keeps it. It takes its size and its place before it is presented, and a
+/// window manager whose focus follows the pointer can give it the keyboard as
+/// it gets there. Taken for the hidden window still, a popover was unmapped and
+/// mapped again, up to three times, while it opened.
+pub(crate) fn showing() {
+    if let Ok(mut surface) = SURFACE.lock() {
+        *surface = Surface::Shown;
+    }
+}
+
 /// Main thread only, like every GTK call.
 pub(crate) fn present(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), String> {
     let gtk_window = window
@@ -94,9 +107,7 @@ pub(crate) fn present(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), S
         .map_err(|e| format!("Failed to reach VOCO's window: {e}"))?;
     match x11_window(&gtk_window) {
         Some(x11_window) => {
-            if let Ok(mut surface) = SURFACE.lock() {
-                *surface = Surface::Shown;
-            }
+            showing();
             gtk_window.present_with_time(gdkx11::functions::x11_get_server_time(&x11_window));
             Ok(())
         }
@@ -159,6 +170,27 @@ pub(crate) fn dictation_ended(app: &tauri::AppHandle) {
     }
 }
 
+/// What the window tells the window manager before it is mapped. GTK writes the
+/// zero only when focus-on-map changes, and a present leaves its own time
+/// there, so VOCO writes it before each map.
+fn ask_for_no_keyboard(gtk_window: &gtk::ApplicationWindow, x11_window: &gdkx11::X11Window) {
+    gtk_window.set_focus_on_map(false);
+    x11_window.set_user_time(0);
+}
+
+/// Before VOCO's window is first mapped, at startup, when the person may be
+/// typing in another window.
+pub(crate) fn before_first_map(window: &tauri::WebviewWindow<tauri::Wry>) {
+    let Ok(gtk_window) = window.gtk_window() else {
+        return;
+    };
+    // Unrealized, the window has no X11 window to say it on.
+    gtk_window.realize();
+    if let Some(x11_window) = x11_window(&gtk_window) {
+        ask_for_no_keyboard(&gtk_window, &x11_window);
+    }
+}
+
 fn give_back(window: &tauri::WebviewWindow<tauri::Wry>, has_keyboard: bool) {
     let Ok(gtk_window) = window.gtk_window() else {
         return;
@@ -179,10 +211,7 @@ fn give_back(window: &tauri::WebviewWindow<tauri::Wry>, has_keyboard: bool) {
         return;
     }
     gtk_window.hide();
-    // GTK writes the zero only when focus-on-map changes, and a present
-    // leaves its own time there, so VOCO writes it before each map.
-    gtk_window.set_focus_on_map(false);
-    x11_window.set_user_time(0);
+    ask_for_no_keyboard(&gtk_window, &x11_window);
     // A window mapped again is placed anew unless it asks for a place.
     gtk_window.move_(crate::HIDDEN_WINDOW_POS_X, crate::HIDDEN_WINDOW_POS_Y);
     gtk_window.show();

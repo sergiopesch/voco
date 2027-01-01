@@ -428,12 +428,15 @@ def lock_test():
     q.chord("meta_l+l"); ok = wait("the lock", locked, 10, .3); time.sleep(1.5); live = recording(); at_lock = terminal_text(); play_p.wait()
     check("locking stops the dictation and its microphone", bool(ok) and not live, f"locked={ok} still recording={live}")
     KEY(); time.sleep(1.5); check("the shortcut does nothing while locked", not recording(), ""); q.chord("esc"); time.sleep(1)
-    for _ in range(3):
+    for tries in range(3):
         q.chord("ret"); time.sleep(3); q.type("tester"); q.chord("ret"); ok = wait("unlock", lambda: not locked(), 30, .5)
         if ok: break
     time.sleep(2)
     if not ok: q.shot("still-locked")
-    check("unlock", bool(ok)); check("nothing typed after the lock", terminal_text() == at_lock, repr(terminal_text()[len(at_lock):]))
+    # KDE says late that it is unlocked; the lab's own password then goes into the terminal.
+    added = terminal_text()[len(at_lock):]
+    for _ in range(tries): added = re.sub("\r?tester\r", "", added, count=1)
+    check("unlock", bool(ok)); check("nothing typed after the lock", terminal_text().startswith(at_lock) and not added.strip("\r\n"), repr(added))
     q.click(640, 420); got, ref, live = dictate(terminal_text, SHORT); check("dictation works after unlocking", wer(ref, got) <= .34, repr(got)); close_terminal()
 
 
@@ -943,6 +946,33 @@ def focus():
     closes("after that dictation: the keyboard goes to the window behind")
 
 
+def menus():
+    """What the second run found: words said while GNOME's own menu is open, a Stop pressed as VOCO's window dies, and the keyboard as VOCO starts."""
+    if not open_terminal(): return
+    if DE == "gnome" and not SNAP:
+        # GNOME's calendar has the keyboard for the middle of the dictation.
+        wav, ref = joined(LONG3, "menu"); before = terminal_text(); m = mark(); KEY(); time.sleep(.8); live = recording(); p = play(wav); time.sleep(3)
+        q.chord("meta_l+v"); time.sleep(.5); open_ = terminal_text(); q.shot("menu-open"); time.sleep(6); typed = terminal_text()[len(open_):]
+        q.chord("esc"); p.wait(); time.sleep(1.5); KEY(); got = settle(terminal_text, before)[len(before):]; e = wer(ref, got)
+        check("menus: words said while GNOME's calendar is open go into the field once it is closed", live and e <= .2 and not recording(), f"wer={e:.2f} typed while it was open={typed!r} got={got!r} said={notices(m)}")
+        # The overview is open as the person stops.
+        before = terminal_text(); m = mark(); KEY(); time.sleep(.8); p = play(wav); time.sleep(3); q.chord("meta_l"); p.wait(); time.sleep(1); me("voco --toggle"); time.sleep(5); live = recording(); q.chord("esc"); time.sleep(1)
+        if live: stop_now()
+        got = settle(terminal_text, before, seconds=6)[len(before):]; clip = me("wl-paste -n 2>/dev/null || xclip -o -selection clipboard 2>/dev/null")[1]; e = wer(ref, got + " " + clip)
+        check("menus: a dictation that ends behind the overview keeps its words", None, f"still recording={live} wer with the clipboard={e:.2f} got={got!r} clipboard={clip!r} said={notices(m)}")
+        q.click(640, 420); time.sleep(.6); good("menus: a dictation works afterwards")
+    kill_web = """v=$(pgrep -x voco | head -1); for p in $(pgrep WebKitWebProces); do a=$p; while [ "${a:-1}" -gt 1 ]; do [ "$a" = "$v" ] && kill -9 $p && echo killed $p; a=$(ps -o ppid= -p $a | tr -d ' '); done; done"""
+    stop_now(); m = mark(); KEY(); time.sleep(3); live = recording(); killed = me(kill_web)[1]; t = time.monotonic(); KEY(); late = time.monotonic() - t; time.sleep(4); again = recording()
+    check("menus: a Stop pressed as VOCO's window dies starts no dictation", None if late > 1.2 else live and bool(killed) and not again, f"recording before={live} {killed} pressed after {late:.1f} s, recording after={again} said={notices(m)}")
+    stop_now(); time.sleep(5); good("menus: a dictation works after that") or good("menus: the second dictation after that")
+    # A login starts VOCO while the person already types.
+    quit_voco(); before = terminal_text(); N[0] += 1; sent = ""
+    subprocess_start = f"systemd-run --user --collect -q --unit=lab-voco-{N[0]} -- {'/snap/bin/voco' if SNAP else '/usr/bin/voco'}"; me(subprocess_start)
+    for i in range(160): c = "abcdefghij"[i % 10]; q.chord(c, .03); sent += c
+    time.sleep(1.5); got = terminal_text()[len(before):]; check("menus: no key is lost while VOCO starts", got == sent, f"{len(sent) - len(got)} of {len(sent)} lost: {got!r}" if got != sent else "")
+    q.chord("ret"); wait("the speech worker", worker_ready, 90); time.sleep(6); good("menus: a dictation works after that start"); close_terminal()
+
+
 def access():
     """Keyboard accessibility settings and a layout option that change what VOCO's own key presses do."""
     global KEY
@@ -1054,7 +1084,7 @@ def capslock():
     me("systemctl --user stop lab-mask 2>/dev/null"); traced(False); close_terminal(); quit_voco(); start_voco()
 
 
-SCENARIOS = dict(capslock=capslock, hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access, fixes=fixes,
+SCENARIOS = dict(capslock=capslock, hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access, fixes=fixes, menus=menus,
     held=lambda: held_key(), stops=lambda: (busy_stops(), num_lock_stops(), killed_pastes()))
 
 

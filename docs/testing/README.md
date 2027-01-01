@@ -15,7 +15,7 @@ or desktop session and stops at the first failure:
 | Group | Steps |
 | --- | --- |
 | Source provenance | `verify-speech-engine.py`, which finds no second speech engine in shipping source or dependency metadata; `verify-tray-backport.py` and `verify-shortcut-backport.py`, which check the vendored tray and shortcut crates against upstream and that the app resolves only those copies |
-| Speech reports, the package assembler and the speech runtime | `test:dictation-quality`, `test:dictation-quality-events`, `test:speech-report`, `test:speech-package` (the package assembler, the model's tokenizer, the Debian maintainer script, and the RPM and snap checks), `test:speech-runtime` (the worker's unit tests), `test-report-performance.py` and `test-check-privacy.py` |
+| Speech reports, the package assembler and the speech runtime | `test:dictation-quality`, `test:dictation-quality-events`, `test:speech-report`, `test:speech-package` (the package assembler, the model's tokenizer, the Debian maintainer script, the systemd drop-ins, and the RPM and snap checks), `test:speech-runtime` (the worker's unit tests), `test-report-performance.py` and `test-check-privacy.py` |
 | Capture and desktop integration | `test-panel-setup.py`, `audio-worklet-capture.test.mjs`, `test:native-capture-audit`, `test:ibus`, `test-native-kde-identity.py` and `test-speech-worker.py` |
 | Dictation scoring and evaluation tools | `comparative-dictation.test.mjs`, `test-audio-continuity.py`, `speech-score.test.mjs`, `speech-integrity.test.mjs`, `speech-continuity.test.mjs`, `browser-long-accuracy.test.mjs`, `browser-capture-lifecycle.test.mjs` and `test:dictation-evaluation` |
 | The desktop app | Vitest, as `vitest run` in `apps/desktop` |
@@ -108,7 +108,7 @@ against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application`
 runs in a private X11 session with a PulseAudio fixture. The fixture's source
 carries a PipeWire serial, as every source of PipeWire's PulseAudio service
 does, so VOCO's own recorder captures, and each case fails if another did. It
-has fifteen cases:
+has sixteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -137,9 +137,14 @@ has fifteen cases:
   `delivery`.
 - **`web-process`:** WebKit's web process dies while a dictation runs. VOCO must
   load its window again and say once that the dictation was interrupted. The
-  web process then dies again, and the shortcut is pressed while the window
-  loads: that press must wait for the new renderer and start a dictation, which
-  delivers as in `delivery`.
+  shortcut pressed just then must start nothing, and VOCO must say so. The web
+  process then dies again, and the shortcut is pressed while the window loads:
+  that press must wait for the new renderer and start a dictation. That one is
+  stopped and the web process dies while its last words go out: the next press
+  must start a dictation, which delivers as in `delivery`. The web process then
+  dies once more, during a dictation of nothing in which the hidden window got
+  the keyboard: VOCO must put the window away for good, which gives the keyboard
+  back.
 - **`modifier-hold`:** Alt is held from the start of speech until VOCO has
   requested a paste, and 0.3 s more. That paste must wait for the release, then
   deliver as in `delivery`.
@@ -189,7 +194,9 @@ has fifteen cases:
   itself once it's ready, with no second launch. Escape must hide it, and the
   hidden window must give the keyboard back then and each time the harness
   gives it the keyboard again, until the harness insists. Mapped again, it must
-  ask to be left out of the taskbar and the pager. After a second launch the
+  ask to be left out of the taskbar and the pager. A popover opened under the
+  pointer, with the keyboard following the pointer, must stay mapped while it
+  opens. After another launch the
   harness tells the popover it has the hidden window's size, as a window
   manager's answer to VOCO's move does, and the popover must go on telling the
   X server its own size and no other. Settings, opened from that popover while
@@ -197,10 +204,15 @@ has fifteen cases:
   size, stand in the middle of its work area, and accept its minimum size again
   a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
-  must stay in the tray.
+  must stay in the tray, and VOCO's window must ask for no keyboard from the
+  first time it is mapped.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; the two launch cases don't dictate.
+The dictation cases keep WebKit's OpenGL on, as a computer with a graphics card
+does. The launch cases leave that to VOCO, which must turn it off where the
+machine has no card.
+
 `--browser-application` runs a short recording and, with
 `VOCO_BROWSER_LONG_CAPTURE=1`, a long one.
 
@@ -228,19 +240,26 @@ holds the new one, stay where the person types it as VOCO's own keys go out, and
 leave no key held once it is given up. A paste must be Shift+Insert under each
 option that gives a Shift key another job, or send nothing and say why, and an
 option that only the person's keyboard has must change nothing about it. Another
-case ends VOCO in the middle of a paste, by a signal it handles and by one it
-can't: no key may stay down once it has ended, or once the next VOCO has started.
+case turns on the server's Bounce Keys, under which a paste close behind another,
+behind the person's own Shift or behind a first try that another program's copy
+ended must be Shift+Insert, and its Slow Keys, under which VOCO must copy nothing
+and name the setting. One ends VOCO in the middle of a paste, by a signal it
+handles and by one it can't: no key may stay down once it has ended, or once the
+next VOCO has started.
 A last one starts a program on that Xvfb and one beside it, and VOCO, which tells
 by this whose slock it sees, must name only the first as its own display's.
 
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
-With it, `x11` has more cases than those above: a modifier pressed under VOCO's
-Shift must get no Insert, a paste must wait while another program has the
+With it, `x11` has more cases than those above: a modifier pressed just before
+VOCO's keys must hold them back, keys typed during pastes must never arrive under
+VOCO's Shift, and two more events must follow the keys, because Chromium may read
+its answer only with them. A paste must wait while another program has the
 keyboard, as a window manager has for a moment after Alt+Tab, and VOCO must copy
 nothing while Control is down, so that a copy made then never lands in the
-words' place. An application stopped in the middle of a dictation must end up
-with every word once: the words after the paste it hasn't read wait for it, or
+words' place. An xclip that is late to take a selection must hold the keys back.
+An application stopped in the middle of a dictation must end up with every word
+once: the words after the paste it hasn't read wait for it, or
 go to the clipboard with that paste at Stop, whatever was copied meanwhile.
 On `gnome-wayland` that code types through VOCO's real virtual keyboard, which
 the [uinput bridge](#the-uinput-bridge) replays, so it needs
@@ -248,7 +267,9 @@ the [uinput bridge](#the-uinput-bridge) replays, so it needs
 the repository's GNOME companion instead. Each paste serves VOCO's panel bridge
 until the companion attaches and asks for work, then the companion types. The null device stands
 in for `/dev/uinput`, which the paste check opens, so a paste that reached for
-VOCO's own keyboard couldn't create it, and no bridge runs. CI runs
+VOCO's own keyboard couldn't create it, and no bridge runs. There a paste also
+begins with GNOME's calendar open: it must wait and land once that closes, or
+type nothing when it stays open. CI runs
 `gnome-wayland` only with production paste, through both keyboards, with a
 release build of the test executable. `VOCO_DELIVERY_EVIDENCE_DIR` receives `results.json`,
 the bridge's `uinput-bridge.jsonl` and failure screenshots.
@@ -268,7 +289,7 @@ them to its focused window. Keyboards come and go with each VOCO process. Only
 Shift+Insert is accepted. Any other key, a dropped
 event, or a keyboard that leaves before its grab or in the middle of a paste is
 rejected; the bridge then replays nothing more and the suite fails. So is a
-keyboard that declares any key but Shift and Insert: the bridge reads each
+keyboard that declares any key but the two Shifts and Insert: the bridge reads each
 device's key bitmap (`EVIOCGBIT`) as it grabs it, so an extra key fails the suite
 even if VOCO never sends it.
 
@@ -439,7 +460,7 @@ requests into it, on Ubuntu 24.04 unless the table says otherwise. Evidence arti
 | Code Guide | The [Inside VOCO](../guide/README.md) guide's server, catalog and lesson tests | None |
 | RustSec Audit | `cargo audit` with cargo-audit 0.23.0 | None |
 | Frontend Checks | `verify:devops`, `verify:security`, `check`, `lint` and `npm test`; the installer suites again in a German locale, where Bash writes times with a decimal comma; the spelling table against the pinned VarCon file and the everyday words against the pinned 12dicts files; the renderer suites, the panel model and the exact-field suite; the GNOME companion; both delivery suites on `x11`; the IBus engine, native desktop and native Wayland suites; the frontend build, and desktop entry and AppStream validation | `native-desktop-evidence` |
-| Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, VOCO's keyboard typing in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
+| Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, VOCO's keyboard and copies in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
 | Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites on `gnome-wayland` through the release build's production paste and the uinput bridge, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
 | GNOME 50 Companion | On `ubuntu-26.04`, the companion regression headless on GNOME Shell 50 | `gnome50-panel-evidence` |
 | GNOME 51 Companion | The same regression on GNOME Shell 51, built from a digest-pinned Fedora 45 image and run in rootless Podman | `gnome51-panel-evidence` |
@@ -468,11 +489,13 @@ account, because dictation replaces the clipboard, and made-up sentences.
 5. Switch windows while you dictate. Later words go to the new window; the first
    keeps only what it had.
 6. Watch the tray icon or GNOME panel as the microphone starts, while you speak
-   and while VOCO finishes. Open Settings and Review from its menu.
+   and while VOCO finishes. Open Settings and Review from its menu, if your desktop
+   shows one.
 7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again:
-   it notifies "Dictation saved in Review". Open Review, and find the interrupted
-   dictation with Copy transcript and Discard. Do the same with `pkill -x voco`,
-   and with Quit VOCO in the tray menu.
+   it notifies "Dictation saved in Review". Open VOCO from the app menu: the
+   popover offers Review, which holds the interrupted dictation with Copy
+   transcript and Discard. Discard it, and the popover offers Review no more. Do
+   the same with `pkill -x voco`, and with Quit VOCO in the tray menu.
 8. Start VOCO with `VOCO_PERFORMANCE_LOG=1 voco`, dictate, quit, and run the
    [report scripts](../troubleshooting.md#performance-logs).
    `npm run report:linux-runtime` prints the session, desktop and paste helpers.

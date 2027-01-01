@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MicrophoneRefresh, microphoneAccessFailure, queryMicrophonePermission } from "./microphoneRefresh";
-import { MICROPHONE_STOP_MIN_AGE_MS, probeMicrophoneAccess } from "./audioInput";
+import { MICROPHONE_STOP_MIN_AGE_MS, MicrophoneRefused, probeMicrophoneAccess } from "./audioInput";
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -32,6 +32,9 @@ describe("microphone refresh ownership", () => {
   it("keeps supported explicit denial distinct from missing devices and constraints", () => {
     expect(microphoneAccessFailure(new DOMException("no", "NotAllowedError")).denied).toBe(true);
     for (const name of ["NotFoundError", "OverconstrainedError", "NotReadableError", "Error"]) expect(microphoneAccessFailure(new DOMException("detail", name)).denied).toBe(false);
+  });
+  it("leaves VOCO's own refusal as it is, since it says what to do", () => {
+    expect(microphoneAccessFailure(new MicrophoneRefused("VOCO was updated. Quit VOCO and open it again."))).toEqual({ denied: false, message: "VOCO was updated. Quit VOCO and open it again." });
   });
   it("names a missing microphone by each name the browser engine has for it", () => {
     for (const name of ["NotFoundError", "OverconstrainedError"]) expect(microphoneAccessFailure({ name, message: "Invalid constraint" }).message).toMatch(/^No microphone found\. /);

@@ -15,6 +15,7 @@ import { isDictationActive } from "@/lib/activityMode";
 import { createDesktopCaptureTail } from "@/lib/desktopCaptureTail";
 import { createDictationRecording } from "@/lib/dictationRecording";
 import {
+  consumeLateStop,
   consumeQueuedStart,
   createDictationSessionState,
   dropQueuedStart,
@@ -32,7 +33,7 @@ import {
   getDesktopPasteStatus,
   getDiagnosticLogging,
   logDictationFailure,
-  microphoneAccess,
+  recordingAccess,
   pasteDesktopText,
   releaseBrowserRecording,
   saveDebugNativeRetainedSource,
@@ -486,7 +487,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       debugNativeCaptureEnabled,
       beginNativeCapture,
       releaseBrowserRecording,
-      microphoneAccess,
+      recordingAccess,
       speechProcessorProblem,
     });
   }
@@ -517,6 +518,14 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     const queued = consumeQueuedStart(sessionRef.current);
     sessionRef.current = queued.state;
     return queued.shouldStart;
+  }, []);
+
+  /** Whether this press was the Stop of a dictation that VOCO ends, or has just
+   * ended, by itself. The caller then starts nothing, and says so. */
+  const takeLateStop = useCallback(() => {
+    const late = consumeLateStop(sessionRef.current);
+    sessionRef.current = late.state;
+    return late.wasStop;
   }, []);
 
   function discardRecovery() {
@@ -611,6 +620,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     cursorDeliveryState,
     dictationInProgress,
     takeQueuedStart,
+    takeLateStop,
     discardRecovery,
     finishOnboardingTest,
     toggle,

@@ -167,6 +167,20 @@ try {
       assert.equal(await page.getByRole('button',{name:'Done',exact:true}).isEnabled(),true);
       await capture('panel-restart-done-reachable');
       assert.equal(await page.getByRole('button',{name:'Check panel again',exact:true}).count(),1);
+      // The longest things the panel check says: what to do about extensions GNOME turned off, whose command can be
+      // copied, and about another copy of the panel, with the path of its folder.
+      for (const detail of [
+        "The GNOME extensions you added are turned off, VOCO's panel too. GNOME does that by itself when it crashes soon after you sign in. Turn them on in the Extensions app, or with this command in a terminal: gsettings set org.gnome.shell disable-user-extensions false",
+        "Another copy of the VOCO panel, in ~/.local/share/gnome-shell/extensions/voco-panel@sergiopesch.com, takes the place of the one VOCO installed, and it isn't the version this VOCO needs. Remove that folder, then save your work and sign out and back in.",
+      ]) {
+        await page.evaluate(detail=>{window.__panelStatus={status:'blocked',detail,canEnable:false};},detail);
+        await page.getByRole('button',{name:'Check panel again',exact:true}).click();
+        await page.getByText(detail,{exact:true}).waitFor();
+        await capture(detail.startsWith('Another')?'panel-another-copy':'panel-extensions-off');
+        assert.equal(await page.locator('.voco-setup').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true,
+          'The longest panel messages and Done must fit the minimum canvas without scrolling');
+        assert.equal(await page.getByText(detail,{exact:true}).evaluate(el=>getComputedStyle(el).userSelect),'text');
+      }
       results.push({engine:name,check:'explicit panel activation and session restart feedback',passed:true});
       await page.setViewportSize({width:850,height:680});
 
@@ -301,11 +315,33 @@ try {
       await capture('help');
       await page.getByText('My words are not appearing',{exact:true}).click();
       await page.getByText('Keep the app you’re dictating into focused.',{exact:false}).waitFor();
+      // An opened topic's words and buttons stand clear of its card, in line with its title.
+      const topics = await page.locator('.voco-preferences__page > details').evaluateAll(details => details.map(topic => {
+        topic.open = true;
+        const title = topic.querySelector('summary'), card = topic.getBoundingClientRect();
+        const line = title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft);
+        const shown = [...topic.children].filter(child => child !== title).map(child => child.getBoundingClientRect());
+        return { topic: title.textContent, inline: shown.map(box => [Math.round(box.left - line), Math.round(card.right - box.right)]),
+          above: Math.round(shown[0].top - title.getBoundingClientRect().bottom), below: Math.round(card.bottom - shown.at(-1).bottom) };
+      }));
+      assert.ok(topics.length >= 5, JSON.stringify(topics));
+      for (const topic of topics) assert.ok(topic.inline.every(([left, right]) => left === 0 && right >= 12) && topic.above >= 12 && topic.below >= 12,
+        'An opened topic touches its card: ' + JSON.stringify(topic));
+      await capture('help-topics-open');
       await page.getByRole('button',{name:'Updates',exact:true}).click();
       await capture('updates');
       results.push({engine:name,check:'shortcut cancel, focus restoration, capture and apply; Help disclosures and Updates',passed:true});
 
       await page.setViewportSize({width:420,height:380});
+      // Where the desktop shows no notifications, the popover says what one would have. Its picture makes room:
+      // Help and the microphone stay in the window.
+      const notice = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
+      await load('surface=popover&notice=' + encodeURIComponent(notice));
+      await page.getByText(notice, { exact: true }).waitFor();
+      await capture('popover-notice');
+      const reached = await page.getByRole('button', { name: 'Help', exact: true }).boundingBox();
+      assert.ok(reached.y + reached.height <= 380, `The popover's notice pushes Help out of the window: ${JSON.stringify(reached)}`);
+      results.push({ engine: name, check: 'a notice in the popover leaves Help in the window', passed: true });
       await load('surface=popover');
       await capture('popover-ready');
       assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight),true);

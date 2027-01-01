@@ -71,7 +71,8 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
       ? start
       : `Shortcut configured: ${hotkey}. ${start}`,
     /** The notice after Hide to tray: what starts a dictation now. Null where
-     *  nothing does yet, which Rust's own notice says with what it waits for. */
+     *  nothing does yet: setup's last screen or, for someone who hasn't seen it
+     *  since the start, Rust's own notice says what it waits for. */
     ready: available ? press(keys ?? BOUND_KEY)
       : trayStart ? "Click where you want the text, then choose Start dictation in the VOCO tray menu."
       : waitsFor ? null

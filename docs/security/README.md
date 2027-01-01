@@ -95,10 +95,10 @@ virtual keyboard on `/dev/uinput`, the kernel's interface for creating input
 devices, except on Hyprland, which sends them itself, and in Sway, where VOCO's
 keyboard is one of the Wayland virtual keyboard protocol
 ([Local interfaces](#local-interfaces)). The uinput keyboard is the only kernel
-device VOCO creates: it has only Shift and Insert, on Cinnamon both Shift keys,
-and VOCO keeps it while it runs. On Cinnamon VOCO also reads which lock keys are
-on from the keyboards' lights in `/sys/class/leds`. No daemon, socket or service
-stands between VOCO and the kernel.
+device VOCO creates: it has only Insert and the two Shift keys, and VOCO keeps it
+while it runs. Before its keys VOCO also reads which lock keys are on from the
+keyboards' lights in `/sys/class/leds`. No daemon, socket or service stands
+between VOCO and the kernel.
 
 On GNOME with the companion attached, the companion presses VOCO's paste keys
 instead, from inside GNOME Shell. It asks the application attached as
@@ -133,10 +133,11 @@ Wayland. These checks do not lock the session: a switch after the last check
 can still redirect the keys. VOCO also follows the screen lock that logind
 reports for that session: while the screen is locked it sends no keys, neither
 its shortcut nor the Chromium extension starts a dictation, and locking the
-screen stops one. A session
-that logind reports as no longer active counts as locked in the same way, on
-X11 as on Wayland: after a switch to another user or a text console, and
-behind the greeter that light-locker shows as its lock screen. A VOCO that runs
+screen stops one. It closes the microphone of the voice test, Say it and the
+microphone test too. A session that logind reports as no longer active counts as
+locked in the same way, on X11 as on Wayland: after a switch to another user or
+a text console, and behind the greeter that light-locker shows as its lock
+screen. A VOCO that runs
 outside the session its window is in, as one started over SSH with the
 desktop's `DISPLAY` does, finds that session by its display: by the X server or
 compositor behind it, or by the display's name in logind. If neither tells,
@@ -181,11 +182,11 @@ hooks do, does. slock gives up its user as it locks. Where its login doesn't
 tell either, VOCO on X11 asks your X server which programs are connected to it,
 and counts slock if it is one of them. It reads
 nothing else of any process and never starts or signals one. It looks once a
-second while a dictation runs or starts, when the shortcut is pressed and
-before each paste, and not while it is idle. A dictation therefore stops
-about a second after the lock, and the microphone is open until then. A
-paste that falls in that time types nothing: it looks again before its keys,
-unless it looked in the tenth of a second before, so at most one paste can
+second while a dictation runs or starts or **Test microphone** is open, when the
+shortcut is pressed and before each paste, and not while it is idle. A dictation
+therefore stops about a second after the lock, and the microphone is open until
+then. A paste that falls in that time types nothing: it looks again before its
+keys, unless it looked in the tenth of a second before, so at most one paste can
 still reach a locker that takes the keyboard that fast. Any program of yours can run under
 one of those names, and one that did could only stop VOCO from typing. The
 snap's confinement lets it read no other program's process.
@@ -220,7 +221,10 @@ access.
 Each package runs one script as root when it is installed or upgraded: it loads
 the `uinput` module, reloads the udev rules and re-triggers `/dev/uinput`, each
 step limited to 10 seconds, and ignores their failures. The Debian script also
-changes VOCO's own directories from 0775 to 0755. Neither package runs anything
+changes VOCO's own directories from 0775 to 0755, and has the systemd of everyone
+signed in read its unit files again, for the
+[memory drop-ins](../linux-packaging.md#when-memory-runs-out), as Fedora's systemd
+does after any package that brings some. Neither package runs anything
 at removal, declares configuration files, or changes users, groups, services,
 GNOME extensions or files in a home folder.
 
@@ -238,7 +242,7 @@ denials.
 | `$XDG_RUNTIME_DIR/voco/ibus-engine.sock` | VOCO, talking to its IBus engine | Directory 0700, socket 0600, peer checks on both sides, 1-second timeout, requests up to 65,536 bytes and replies up to 64,000. Protocol 6 rejects every text operation. |
 | `$XDG_RUNTIME_DIR/voco-browser/exact-field.sock` | `voco-browser-host` | Directory 0700 and a socket owned by you with no group or other access; peer user ID must match. |
 | Hyprland's command socket, `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` | VOCO, on Hyprland, for each paste | Only a socket owned by you, in a folder the signature names without a path. One request per connection: `sendshortcut` with Shift and Insert's key code for the focused window, and nothing else. |
-| The Wayland display, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` | VOCO, in Sway, on KDE Plasma and on Cinnamon | In Sway, one keyboard of the virtual keyboard protocol with the seat's keymap, which sends only Shift and Insert. With KWin, one object of `org_kde_kwin_keystate`, which says whether Shift, Control, Alt, Meta and AltGr are down, never a key. The packages' desktop entry asks KWin for that interface, which Plasma 6.3 to 6.5 give only to a program that asks. On Cinnamon, the seat's keymap alone, read before each copy and again before the keys, to learn which Shift key pastes. |
+| The Wayland display, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` | VOCO, wherever its uinput keyboard types, in the snap on GNOME without the companion, in Sway and on KDE Plasma | In Sway, one keyboard of the virtual keyboard protocol with the seat's keymap, which sends only Shift and Insert. With KWin, one object of `org_kde_kwin_keystate`, which says whether Shift, Control, Alt, Meta and AltGr are down, never a key. The packages' desktop entry asks KWin for that interface, which Plasma 6.3 to 6.5 give only to a program that asks. For the uinput keyboard and GNOME's portal, the seat's keymap alone, read before the keys, and on Cinnamon before each copy too, to learn which Shift key pastes. |
 | `com.sergiopesch.voco.Panel1` on the session bus | The GNOME companion | `Attach` succeeds only for the current owner of `org.gnome.Shell`. `CompanionAsking` tells any caller whether the attached companion asks for work, for the snap's `voco --check-desktop-input` and `--check-panel`. In the snap, `Toggle` starts or stops dictation for any caller on your session bus, as `voco --toggle` does for any program you run: VOCO's entry in GNOME's keyboard shortcuts calls it. Every other method answers only the attached connection, and VOCO accepts the companion's paste and modifier reports only for the request it has open. |
 
 Peer checks use `SO_PEERCRED`. Without `XDG_RUNTIME_DIR`, the trigger and
@@ -314,7 +318,9 @@ release newer than the one running.
    `/var/cache/voco-update/`, where that user can't change them (it sets its
    own umask, so this doesn't depend on the session's), and verifies
    that copy again exactly as in step 2. It refuses a release that isn't newer
-   than the installed one, so an old signed release can't be put back. Then it
+   than the installed one, so an old signed release can't be put back, and it
+   refuses to start while another update is still running, for which it holds
+   the lock `/run/voco-update.lock`. Then it
    runs exactly `apt-get install` or `dnf install` on the copy, with a cleared
    environment, and checks that the package manager reports exactly that
    release. It removes its copy whatever happens.
@@ -408,8 +414,15 @@ that setup adds and Reset removes, so the focused app never receives it. VOCO
 adds or moves that entry only when no other GNOME shortcut uses the keys, and
 never changes another. Its command only calls the running VOCO's `Toggle`. On X11 VOCO types through its own connection to the X server, as for the
 packages. Until `login-session-observe` is connected, logind refuses
-the snap, and it sends no paste keys; until `audio-record` is connected, the
-snap opens no microphone and names the `snap connect` command.
+the snap, which then can't see the screen lock: it sends no paste keys and opens
+no microphone, not for the voice test, Say it or the microphone test either.
+Taken away while VOCO listens, it closes the microphone within two seconds, as a
+lock does. Until `audio-record` is connected, the snap opens no microphone and
+names the `snap connect` command.
+An update that goes in during a dictation takes away VOCO's right to change the
+old revision's folder, so that dictation's checkpoint stays there until snapd
+removes the revision. snapd copied it for the new revision, which offers its
+text in Review.
 
 ## Chromium extension
 

@@ -74,6 +74,10 @@ interface ControlPanelProps {
   onDraftStateChange?: (dirty: boolean) => void;
   onShortcutCaptureChange?: (active: boolean) => void;
   closeRequestId?: number;
+  /** Goes up when the microphone test must close its microphone. */
+  soundCheckStops?: number;
+  /** Says when the microphone test starts and stops holding its microphone. */
+  onSoundCheckChange?: (open: boolean) => void;
   requestedSection: PanelSection;
   requestedSectionRequestId: number;
   selectedDeviceId: string | null;
@@ -87,6 +91,9 @@ interface ControlPanelProps {
   onOpenReleasePage: (url: string) => Promise<void>;
   onRefreshRuntimeDiagnostics: () => Promise<void>;
   onOpenSettings: (section?: PanelSection) => Promise<void>;
+  /** Words wait in Review: every page VOCO can open on then offers it. */
+  reviewWaiting?: boolean;
+  onOpenReview?: () => void;
 }
 
 const DESKTOP_SETUP_GUIDE = "https://github.com/sergiopesch/voco/blob/master/docs/platform/README.md#wayland-paste-keys";
@@ -199,6 +206,8 @@ export function ControlPanel({
   onDraftStateChange,
   onShortcutCaptureChange,
   closeRequestId = 0,
+  soundCheckStops = 0,
+  onSoundCheckChange,
   requestedSection,
   requestedSectionRequestId,
   selectedDeviceId,
@@ -212,6 +221,8 @@ export function ControlPanel({
   onOpenReleasePage,
   onRefreshRuntimeDiagnostics,
   onOpenSettings,
+  reviewWaiting = false,
+  onOpenReview = noop,
 }: ControlPanelProps) {
   async function handleHeaderPointerDown(event: PointerEvent<HTMLElement>) {
     if (event.button !== 0) {
@@ -314,6 +325,7 @@ export function ControlPanel({
   const spellingNotice = isPopover && config.onboardingCompleted && (config.englishSpelling === null || spellingAnswer !== null);
   const hotkeyDirty = hotkeyDraft !== config.hotkey;
   const dictationBusy = isDictationActive(dictationStatus);
+  const soundCheckOpen = shouldOpenMicrophonePreview(surface, activeSection, dictationBusy) && !nativePreviewDisabled;
   // The live level goes straight to the meter; a state update per animation
   // frame would re-render the whole panel.
   const meterFillRef = useRef<HTMLDivElement>(null);
@@ -455,6 +467,14 @@ export function ControlPanel({
 
   useEffect(() => { setMicrophoneChecked(false); }, [selectedDeviceId]);
 
+  // The same page, with Test microphone in the test's place.
+  useEffect(() => { setActiveSection((section) => section === "Audio" ? "General" : section); }, [soundCheckStops]);
+
+  useEffect(() => {
+    onSoundCheckChange?.(soundCheckOpen);
+    return () => onSoundCheckChange?.(false);
+  }, [soundCheckOpen, onSoundCheckChange]);
+
   useEffect(() => {
     if (surface === "settings") {
       setActiveSection(requestedSection);
@@ -505,8 +525,7 @@ export function ControlPanel({
   }, [isOnboarding, spellingConfirmed]);
 
   useEffect(() => {
-    const shouldPreview = shouldOpenMicrophonePreview(surface, activeSection, dictationBusy);
-    if (!shouldPreview || nativePreviewDisabled) {
+    if (!soundCheckOpen) {
       setPreviewLevel(0);
       setPreviewError(null);
       return;
@@ -594,7 +613,7 @@ export function ControlPanel({
       cancelled = true;
       releasePreview();
     };
-  }, [activeSection, dictationBusy, selectedDeviceId, surface, microphoneRetryRevision, nativePreviewDisabled, setPreviewLevel]);
+  }, [soundCheckOpen, selectedDeviceId, microphoneRetryRevision, setPreviewLevel]);
 
   async function savePatch(
     patch: ConfigPatch,
@@ -883,6 +902,13 @@ export function ControlPanel({
             </div>
           </div>
           <div className="voco-panel__hero-actions">
+            {reviewWaiting ? <Tooltip text="Copy words that didn’t reach your app" align="end"><button
+              className="voco-button voco-button--ghost voco-button--compact"
+              onClick={onOpenReview}
+              disabled={dictationBusy || testPreparing}
+            >
+              Review
+            </button></Tooltip> : null}
             {isPopover ? <Tooltip text="Open settings" align="end"><button className="voco-glass voco-icon-button" aria-label="Settings" onClick={() => void onOpenSettings()}>
               <img src="/icons/settings.svg" className="voco-ui-icon" alt="" />
             </button></Tooltip> : <button
@@ -914,7 +940,7 @@ export function ControlPanel({
 
         {isPopover ? (
           <section className="voco-popover" data-priority={statusHeading.length > 30 ? "status" : undefined}>
-            {spellingNotice ? <EnglishSpellingNotice answer={spellingAnswer} disabled={saving} onChoose={value => void answerSpellingNotice(value)} /> : <div className="voco-lens">
+            {spellingNotice ? <EnglishSpellingNotice answer={spellingAnswer} disabled={saving} onChoose={value => void answerSpellingNotice(value)} /> : captureNotice ? null : <div className="voco-lens">
               <img src={vocoBrandImage} alt="" />
             </div>}
             {spellingNotice && spellingSaveError ? <p className="voco-inline-note voco-inline-note--error" role="alert">{spellingSaveError}</p> : null}
@@ -1006,7 +1032,7 @@ export function ControlPanel({
             </aside>
 
             <div className="voco-preferences__content">
-              <div className="voco-preferences__window-actions" onPointerDown={(event) => void handleHeaderPointerDown(event)} aria-label="Move VOCO window">{!config.onboardingCompleted ? <button className="voco-button voco-button--ghost voco-button--compact" disabled={saving || dictationBusy || hotkeyDirty} onClick={() => onSurfaceChange("onboarding")}>Back to setup</button> : null}<button className="voco-button voco-button--ghost voco-button--compact" disabled={testPurpose === "words" && dictationBusy} onClick={requestHide}>Hide to tray</button></div>
+              <div className="voco-preferences__window-actions" onPointerDown={(event) => void handleHeaderPointerDown(event)} aria-label="Move VOCO window">{reviewWaiting ? <button className="voco-button voco-button--ghost voco-button--compact" disabled={dictationBusy || hotkeyDirty} onClick={onOpenReview}>Review</button> : null}{!config.onboardingCompleted ? <button className="voco-button voco-button--ghost voco-button--compact" disabled={saving || dictationBusy || hotkeyDirty} onClick={() => onSurfaceChange("onboarding")}>Back to setup</button> : null}<button className="voco-button voco-button--ghost voco-button--compact" disabled={testPurpose === "words" && dictationBusy} onClick={requestHide}>Hide to tray</button></div>
               {mainSettings ? <div className="voco-preferences__heading"><h2 tabIndex={-1}>Settings</h2></div> : null}
               {mainSettings ? <>
                   {desktopSetupError ? <div className="voco-inline-note" role="status">Desktop setup needed. <button className="voco-button voco-button--ghost" onClick={() => setActiveSection("Advanced")}>Open Help</button></div>
@@ -1185,7 +1211,7 @@ export function ControlPanel({
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>How to dictate</summary><p>Click where you want your words and press {shortcut.keys ? <kbd>{shortcut.keys}</kbd> : BOUND_KEY}. VOCO’s bars move once it is listening. Press again to finish.</p><p>VOCO pastes into whichever app has keyboard focus, including terminals and browsers. It replaces clipboard text and never presses Enter.</p><p>In a terminal, don’t dictate while a program waits for an answer, such as a permission prompt: it may read your words as typed keys.</p>{updatesByStore ? null : <p>In an enabled Chromium tab, use <kbd>Alt+Shift+V</kbd> for direct delivery to a plain text field.</p>}</details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My microphone is not working</summary><p>Check the selected microphone and allow access for this session.</p><button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Audio")}>Microphone settings</button></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My shortcut is not working</summary><p>{shortcut.detail}</p>{shortcut.setup ? <p>{shortcut.setup}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Hotkeys")}>Shortcut settings</button></details>
-                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO closes while you dictate, choose Review in VOCO’s menu to get your words back.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => void openPage(setupGuide)}>Open setup instructions</button></details>
+                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO closes while you dictate, open Review to get your words back.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<div className="voco-preferences__actions"><button className="voco-button voco-button--secondary" disabled={dictationBusy || hotkeyDirty} title={hotkeyDirty ? "Apply or cancel your shortcut before opening Review." : undefined} onClick={onOpenReview}>Open Review</button><button className="voco-button voco-button--secondary" onClick={() => void openPage(setupGuide)}>Open setup instructions</button></div></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>Technical details</summary>
                   <div className="voco-preferences__group"><h3 className="voco-preferences__group-title">Runtime checks</h3>
                     <div className="voco-preferences__card">

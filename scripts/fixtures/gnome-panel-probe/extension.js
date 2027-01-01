@@ -5,7 +5,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method></interface></node>';
+const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="MenuAfter"><arg type="u" direction="in"/></method><method name="Places"><arg type="s" direction="out"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method></interface></node>';
 function bounds(actor) {
     const [x, y] = actor.get_transformed_position();
     const [width, height] = actor.get_transformed_size();
@@ -114,6 +114,22 @@ export default class Probe extends Extension {
             Main.extensionManager.disableExtension('voco-panel@sergiopesch.com');
             return GLib.SOURCE_REMOVE;
         });
+    }
+    // Opens the companion's menu from a Shell timer, as above.
+    MenuAfter(ms) {
+        GLib.timeout_add(GLib.PRIORITY_HIGH, ms, () => {
+            Main.panel.statusArea['voco-panel@sergiopesch.com'].menu.open();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+    // Where to click what takes the keyboard, and the text in the Shell's own
+    // focused text field, if any.
+    Places() {
+        const {activities, dateMenu, quickSettings} = Main.panel.statusArea;
+        const frame = global.display.focus_window?.get_frame_rect();
+        return JSON.stringify({overview: bounds(activities), calendar: bounds(dateMenu), quickSettings: bounds(quickSettings),
+            search: bounds(Main.overview.searchEntry), window: frame ? {x: frame.x, y: frame.y, width: frame.width, height: frame.height} : null,
+            text: global.stage.key_focus?.text ?? null});
     }
     disable() { this.SlowDown(1); this.spacer?.destroy(); this.object?.unexport(); this.object = null; }
 }

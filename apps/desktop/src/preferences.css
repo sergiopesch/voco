@@ -209,6 +209,9 @@
 .voco-preferences__disclosure > summary { padding: 18px 20px; cursor: pointer; font-size: 15px; font-weight: 500; }
 .voco-preferences .voco-preferences__disclosure > summary:focus-visible { outline-offset: -4px; border-radius: 17px; }
 .voco-preferences__disclosure[open] > summary { border-bottom: 1px solid var(--preferences-line); }
+/* What an opened topic shows lines up with its title, clear of the card's border. A form has its own padding. */
+.voco-preferences__disclosure > :not(summary):not(.voco-preferences__form) { margin: 0 20px 14px; }
+.voco-preferences__disclosure > summary + :not(.voco-preferences__form) { margin-top: 14px; }
 .voco-preferences__window-actions { display: flex; justify-content: flex-end; margin-top: -12px; margin-bottom: 6px; min-height: 42px; cursor: grab; touch-action: none; user-select: none; }
 .voco-preferences__window-actions .voco-button { min-height: 30px; padding: 5px 12px; font-size: 12px; }
 @media (max-width: 900px), (max-height: 650px) {

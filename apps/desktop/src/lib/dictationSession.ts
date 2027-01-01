@@ -12,10 +12,19 @@ export type DictationSessionPhase =
  * or the start of the next dictation while this one is stopping. */
 export type DictationQueuedAction = "stop" | "start" | null;
 
+/** How long after VOCO ended a recording by itself a press is still the Stop
+ * of it. The person decided on that press before they could see that VOCO had
+ * stopped; someone who saw it and wants the next dictation takes longer. It
+ * counts from the session's end, not from when VOCO stopped listening: the
+ * notice of a failure comes only then, 3 s later where the sound server froze. */
+export const LATE_STOP_MS = 1_500;
+
 export interface DictationSessionState {
   sessionId: number;
   phase: DictationSessionPhase;
   queuedAction: DictationQueuedAction;
+  /** When VOCO ended the last recording by itself, until a press comes. */
+  endedByItselfAtMs: number | null;
 }
 
 export function createDictationSessionState(): DictationSessionState {
@@ -23,6 +32,7 @@ export function createDictationSessionState(): DictationSessionState {
     sessionId: 0,
     phase: "idle",
     queuedAction: null,
+    endedByItselfAtMs: null,
   };
 }
 
@@ -38,6 +48,7 @@ export function startSession(
     sessionId: state.sessionId + 1,
     phase: "starting",
     queuedAction: null,
+    endedByItselfAtMs: null,
   };
 }
 
@@ -106,6 +117,20 @@ export function dropQueuedStart(
   return state.queuedAction === "start" ? { ...state, queuedAction: null } : state;
 }
 
+/** The first press as VOCO ends a recording by itself, or so soon after that
+ * the person can't have seen it: the Stop they no longer need. Taken for a
+ * start, it would open a microphone they think they closed. It may have been
+ * meant as one, so the caller says what became of it. The next press starts. */
+export function consumeLateStop(
+  state: DictationSessionState,
+  nowMs = performance.now(),
+): { state: DictationSessionState; wasStop: boolean } {
+  if (state.phase === "ending") return { state: requestToggle(state).state, wasStop: true };
+  const endedAtMs = state.endedByItselfAtMs;
+  if (endedAtMs === null) return { state, wasStop: false };
+  return { state: { ...state, endedByItselfAtMs: null }, wasStop: nowMs - endedAtMs < LATE_STOP_MS };
+}
+
 export function requestStop(
   state: DictationSessionState,
   phase: "stopping" | "ending" = "stopping",
@@ -123,11 +148,13 @@ export function requestStop(
 
 export function finishSessionIdle(
   state: DictationSessionState,
+  nowMs = performance.now(),
 ): DictationSessionState {
   return {
     ...state,
     phase: "idle",
     queuedAction: state.queuedAction === "start" ? "start" : null,
+    endedByItselfAtMs: state.phase === "ending" ? nowMs : null,
   };
 }
 

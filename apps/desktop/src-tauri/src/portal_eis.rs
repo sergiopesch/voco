@@ -6,6 +6,7 @@
 //! shortcut's signals. It carries modifier state only, never which key.
 
 use crate::portal_keys::PortalPasteError;
+use evdev::KeyCode;
 use reis::ei;
 use reis::event::{Connection, Device, DeviceCapability, EiEvent};
 use std::os::fd::OwnedFd;
@@ -13,9 +14,6 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// evdev key codes, as libei's keyboard takes them.
-const KEY_LEFTSHIFT: u32 = 42;
-const KEY_INSERT: u32 = 110;
 /// The gap between the four key events, as every other keyboard keeps.
 const KEY_GAP: Duration = Duration::from_millis(12);
 /// xkb's real modifiers keep X11's bits in every keymap xkbcommon compiles:
@@ -161,9 +159,9 @@ impl Eis {
         lifted_since(&self.shared.state(), since)
     }
 
-    /// Shift, Insert and their releases, 12 ms apart, never another key.
-    /// Returns when the Insert press went out.
-    pub(crate) fn paste(&self) -> Result<Instant, PortalPasteError> {
+    /// Shift, Insert and their releases, 12 ms apart, never another key, Shift
+    /// being the key `shift`. Returns when the Insert press went out.
+    pub(crate) fn paste(&self, shift: KeyCode) -> Result<Instant, PortalPasteError> {
         let (link, sequence) = {
             let mut state = self.shared.state();
             let Some(link) = state.link.clone() else {
@@ -173,17 +171,18 @@ impl Eis {
             (link, state.sequence)
         };
         let device = link.device.device();
-        let key = |code: u32, state: ei::keyboard::KeyState| {
-            link.keys.key(code, state);
+        let key = |code: KeyCode, state: ei::keyboard::KeyState| {
+            // An evdev key code, as libei's keyboard takes it.
+            link.keys.key(code.0.into(), state);
             device.frame(link.connection.serial(), monotonic_us());
             link.connection.flush().map_err(|error| error.to_string())
         };
         device.start_emulating(link.connection.serial(), sequence);
-        key(KEY_LEFTSHIFT, ei::keyboard::KeyState::Press).map_err(|error| {
+        key(shift, ei::keyboard::KeyState::Press).map_err(|error| {
             PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
         })?;
         let uncertain = |error: String| {
-            let _ = key(KEY_LEFTSHIFT, ei::keyboard::KeyState::Released);
+            let _ = key(shift, ei::keyboard::KeyState::Released);
             PortalPasteError::Uncertain(format!(
                 "VOCO's paste keys may not have reached the app: {error}. Automatic typing stopped."
             ))
@@ -203,7 +202,7 @@ impl Eis {
             .depressed
             .is_some_and(|depressed| depressed & OTHER_MODIFIERS != 0);
         if other_modifier {
-            key(KEY_LEFTSHIFT, ei::keyboard::KeyState::Released).map_err(|error| {
+            key(shift, ei::keyboard::KeyState::Released).map_err(|error| {
                 PortalPasteError::Uncertain(format!(
                     "VOCO's Shift may still be down: {error}. Automatic typing stopped."
                 ))
@@ -212,12 +211,12 @@ impl Eis {
             let _ = link.connection.flush();
             return Err(PortalPasteError::HeldBack(WENT_DOWN.into()));
         }
-        key(KEY_INSERT, ei::keyboard::KeyState::Press).map_err(uncertain)?;
+        key(KeyCode::KEY_INSERT, ei::keyboard::KeyState::Press).map_err(uncertain)?;
         let inserted = Instant::now();
         std::thread::sleep(KEY_GAP);
-        key(KEY_INSERT, ei::keyboard::KeyState::Released).map_err(uncertain)?;
+        key(KeyCode::KEY_INSERT, ei::keyboard::KeyState::Released).map_err(uncertain)?;
         std::thread::sleep(KEY_GAP);
-        key(KEY_LEFTSHIFT, ei::keyboard::KeyState::Released).map_err(uncertain)?;
+        key(shift, ei::keyboard::KeyState::Released).map_err(uncertain)?;
         device.stop_emulating(link.connection.serial());
         // Every key is out and released; a failure here loses nothing.
         let _ = link.connection.flush();
@@ -382,7 +381,10 @@ mod tests {
             "it waited out a closed connection"
         );
         assert_eq!(eis.modifiers_held(), None);
-        assert!(matches!(eis.paste(), Err(PortalPasteError::NoMutation(_))));
+        assert!(matches!(
+            eis.paste(KeyCode::KEY_LEFTSHIFT),
+            Err(PortalPasteError::NoMutation(_))
+        ));
     }
 
     #[test]

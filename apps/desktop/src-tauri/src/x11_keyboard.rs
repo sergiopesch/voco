@@ -19,8 +19,8 @@
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-use evdev::KeyCode;
 use x11rb::connection::Connection;
+use x11rb::errors::ReplyError;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
@@ -31,7 +31,8 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP, LOCKED, NO_SHIFT};
+use crate::key_filters::KeyFilters;
+use crate::virtual_keyboard::{LOCKED, NO_SHIFT, WENT_DOWN};
 
 /// The keysyms of the keys of a paste.
 const SHIFT_L: u32 = 0xffe1;
@@ -43,6 +44,7 @@ const INSERT: u32 = 0xff63;
 const XTEST: &[u8] = b" XTEST keyboard";
 
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
+const WENT_UNDER: &str = "A modifier key went down with VOCO's paste keys, so the app may not have taken the words. Automatic typing stopped.";
 pub const NO_XTEST: &str =
     "This X server has no XTEST extension or no Insert key, so VOCO can't send the paste keys.";
 
@@ -51,8 +53,8 @@ pub const NO_XTEST: &str =
 pub enum PasteError {
     /// No key was sent: the X server doesn't answer, or can't take the keys.
     NoMutation(String),
-    /// No Insert was sent: a modifier went down under VOCO's Shift, which
-    /// came back up alone. The text goes again once the modifier is up.
+    /// No key was sent: a modifier had gone down just before. The text goes
+    /// again once it is up.
     HeldBack(String),
     /// A key may have gone out.
     Uncertain(String),
@@ -60,14 +62,16 @@ pub enum PasteError {
 
 /// The root window's note of the keycodes a paste has down.
 const KEYS_DOWN: &[u8] = b"_VOCO_PASTE_KEYS_DOWN";
-/// The longest VOCO's exit waits for the keys of a paste, which take about
-/// 40 ms: an X server that no longer answers must not keep VOCO from quitting.
+/// The longest VOCO's exit waits for the keys of a paste, which take about a
+/// millisecond: an X server that no longer answers must not keep VOCO from
+/// quitting.
 const EXIT_WAIT: Duration = Duration::from_millis(500);
 
 struct Server {
     connection: RustConnection,
     root: Window,
     keys_down: Atom,
+    clipboard: Atom,
     /// A window VOCO never shows, for asking who has the keyboard.
     unseen: Window,
 }
@@ -96,6 +100,8 @@ fn connect() -> Option<Server> {
         .ok()?
         .reply()
         .ok()?;
+    let clipboard = connection.intern_atom(false, b"CLIPBOARD").ok()?;
+    let clipboard = clipboard.reply().ok()?.atom;
     let unseen = connection.generate_id().ok()?;
     let (shape, class) = (CreateWindowAux::new(), WindowClass::INPUT_ONLY);
     connection
@@ -105,6 +111,7 @@ fn connect() -> Option<Server> {
         connection,
         root,
         keys_down: keys_down.atom,
+        clipboard,
         unseen,
     })
 }
@@ -213,6 +220,13 @@ impl Server {
         Some(reply.mask)
     }
 
+    /// The windows that own CLIPBOARD and PRIMARY, asked for in one round trip.
+    fn selection_owners(&self) -> Option<[Window; 2]> {
+        let ask = |selection| self.connection.get_selection_owner(selection).ok();
+        let (clipboard, primary) = (ask(self.clipboard)?, ask(AtomEnum::PRIMARY.into())?);
+        Some([clipboard.reply().ok()?.owner, primary.reply().ok()?.owner])
+    }
+
     /// Whether another program has grabbed the keyboard. X has no request that
     /// only asks, so VOCO asks to grab it for a window that isn't on the
     /// screen: the server answers first that another program has it, and else
@@ -248,15 +262,21 @@ impl Server {
         Some(device.deviceid)
     }
 
-    /// The keymap the paste keys go through, and the modifiers locked. It is the
-    /// XTEST keyboard's, which the core keyboard takes on as VOCO's Shift goes
-    /// down; until then that one has the keymap of the keyboard last typed on,
-    /// which can have layout options of its own.
-    fn keymap(&self) -> Option<(Keymap, ModMask)> {
+    /// The core keyboard's state, and the keyboard whose keymap and settings the
+    /// paste keys go by: XTEST's, whose own the core keyboard takes on as VOCO's
+    /// Shift goes down. Until then that one has those of the keyboard last typed
+    /// on, which can have layout options of its own.
+    fn paste_keyboard(&self) -> Option<(xkb::GetStateReply, u16)> {
         let core = xkb::ID::USE_CORE_KBD.into();
         let state = self.connection.xkb_get_state(core).ok()?;
         let state = state.reply().ok()?;
         let keyboard = self.xtest_keyboard(state.device_id).unwrap_or(core);
+        Some((state, keyboard))
+    }
+
+    /// The keymap the paste keys go through, and the modifiers locked.
+    fn keymap(&self) -> Option<(Keymap, ModMask)> {
+        let (state, keyboard) = self.paste_keyboard()?;
         let parts = xkb::MapPart::KEY_TYPES | xkb::MapPart::KEY_SYMS | xkb::MapPart::KEY_ACTIONS;
         let (no_part, no_modifier) = (xkb::MapPart::default(), xkb::VMod::default());
         let map = self
@@ -306,6 +326,22 @@ impl Server {
         keymap.paste_keys(locked)
     }
 
+    /// What the server's own Slow Keys and Bounce Keys ask of a key press.
+    fn key_filters(&self) -> Option<KeyFilters> {
+        use xkb::BoolCtrl;
+        let (_, keyboard) = self.paste_keyboard()?;
+        let controls = self.connection.xkb_get_controls(keyboard).ok()?;
+        let controls = controls.reply().ok()?;
+        let on = |control: BoolCtrl, delay: u16| {
+            (u32::from(controls.enabled_controls & control) != 0)
+                .then(|| Duration::from_millis(delay.into()))
+        };
+        Some(KeyFilters {
+            slow: on(BoolCtrl::SLOW_KEYS, controls.slow_keys_delay),
+            bounce: on(BoolCtrl::BOUNCE_KEYS, controls.debounce_delay),
+        })
+    }
+
     /// Note on the server which keys go down next, or that none is.
     fn note_keys_down(&self, keys: &[u8]) {
         let (window, note) = (self.root, self.keys_down);
@@ -317,6 +353,39 @@ impl Server {
             keys,
         );
         let _ = self.connection.flush();
+    }
+
+    /// The four keys of a paste in one write, which the server works through at
+    /// once: what the person types meanwhile comes before them or after them.
+    /// Returns what the server had down as Insert went down. With a pause after
+    /// each key, as the other keyboards need, a key pressed in those 37 ms
+    /// arrived under VOCO's Shift, and GNOME Shell and Cinnamon froze the keyboard
+    /// at a Super pressed there with Num Lock or Caps Lock on, so the rest of a
+    /// shortcut reached nobody. Each event has its modifiers in it, so no app needs
+    /// the pauses; Chromium needs something after the keys (wake_apps).
+    fn press_paste_keys(&self, [shift, insert]: [u8; 2]) -> Result<KeyButMask, ReplyError> {
+        let key = |kind, keycode| {
+            self.connection.xtest_fake_input(
+                kind,
+                keycode,
+                x11rb::CURRENT_TIME,
+                x11rb::NONE,
+                0,
+                0,
+                0,
+            )
+        };
+        let pressed = [key(KEY_PRESS_EVENT, shift)?, key(KEY_PRESS_EVENT, insert)?];
+        let under = self.connection.query_pointer(self.root)?;
+        let released = [
+            key(KEY_RELEASE_EVENT, insert)?,
+            key(KEY_RELEASE_EVENT, shift)?,
+        ];
+        self.connection.flush()?;
+        for key in pressed.into_iter().chain(released) {
+            key.check()?;
+        }
+        Ok(under.reply()?.mask)
     }
 
     /// One key event, answered by the server before this returns.
@@ -348,6 +417,20 @@ pub fn modifiers_held() -> Option<bool> {
     mask.map(holds_modifier)
 }
 
+/// The windows that own CLIPBOARD and PRIMARY on the X server. Unknown without
+/// a server to ask.
+pub fn selection_owners() -> Option<[Window; 2]> {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let owners = server.as_ref()?.selection_owners();
+    if owners.is_none() {
+        *server = None;
+    }
+    owners
+}
+
 /// Whether another program has the keyboard to itself, so that VOCO's keys
 /// would go to it and not to the window with the focus: the window manager
 /// while it switches windows, or an open menu. Unknown as above.
@@ -361,6 +444,16 @@ pub fn keyboard_taken() -> Option<bool> {
         *server = None;
     }
     taken
+}
+
+/// The X server's Slow Keys and Bounce Keys. None on where it doesn't say.
+pub fn key_filters() -> KeyFilters {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let filters = server.as_ref().and_then(Server::key_filters);
+    filters.unwrap_or_default()
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -406,12 +499,15 @@ pub fn release_left_keys() {
     }
 }
 
-/// Send one paste gesture: Shift+Insert, each event answered by the server,
-/// 12 ms apart. The caller has already copied the text and waited for the
-/// modifiers to be released; `also_held` is its other source for them, the
-/// shortcut's grab. Returns when the Insert press went out.
-pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError> {
-    paste_with(also_held, || std::thread::sleep(KEY_GAP))
+/// Has the server send something to each program that watches the root window,
+/// by clearing the note there once more. Chromium can leave a key, or the text it
+/// asked for, unread on its connection until the server sends it more. The
+/// keys of a paste came apart before, and each woke it for the one before; all at
+/// once, one paste in forty stayed empty in Chrome or came seconds late.
+pub fn wake_apps() {
+    if let Some(connected) = slot().as_ref() {
+        connected.note_keys_down(&[]);
+    }
 }
 
 /// For VOCO's exit: waits for a gesture in flight, at most EXIT_WAIT, and lets
@@ -437,7 +533,11 @@ fn lock_within<T>(mutex: &Mutex<T>, wait: Duration) -> Option<MutexGuard<'_, T>>
     }
 }
 
-fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<Instant, PasteError> {
+/// Send one paste gesture, Shift+Insert and their releases, all at once. The
+/// caller has already copied the text and waited for the modifiers to be
+/// released; `also_held` is its other source for them, the shortcut's grab, read
+/// once more with the server's just before the keys. Returns when they went out.
+pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError> {
     let mut server = slot();
     if server.is_none() {
         *server = connect();
@@ -445,39 +545,33 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
     let Some(connected) = server.as_ref() else {
         return Err(PasteError::NoMutation(NO_SERVER.into()));
     };
-    let [shift, insert] = match connected.paste_keys() {
+    let keys = match connected.paste_keys() {
         Ok(keys) => keys,
         Err(message) => {
             *server = None;
             return Err(PasteError::NoMutation(message.into()));
         }
     };
-    connected.note_keys_down(&[insert, shift]);
-    let result = gesture(
-        KeyCode::KEY_LEFTSHIFT,
-        |key, value| {
-            let keycode = if key == KeyCode::KEY_INSERT {
-                insert
-            } else {
-                shift
-            };
-            connected.key(keycode, value == 1)
-        },
-        // Read after VOCO's own Shift went down, so Shift itself says nothing.
-        || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
-        |_| gap(),
-    );
-    if !matches!(result, Err(GestureError::Uncertain(_))) {
+    connected.note_keys_down(&keys);
+    if crate::insertion::any_held(also_held(), connected.mask().map(holds_modifier)) == Some(true) {
         connected.note_keys_down(&[]);
+        return Err(PasteError::HeldBack(WENT_DOWN.into()));
     }
-    match result {
-        Ok(inserted) => Ok(inserted),
-        Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),
-        Err(GestureError::NoMutation(message)) => Err(PasteError::NoMutation(message)),
-        Err(GestureError::Uncertain(message)) => {
+    let sent = Instant::now();
+    match connected.press_paste_keys(keys) {
+        Ok(under) => {
+            connected.note_keys_down(&[]);
+            if breaks_the_chord(under) {
+                return Err(PasteError::Uncertain(WENT_UNDER.into()));
+            }
+            Ok(sent)
+        }
+        Err(error) => {
             // The next paste opens another connection.
             *server = None;
-            Err(PasteError::Uncertain(message))
+            Err(PasteError::Uncertain(format!(
+                "The X server didn't take VOCO's paste keys: {error}. Automatic typing stopped."
+            )))
         }
     }
 }
@@ -485,6 +579,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::virtual_keyboard::KEY_GAP;
 
     #[test]
     fn a_held_modifier_holds_a_paste_but_lock_states_never_do() {
@@ -542,42 +637,66 @@ mod tests {
     }
 
     /// The real server. A second connection plays the person: its Super goes
-    /// down in the gap after VOCO's Shift, as the shortcut's does when it is
-    /// pressed to stop just as words go out. Run by the X11 application
-    /// delivery suite, with a field focused that must receive nothing.
+    /// down just before VOCO's keys, as the shortcut's does when it is pressed
+    /// to stop just as words go out. Run by the X11 application delivery suite,
+    /// with a field focused that must receive nothing.
     #[test]
     #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
-    fn a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server() {
+    fn a_modifier_that_goes_down_before_the_keys_gets_none_from_a_real_server() {
         const SUPER_L: u8 = 133;
-        assert!(
-            !std::path::Path::new("/dev/input").exists(),
-            "Run only in a private desktop namespace"
-        );
+        let person = private_server();
         check().unwrap();
         assert_eq!(modifiers_held(), Some(false));
-        let person = connect().expect("a second connection to the X server");
-        let gaps = std::cell::Cell::new(0);
-        let result = paste_with(
-            || Some(false),
-            || {
-                if gaps.replace(gaps.get() + 1) == 0 {
-                    person.key(SUPER_L, true).unwrap();
-                }
-                std::thread::sleep(KEY_GAP);
-            },
-        );
-        // Only Super is down now: VOCO's Shift came back up alone.
-        let down = person.mask().unwrap();
-        person.key(SUPER_L, false).unwrap();
+        let result = paste(|| {
+            person.key(SUPER_L, true).unwrap();
+            Some(false)
+        });
         assert!(matches!(result, Err(PasteError::HeldBack(_))), "{result:?}");
-        assert_eq!(gaps.get(), 1, "the gesture went on after the held modifier");
-        assert_eq!(
-            u16::from(down & KeyButMask::SHIFT),
-            0,
-            "VOCO's Shift stayed down"
-        );
+        let down = person.mask().unwrap();
         assert!(breaks_the_chord(down));
+        assert_eq!(u16::from(down & KeyButMask::SHIFT), 0, "VOCO pressed Shift");
+        // One that goes down after VOCO's look shows in the answer to the keys.
+        let server = slot();
+        let connected = server.as_ref().unwrap();
+        let under = connected.press_paste_keys(connected.paste_keys().unwrap());
+        assert!(breaks_the_chord(under.unwrap()));
+        drop(server);
+        person.key(SUPER_L, false).unwrap();
         assert_eq!(modifiers_held(), Some(false));
+    }
+
+    /// The real server, while the person types as fast as it takes keys: none of
+    /// them may arrive under VOCO's Shift, which types & for 7, and under which
+    /// GNOME Shell and Cinnamon could lose a Super+X. Run by the X11 application
+    /// delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn what_the_person_types_during_a_paste_stays_as_typed_on_a_real_server() {
+        const SEVEN: u8 = 16;
+        let person = private_server();
+        focused_window(&person);
+        keys_received(&person);
+        std::thread::scope(|scope| {
+            let pastes = scope.spawn(|| {
+                for _ in 0..50 {
+                    paste(|| Some(false)).expect("a whole paste");
+                    std::thread::sleep(KEY_GAP);
+                }
+            });
+            while !pastes.is_finished() {
+                person.key(SEVEN, true).unwrap();
+                person.key(SEVEN, false).unwrap();
+            }
+        });
+        let mut typed = keys_received(&person);
+        typed.retain(|&(key, pressed, _)| key == SEVEN && pressed);
+        let shifted = typed.iter().filter(|(_, _, shift)| *shift).count();
+        // The server can still turn to the other connection between two keys.
+        assert!(
+            typed.len() > 200 && shifted * 100 < typed.len(),
+            "{shifted} of {}",
+            typed.len()
+        );
     }
 
     /// The real server, which tells a connection that doesn't use XKB of each
@@ -598,7 +717,7 @@ mod tests {
                 assert_eq!(keyboard_taken(), Some(false))
             }),
             ("a paste", || {
-                let held = paste_with(|| Some(true), || {});
+                let held = paste(|| Some(true));
                 assert!(matches!(held, Err(PasteError::HeldBack(_))), "{held:?}");
             }),
         ];
@@ -859,7 +978,8 @@ mod tests {
                 Err(LOCKED),
             ),
             ("us -option shift:breaks_caps", 0, caps, Ok(LEFT)),
-            // Insert only with Shift down, and a V that types it too.
+            // Insert only with Shift down, which pastes in half the programs
+            // (paste_keymap.rs), and a V that types it too.
             ("us -option compose:ins", 0, none, Ok(LEFT)),
             ("de -variant neo", 0, num, Ok(LEFT)),
         ] {
@@ -935,22 +1055,139 @@ mod tests {
         choose_layout(&person, "us", 0);
     }
 
+    /// Turns on the server's Slow Keys or Bounce Keys, with this delay in ms, as
+    /// a desktop's accessibility settings do, or with none both off.
+    fn filter_keys(person: &Server, keyboard: u16, on: xkb::BoolCtrl, delay: u16) {
+        use x11rb::connection::RequestConnection;
+        use xkb::{BoolCtrl, Control};
+        person
+            .connection
+            .send_trait_request_without_reply(xkb::SetControlsRequest {
+                device_spec: keyboard,
+                affect_enabled_controls: BoolCtrl::SLOW_KEYS | BoolCtrl::BOUNCE_KEYS,
+                enabled_controls: on,
+                change_controls: Control::CONTROLS_ENABLED | Control::from(u32::from(on)),
+                slow_keys_delay: delay,
+                debounce_delay: delay,
+                ..Default::default()
+            })
+            .unwrap()
+            .check()
+            .unwrap();
+    }
+
+    /// VOCO's whole paste, clipboard helper included. One close behind the
+    /// person's own Shift or behind another paste waits out Bounce Keys, also
+    /// when it copies again, and one under Slow Keys changes nothing and names
+    /// it. The server takes each key without an error, also one it
+    /// ignores.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_whole_paste_outwaits_bounce_keys_and_names_slow_keys_on_a_real_server() {
+        use crate::insertion::{desktop_paste, DeliveryOutcome};
+        const SHIFT: u8 = 50;
+        const INSERT: u8 = 118;
+        const SPACE: u8 = 65;
+        const TAP: Duration = Duration::from_millis(30);
+        // Longer than a copy waits for an app that reads nothing.
+        const DELAY: u16 = 900;
+        let every = xkb::ID::USE_CORE_KBD.into();
+        let person = private_server();
+        focused_window(&person);
+        assert_eq!(key_filters(), KeyFilters::default());
+        // The person's Shift, as in a shortcut, comes up as the paste waits.
+        person.key(SHIFT, true).unwrap();
+        filter_keys(&person, every, xkb::BoolCtrl::BOUNCE_KEYS, DELAY);
+        let first = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(700));
+                person.key(SHIFT, false).unwrap();
+            });
+            desktop_paste("one")
+        });
+        let second = desktop_paste(" two");
+        // And once just before the paste, as for a capital: nothing tells VOCO.
+        std::thread::sleep(Duration::from_millis(DELAY.into()));
+        person.key(SHIFT, true).unwrap();
+        std::thread::sleep(TAP);
+        person.key(SHIFT, false).unwrap();
+        let third = desktop_paste(" three");
+        // Another program copies while the paste waits, so VOCO copies again.
+        let fourth = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let other = private_server();
+                let window = new_window(&other);
+                let before = other.selection_owners().unwrap();
+                let started = Instant::now();
+                while other.selection_owners().unwrap()[0] == before[0] {
+                    assert!(started.elapsed() < Duration::from_secs(5));
+                }
+                let (selection, now) = (other.clipboard, x11rb::CURRENT_TIME);
+                let copy = other.connection.set_selection_owner(window, selection, now);
+                copy.unwrap().check().unwrap();
+            });
+            desktop_paste(" four")
+        });
+        let pressed = |person: &Server| -> Vec<_> {
+            let keys = keys_received(person).into_iter();
+            keys.filter(|key| key.0 == INSERT && key.1).collect()
+        };
+        for pasted in [first, second, third, fourth] {
+            assert!(pasted.is_ok(), "{pasted:?}");
+        }
+        assert_eq!(pressed(&person), [(INSERT, true, true); 4]);
+
+        filter_keys(&person, every, xkb::BoolCtrl::SLOW_KEYS, 300);
+        let refused = desktop_paste(" five").unwrap_err();
+        assert_eq!(refused.outcome, DeliveryOutcome::NoMutation);
+        assert!(!refused.clipboard_changed, "{refused:?}");
+        assert!(refused.message.contains("Slow Keys"), "{refused:?}");
+        assert_eq!(pressed(&person), []);
+
+        // VOCO's keys go by the XTEST keyboard's settings, also after a key of a
+        // keyboard with others, as one has that came since they were changed.
+        filter_keys(&person, every, xkb::BoolCtrl::default(), 300);
+        let own = persons_keyboard(&person);
+        let xtest = person.paste_keyboard().unwrap().1;
+        for (keyboard, drops) in [(own.into(), false), (xtest, true)] {
+            filter_keys(&person, keyboard, xkb::BoolCtrl::SLOW_KEYS, 300);
+            type_on(&person, own, SPACE);
+            assert_eq!(key_filters().slow.is_some(), drops);
+            paste(|| Some(false)).unwrap();
+            assert_eq!(pressed(&person).is_empty(), drops);
+            // Off for the core keyboard too, which took them on with the keys.
+            filter_keys(&person, every, xkb::BoolCtrl::default(), 300);
+        }
+    }
+
     fn is_down(person: &Server, key: u8) -> bool {
         let keys = person.connection.query_keymap().unwrap().reply().unwrap();
         keys.keys[usize::from(key / 8)] & (1 << (key % 8)) != 0
     }
 
-    /// As another process: a VOCO whose paste is slow enough to end in.
+    /// As another process: a VOCO in a paste slow enough to end in, as when the
+    /// server stops between two of its keys.
     #[test]
     #[ignore = "Needs a private X server; the next test runs it and ends it"]
     fn a_voco_in_a_slow_paste() {
         if std::env::var_os("VOCO_TEST_SLOW_PASTE").is_none() {
             return;
         }
-        private_server();
         crate::install_socket_cleanup_signal_handler();
-        let pasted = paste_with(|| Some(false), || std::thread::sleep(KEY_GAP * 10));
-        pasted.expect("the whole paste");
+        let mut server = slot();
+        let voco = server.insert(private_server());
+        let [shift, insert] = voco.paste_keys().unwrap();
+        voco.note_keys_down(&[shift, insert]);
+        for (key, pressed) in [
+            (shift, true),
+            (insert, true),
+            (insert, false),
+            (shift, false),
+        ] {
+            voco.key(key, pressed).unwrap();
+            std::thread::sleep(KEY_GAP * 10);
+        }
+        voco.note_keys_down(&[]);
     }
 
     /// VOCO ends in each part of a paste, by its own exit and killed. No key may
@@ -1263,5 +1500,101 @@ mod tests {
         assert!(waited >= SWITCH.as_millis() / 2, "{waited}");
         manager_lets_go.join().unwrap();
         assert_eq!(keyboard_taken(), Some(false));
+    }
+
+    /// The real server and VOCO's whole paste: after its keys the server sends
+    /// whoever watches the root window two more events, each on its own, so
+    /// Chromium sees the text it asked for. Run by the X11 application delivery
+    /// suite.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_paste_wakes_the_apps_after_its_keys_on_a_real_server() {
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, EventMask};
+        use x11rb::protocol::Event;
+        let app = private_server();
+        focused_window(&app);
+        let watched = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        app.connection
+            .change_window_attributes(app.root, &watched)
+            .unwrap()
+            .check()
+            .unwrap();
+        crate::insertion::desktop_paste("one").unwrap();
+        app.mask().unwrap();
+        let events = std::iter::from_fn(|| app.connection.poll_for_event().unwrap());
+        let (mut keys_up, mut woken) = (0, Vec::new());
+        for event in events {
+            match event {
+                Event::KeyRelease(key) => keys_up = key.time,
+                Event::PropertyNotify(note) if keys_up != 0 => woken.push(note.time - keys_up),
+                _ => {}
+            }
+        }
+        let apart = KEY_GAP.as_millis() as u32 - 2;
+        woken.retain(|&after| after >= apart);
+        assert!(
+            woken.len() == 2 && woken[1] - woken[0] >= apart,
+            "{woken:?}"
+        );
+    }
+
+    /// The real server and VOCO's whole paste, with an xclip that reports
+    /// owning its selection 50 ms before it asks the server for it, as one
+    /// stopped there on a busy computer does: Insert reaches the app only once
+    /// both selections have their new owners, or it would paste the last copy.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_late_clipboard_helper_holds_the_keys_back_on_a_real_server() {
+        use crate::insertion::desktop_paste;
+        use std::os::unix::fs::PermissionsExt;
+        use x11rb::protocol::Event;
+        let app = private_server();
+        let [_, insert] = app.paste_keys().expect("the paste keys");
+        focused_window(&app);
+        let path = std::env::var("PATH").unwrap();
+        let xclip = std::env::split_paths(&path)
+            .map(|directory| directory.join("xclip"))
+            .find(|program| program.is_file())
+            .expect("xclip");
+        let folder = std::env::temp_dir().join(format!("voco-late-xclip-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let late = folder.join("xclip");
+        let script = format!(
+            "#!/bin/sh\necho 'Waiting for selection requests, Control-C to quit' >&2\nsleep 0.05\nexec {} \"$@\"\n",
+            xclip.display()
+        );
+        std::fs::write(&late, script).unwrap();
+        std::fs::set_permissions(&late, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("PATH", format!("{}:{path}", folder.display()));
+        let owners_at_insert = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                match app.connection.poll_for_event().unwrap() {
+                    Some(Event::KeyPress(key)) if key.detail == insert => {
+                        return app.selection_owners();
+                    }
+                    Some(_) => {}
+                    None => std::thread::sleep(Duration::from_millis(1)),
+                }
+            }
+            None
+        };
+        let pastes: Vec<_> = ["one", " two"]
+            .into_iter()
+            .map(|text| {
+                let (pasted, at_insert) = std::thread::scope(|scope| {
+                    let at_insert = scope.spawn(owners_at_insert);
+                    (desktop_paste(text), at_insert.join().unwrap())
+                });
+                std::thread::sleep(Duration::from_millis(100));
+                (pasted, at_insert, app.selection_owners())
+            })
+            .collect();
+        std::fs::remove_dir_all(&folder).unwrap();
+        for (pasted, at_insert, copied) in pastes {
+            assert!(pasted.is_ok(), "{pasted:?}");
+            assert!(copied.is_some_and(|owners| !owners.contains(&x11rb::NONE)));
+            assert_eq!(at_insert, copied, "Insert came before the copy");
+        }
     }
 }

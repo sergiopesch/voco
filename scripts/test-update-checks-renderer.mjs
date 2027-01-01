@@ -256,6 +256,21 @@ try {
         results.push({ case: `an-unsaved-shortcut-outlives-the-desktops-binding-${choice.toLowerCase().replaceAll(' ', '-')}`, passed: true });
     }
 
+    // It also keeps VOCO's window from hiding when the shortcut is pressed, so nothing starts. On Wayland
+    // another window may cover the question VOCO asks there, so a notification says why.
+    await settingsWithRoute('evdev');
+    await button('Change shortcut').click();
+    await recordingField.press('Escape');
+    await recordingField.fill('Ctrl+Alt+J');
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: null }));
+    await button('Save and hide').waitFor();
+    await page.waitForFunction(() => window.calls.some(([name, title]) => name === 'showNotification' && title === 'Unsaved shortcut'));
+    assert.equal(await page.evaluate(() => window.store.getState().surface), 'settings');
+    await button('Discard and hide').click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    results.push({ case: 'a-press-that-an-unsaved-shortcut-holds-up-is-answered', passed: true });
+
     // Leaving the page ends a recording, and what was typed before it stays.
     await settingsWithRoute('evdev');
     await button('Change shortcut').click();
