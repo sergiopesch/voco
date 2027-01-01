@@ -80,7 +80,11 @@ def crash_review():
     typed = C.term_text()[len(before):]; L.me("pkill -9 -x voco"); time.sleep(5); mic = L.recording(); left = L.me("pgrep -af 'stream_worker|voco_ibus' | grep -v pgrep | cut -c1-100")[1]
     L.check("VOCO killed in mid-dictation: the microphone closes and its speech worker ends", live and not mic and "stream_worker" not in left, f"recording before {live}; open after {mic}; left {left!r}")
     L.me("pkill -9 -f stream_worker.py; true"); L.start_voco(); L.ready(90); time.sleep(9)
-    said = C.said(t); L.note("what VOCO says once it runs again after being killed in mid-dictation", f"notifications {said}; the panel says {C.panel_says()!r}")
+    said = C.said(t); L.check("VOCO run again after being killed in mid-dictation says once that the words are in Review", [a for a, _ in said if "Review" in a] == ["Dictation saved in Review"], f"notifications {said}; the panel says {C.panel_says()!r}")
+    # The way the notification names, from VOCO's own window; then the panel's menu.
+    C.ensure_hidden(); C.show("launcher"); C.park(); time.sleep(.6); offers = C.has("Review"); C.shot("notify-popover-offers-review"); own = offers and C.press("Review"); time.sleep(1.5); surf = C.surface()
+    L.check("while words wait, the popover offers Review and opens it", bool(own) and surf == "review", f"offered {offers}; then {surf}")
+    f = C.focus(); L.note("Review opens with the focus on", f and (f["role"], f["name"]))
     ok = C.open_review(); nodes = C.tree(); words = C.texts(nodes); C.shot("notify-review-after-kill"); L.log("Review:\n" + C.describe(nodes))
     box = next((n for n in nodes if n["name"] == "Recovered transcript"), None); kept = (box or {}).get("text", ""); ref = L.reference(L.LONGER)
     L.check("Review opens and holds the words of the killed dictation", ok and bool(kept.strip()) and L.wer(ref, kept) <= .5, f"typed before the kill: {typed!r}; Review holds {kept!r}; it shows {words[:10]}")
@@ -90,7 +94,7 @@ def crash_review():
     C.press("Discard"); time.sleep(1); asks = C.texts(); C.shot("notify-review-discard"); C.press("Keep"); time.sleep(1); still = C.has("Recovered transcript")
     C.press("Discard"); time.sleep(1); C.press("Discard transcript"); time.sleep(1.5); after = C.texts()
     L.check("Discard asks first, Keep keeps the words, Discard transcript empties Review", any("Discard this transcript" in w for w in asks) and still and any("No interrupted dictation" in w for w in after), f"asked {asks[:8]}; after Keep still there {still}; at the end {after[:8]}")
-    C.ensure_hidden()
+    C.ensure_hidden(); C.show("launcher"); time.sleep(.6); L.check("with nothing left to review the popover offers no Review", C.surface() == "popover" and not C.has("Review"), C.texts()[:8]); C.ensure_hidden()
     dictates("after the recovery, VOCO dictates")
 
 

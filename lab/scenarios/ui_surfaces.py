@@ -2,7 +2,7 @@
 each page of Settings and Help with every folded part unfolded, Review. For each: does every control have a name,
 does Tab reach every control, is the focused control marked on the screen and scrolled into view. Then the way
 from the popover to Help and back to the tray with no pointer at all."""
-import time
+import statistics, subprocess, time
 import vmlib as L
 from scenarios import ui_common as C
 
@@ -34,15 +34,28 @@ def popover():
     return before
 
 
+def seam(org, nodes):
+    """Settings wider than its background picture (1040 pixels): the median step in brightness across the picture's right edge, over the window's whole height."""
+    f = C.frame(nodes)
+    if not org or not f or f[2] < 1060: return L.note("the edge of Settings' background picture", f"this window is not wider than the picture: {f} at {org}")
+    x, h = org[0] + 1040, min(f[3], C.H - max(0, org[1]))
+    px = subprocess.run(["convert", C.dump("seam"), "-crop", f"10x{h}+{x - 5}+{max(0, org[1])}", "+repage", "-colorspace", "Gray", "-depth", "8", "gray:-"], capture_output=True).stdout
+    steps = [px[i + 9] - px[i] for i in range(0, len(px) - 9, 10)]
+    L.check("Settings larger than its background picture shows no edge of it", bool(steps) and abs(statistics.median(steps)) < 2, f"median step {steps and statistics.median(steps)} of 255 across x = {x} in {len(steps)} rows; the window {f} at {org}")
+
+
 def settings(before):
     if C.surface() != "popover": C.ensure_hidden(); C.show("launcher")
     ok = C.press("Settings"); time.sleep(2.5); nodes = C.tree()
     L.check("the popover's Settings button opens Settings", ok and C.surface(nodes) == "settings", C.surface(nodes))
+    tops = {}
     for page in PAGES:
         C.press(page, role=next((n["role"] for n in C.tree() if n["name"] == page and n["role"] in C.CONTROLS), None)); time.sleep(1.2)
-        nodes = C.tree(); opened = unfold(nodes); time.sleep(.6 if opened else 0)
+        nodes = C.tree(); tops[page] = C.at_top(nodes); opened = unfold(nodes); time.sleep(.6 if opened else 0)
         L.log(f"page {page}: unfolded {opened}")
-        look(f"settings-{page.replace(' ', '-').lower()}", before)
+        nodes, org = look(f"settings-{page.replace(' ', '-').lower()}", before)
+        if page == "Settings": C.park(); seam(org, nodes)
+    L.check("each page opens at its top, whatever was scrolled on the page before", all(v is True for v in tops.values()), tops)
     C.press("Settings"); time.sleep(.8)
 
 
@@ -52,7 +65,7 @@ def review():
     look("review", before)
     # Does assistive technology get the words of an empty Review, and is the gear's focus mark on the screen?
     nodes = C.tree(everything=True); L.log("every node of Review:\n" + "\n".join(f"{'  ' * min(n['d'], 12)}{n['role']} {n['name']!r} text={n.get('text')!r} {n['states']}" for n in nodes))
-    L.check("assistive technology can read that there is no interrupted dictation", any("No interrupted dictation" in n["name"] + (n.get("text") or "") for n in nodes), [n["name"] for n in nodes if n["name"]])
+    L.check("assistive technology can read that there is no interrupted dictation", any("No interrupted dictation" in n["name"] + (n.get("text") or "") for n in nodes), [n.get("text") or n["name"] for n in nodes if n["name"] or n.get("text")])
     ok = tab_to("Settings", 6); time.sleep(.8); C.shot("surfaces-review-gear-focused"); L.log("the gear has the focus:", ok)
 
 
@@ -87,3 +100,4 @@ def run(P):
     C.part("review", review)
     C.part("keys only", keys_only)
     L.check("VOCO's window is hidden again", C.ensure_hidden(), C.surface())
+    L.note("what GTK and WebKit complain of in VOCO's journal since the computer started", L.me("journalctl --user -b --no-pager -o cat _COMM=voco | grep -iE 'critical|assertion|warning' | sed -E 's/[0-9:.]+/N/g' | sort | uniq -c | sort -rn | head -8 | cut -c1-200", 40)[1] or "nothing")

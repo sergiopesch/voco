@@ -1,8 +1,10 @@
 """VOCO's place in the panel, on whatever this desktop has: the tray icon and its menu (read and chosen over D-Bus as
 a tray host does, and with the real pointer), or GNOME's companion button with its bars and its menu. Does each
 item do what it says: Open VOCO, Start dictation, Stop dictation, Settings, Review, the shortcut presets, Quit VOCO
-at rest and in the middle of a dictation. Do the bars move while VOCO listens, and stand still when the desktop's
-animations are off. What is left behind when VOCO is killed while it listens."""
+at rest and in the middle of a dictation (the words must wait in Review). Do the bars move while VOCO listens, and
+stand still when the desktop's animations are off. What is left behind when VOCO is killed while it listens. On GNOME:
+do the words said while one of the Shell's own menus is open (VOCO's, the calendar, quick settings, the overview)
+still arrive once it closes. params: looks_up (2 of each menu), race, race_stop (delays)."""
 import hashlib, subprocess, time
 import vmlib as L
 from scenarios import ui_common as C
@@ -79,14 +81,7 @@ def companion(P):
     if not L.good(ref, got): L.log("VOCO said:", L.voco_log(15)[-1500:])
     C.ensure_hidden()
 
-    # The menu opened in the middle of a dictation: the Shell's menu takes the keyboard. Do the words said meanwhile still arrive?
-    C.click(640, 420); time.sleep(.4); before = C.term_text(); t = C.guest_time(); live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(3)
-    C.click(*centre(pill() or p2 or p), button="right"); time.sleep(1); items = shell_menu(); C.shot("tray-pill-menu-listening")
-    state = {i["name"]: "sensitive" in i["states"] for i in items}; L.log("menu while listening", [(i["name"], i["roles"], i["states"]) for i in items])
-    L.check("while VOCO listens the button's menu offers Stop dictation", live and "Stop dictation" in state, state)
-    time.sleep(1.5); L.q.chord("esc"); time.sleep(.5); talk.wait(); time.sleep(.5); L.toggle(); got = stop_and_read(before)
-    L.note("words said while the button's menu was open for about four seconds of a dictation", f"wer={L.wer(ref, got):.2f} got={got!r}; the terminal's keyboard {[g for _, g in C.term_focus(t)]}; said {C.said(t)}")
-    if L.recording(): L.cli_toggle(); time.sleep(4)
+    menus(P, p2 or p)
 
     # Reduced motion: GNOME's animations off.
     L.me("gsettings set org.gnome.desktop.interface enable-animations false"); time.sleep(1.5); before = C.term_text(); C.click(640, 420); time.sleep(.4)
@@ -96,6 +91,15 @@ def companion(P):
     L.note("the bars with the desktop's animations off", f"recording {live}; {still} different pictures (with animations: {moving})")
     L.check("with the desktop's animations off the dictation still arrives", L.good(ref, got), f"wer={L.wer(ref, got):.2f}")
     L.me("gsettings reset org.gnome.desktop.interface enable-animations"); time.sleep(1)
+
+    # The bars stand out from a dark top bar and from the light one a light desktop has (GNOME 46 and later).
+    rows = []
+    for scheme in ("default", "prefer-light"):
+        L.me(f"gsettings set org.gnome.desktop.interface color-scheme {scheme}"); time.sleep(2); C.term_has_keyboard() or C.click(640, 420); live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(1.2)
+        q = pill(); at = q["at"] if q else box; bars = (at[0] + 8, at[1] + 3, max(8, at[2] - box[2] - 4), at[3] - 6)     # the bars open to the left of the icon
+        rows.append((scheme, live, C.contrast(bars), C.colours((max(0, at[0] - 40), at[1] + 4, 20, at[3] - 8)), bars)); zoom(f"tray-pill-bars-{scheme}", at); talk.wait(); L.toggle(); time.sleep(4)
+    L.me("gsettings reset org.gnome.desktop.interface color-scheme"); time.sleep(1.5)
+    L.check("the button's bars stand out from the top bar by 3:1, on a dark and on a light desktop", all(r[1] and (r[2] or 0) >= 3 for r in rows), f"(desktop, recording, contrast, top bar's colour, place): {rows}")
 
     # VOCO killed while it listens: the button must not go on showing a live microphone.
     before = C.term_text(); live = dictating(); time.sleep(1.5); L.me("pkill -9 -x voco"); t0 = time.monotonic(); gone = None
@@ -113,7 +117,31 @@ def companion(P):
     left = L.me("pgrep -af 'stream_worker|voco_ibus|WebKit' | grep -v pgrep | cut -c1-120")[1]; q = pill()
     L.check("the menu's Quit VOCO ends VOCO and everything it started", bool(ok and gone) and "stream_worker" not in left, f"chosen {ok}, gone {bool(gone)}; left: {left!r}")
     L.check("the button leaves the top bar with VOCO", q is None, q and q["name"]); C.shot("tray-pill-after-quit")
-    L.start_voco(); L.ready(90); time.sleep(8); C.close_term()
+    L.start_voco(); L.ready(90); time.sleep(8); quit_dictating()
+
+
+def menus(P, p):
+    """One of the Shell's menus opened for about four seconds in the middle of a dictation: the Shell then has the keyboard, and no app can take
+    a paste. The words said meanwhile must arrive once it closes, with nothing for the person to do."""
+    ref = L.reference([L.LONGER[0]]); rows = []
+    def own(): C.click(*centre(pill() or p), button="right")
+    for i in range(P.get("looks_up", 2)):
+        for name, way in (("VOCO's own menu", own), ("the calendar", "meta_l+v"), ("quick settings", "meta_l+s"), ("the overview", "meta_l")):
+            C.ensure_hidden(); C.term_has_keyboard() or C.click(C.W // 2, C.H // 2); time.sleep(.5); before = C.term_text(); t = C.guest_time(); live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(3)
+            way() if callable(way) else L.q.chord(way); time.sleep(1.5); held = C.term_has_keyboard() is False; i == 0 and C.shot(f"tray-menu-open-{name.replace(' ', '-').replace(chr(39), '')}")
+            if name == "VOCO's own menu" and i == 0:
+                items = shell_menu(); L.log("menu while listening", [(n["name"], n["roles"], n["states"]) for n in items])
+                L.check("while VOCO listens the button's menu offers Stop dictation", live and "Stop dictation" in [n["name"] for n in items], [n["name"] for n in items])
+            else: time.sleep(1)
+            time.sleep(1); L.q.chord("esc"); time.sleep(.6)
+            if C.term_has_keyboard() is False: L.q.chord("esc"); time.sleep(.6)
+            talk.wait(); time.sleep(.5); back = C.term_has_keyboard(); L.toggle(); got = stop_and_read(before)
+            rows.append((name, round(L.wer(ref, got), 2), f"recording {live}", f"the menu had the keyboard {held}, the terminal again {back}", C.said(t), got if L.wer(ref, got) > .1 else "")); L.log("menu in mid-dictation:", rows[-1])
+            if L.recording(): L.cli_toggle(); time.sleep(4)
+    shut = [r for r in rows if r[0] != "the overview"]
+    L.check("words said while one of GNOME's menus is open arrive once it closes", all(r[1] <= .1 for r in shut), f"{sum(r[1] <= .1 for r in shut)} of {len(shut)} whole; {[r for r in shut if r[1] > .1]}")
+    L.note("what VOCO said for a menu open four seconds", [(r[0], r[4]) for r in shut if r[4]] or "nothing")
+    over = [r for r in rows if r[0] == "the overview"]; L.note("words said while the overview is open (its search field takes a paste too)", over)
 
 
 # ── The tray icon ────────────────────────────────────────────────────────
@@ -183,6 +211,22 @@ def tray(P, m):
     L.note("the listening icon", f"colour and spread {C.colours(box)}; panel beside it {C.colours((max(0, box[0] - 30), box[1], 20, box[3]))}")
     talk.wait(); L.toggle(); time.sleep(.25); zoom("tray-icon-transcribing", box); got = stop_and_read(before)
     L.check("the icon's bars move while speech comes in", live and moving >= 3, f"recording {live}; {moving} different pictures in 8 looks at {box}")
+    # The bars stand out from a dark panel and from a light one.
+    rows = []; dark = "xfconf-query -c xfce4-panel -p /panels/dark-mode"
+    for look in (("as it came", "true"), *((("dark", f"{dark} -n -t bool -s true"), ("light", f"{dark} -n -t bool -s false")) if L.DE == "xfce" else ())):
+        L.me(look[1]); time.sleep(2.5); live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(1.2)
+        rows.append((look[0], live, C.contrast(box), C.colours((max(0, box[0] - 30), box[1], 20, box[3])))); zoom(f"tray-icon-bars-{look[0].split()[0]}", box); talk.wait(); L.toggle(); time.sleep(4)
+    if L.DE == "xfce": L.me(f"{dark} -r"); time.sleep(2)
+    L.check("the icon's bars stand out from the panel by 3:1, dark or light", all(r[1] and (r[2] or 0) >= 3 for r in rows), f"(panel, recording, contrast, panel's colour): {rows}")
+
+    # Its menu opened by hand in mid-dictation: the panel's menu takes the keyboard for as long as it is open.
+    rows = []
+    for button in ("left", "right"):
+        C.term_has_keyboard() or C.click(640, 420); time.sleep(.5); before = C.term_text(); t = C.guest_time(); live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(3)
+        C.click(cx, cy, button); time.sleep(1.5); button == "left" and C.shot("tray-menu-open-listening"); time.sleep(1.5); L.q.chord("esc"); time.sleep(.6); talk.wait(); time.sleep(.5); L.toggle(); got = stop_and_read(before); ref = L.reference([L.LONGER[0]])
+        rows.append((button, live, round(L.wer(ref, got), 2), C.said(t), got if L.wer(ref, got) > .1 else ""))
+        if L.recording(): L.cli_toggle(); time.sleep(4)
+    L.check("words said while the icon's menu is open for three seconds arrive once it closes", all(r[1] and r[2] <= .1 for r in rows), rows)
     if L.me("gsettings get org.gnome.desktop.interface enable-animations")[0] == 0:
         L.me("gsettings set org.gnome.desktop.interface enable-animations false"); time.sleep(1.5); before = C.term_text()
         live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(1.0); still, _ = frames(box); zoom("tray-icon-listening-still", box); talk.wait(); L.toggle(); got = stop_and_read(before)
@@ -193,14 +237,19 @@ def tray(P, m):
 
 
 def quit_dictating():
-    """Quit VOCO chosen in the middle of a dictation."""
-    before = C.term_text(); t = C.guest_time(); live = dictating(); L.say(L.SHORT); time.sleep(.3)
-    C.menu("Quit VOCO"); gone = L.wait("VOCO to quit", lambda: not L.voco_pid(), 10, .5); time.sleep(2.5)
+    """VOCO ended in the middle of a dictation, by the tray's Quit VOCO or, on GNOME, whose companion greys that out meanwhile, by the signal a
+    sign-out sends: it ends, and the words wait in Review, which the next start says."""
+    tray = bool(C.menu().get("voco")); how = "Quit VOCO" if tray else "a sign-out's signal"
+    C.ensure_hidden(); C.term_has_keyboard() or C.click(C.W // 2, C.H // 2); time.sleep(.5)
+    before = C.term_text(); t = C.guest_time(); live = dictating(); L.say([L.LONGER[0]]); time.sleep(.3)
+    C.menu("Quit VOCO") if tray else L.me("pkill -TERM -x voco"); gone = L.wait("VOCO to quit", lambda: not L.voco_pid(), 10, .5); time.sleep(2.5)
     got = C.term_text()[len(before):]; mic = L.recording(); left = L.me("pgrep -af 'stream_worker|voco_ibus' | grep -v pgrep | cut -c1-120")[1]
-    L.check("Quit VOCO in the middle of a dictation ends VOCO and closes the microphone", bool(live and gone) and not mic and "stream_worker" not in left, f"recording before {live}, gone {bool(gone)}, microphone open {mic}, left {left!r}")
-    L.start_voco(); L.ready(90); time.sleep(8); said = C.said(t); C.menu("Review"); time.sleep(2.5); nodes = C.tree(); kept = [n.get("text") or n["name"] for n in nodes if n["role"] in ("entry", "text", "paragraph", "heading", "label", "static") and (n.get("text") or n["name"])][:12]
-    C.shot("tray-quit-while-dictating-review")
-    L.note("what became of the words spoken before Quit", f"typed into the terminal: {got!r}; notifications since: {said}; Review after the next start shows: {kept}")
+    L.check(f"{how} in the middle of a dictation ends VOCO and closes the microphone", bool(live and gone) and not mic and "stream_worker" not in left, f"recording before {live}, gone {bool(gone)}, microphone open {mic}, left {left!r}")
+    L.start_voco(); L.ready(90); time.sleep(10); said = C.said(t); opened = C.open_review(); box = next((n for n in C.tree() if n["name"] == "Recovered transcript"), None); kept = (box or {}).get("text", "")
+    C.shot("tray-quit-while-dictating-review"); ref = L.reference([L.LONGER[0]])
+    L.check(f"the words of a dictation that {how} ended wait in Review", opened and L.wer(ref, kept) <= .34, f"Review opened {opened} and holds {kept!r}; typed into the terminal {got!r}")
+    L.check("and the next start says so once", [a for a, _ in said if "Review" in a] == ["Dictation saved in Review"], said)
+    if box: C.press("Discard"); time.sleep(1); C.press("Discard transcript"); time.sleep(1)
     C.ensure_hidden(); C.close_term()
 
 

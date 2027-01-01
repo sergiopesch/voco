@@ -3,8 +3,10 @@ program, the tray's Open VOCO, GNOME's overview) and closed by Escape, by Hide t
 with a terminal behind it that says when it has the keyboard: after every close a typed letter must arrive there.
 Then the bad moments: two launches at once, a close on the heels of an open, a click elsewhere at each delay after
 the popover came, the shortcut pressed while it shows, and the launcher clicked as a dictation starts, runs and ends.
+And what an hour of it leaves behind: open files of VOCO's processes and of the desktop's shell.
 params: cycles (60), settings (40 opens of Settings measured), delays (seconds after the launch for each click elsewhere), hasty (seconds after
-the launch for each Escape), parts (names of the parts to run; default all)."""
+the launch for each Escape), presses (3 of the shortcut over an open popover), unseen (40 popovers counted for open files), parts (names of the
+parts to run; default all)."""
 import json, statistics, time
 import vmlib as L
 from scenarios import ui_common as C
@@ -98,10 +100,11 @@ def sizes(P):
             x, f = got
             if x and (abs(x[0] - want[0] * C.SCALE) > 2 or abs(x[1] - want[1] * C.SCALE) > 2): wrong.append(f"{label} window {x[0]}x{x[1]}")
             if x and (abs((x[2] + x[0] / 2) - C.W / 2) > 40 or x[2] < 0 or x[3] < 0): wrong.append(f"{label} at {x[2]},{x[3]}")
-            if f and (abs(f[0] - want[0]) > 2 or abs(f[1] - want[1]) > 2): wrong.append(f"{label} frame {f[0]}x{f[1]}")
+            if f and not x and (abs(f[0] - want[0]) > 2 or abs(f[1] - want[1]) > 2): wrong.append(f"{label} frame {f[0]}x{f[1]}")
+        if surf == "settings" and C.at_top(nodes) is not True: wrong.append(f"the page came scrolled ({C.at_top(nodes)})")
         if wrong: bad.append((i, "from the tray" if direct else "from the popover", wrong)); len(bad) <= 3 and C.shot(f"popover-size-wrong-{i}")
     L.log("sizes (popover, Settings), each as (X11 window w h x y, frame w h):", rows[:6], "...")
-    L.check(f"{n} times the popover and Settings: each at its own size, in the middle of the screen", not bad, f"{len(bad)} of {n} wrong: {bad[:10]}; a good one: {rows[0] if rows else None}")
+    L.check(f"{n} times the popover and Settings: each at its own size, in the middle of the screen, Settings from its top", not bad, f"{len(bad)} of {n} wrong: {bad[:10]}; a good one: {rows[0] if rows else None}")
     C.ensure_hidden()
 
 
@@ -157,20 +160,44 @@ def click_away(P, point):
     stay = [t for t in timed if not t[1]]; stuck = [t for t in timed if not t[1] and t[2] is False]
     L.note("focus losses VOCO's own trace says it ignored", C.count(C.state(), "popover_focus_loss_ignored"))
     L.note("a click elsewhere after the popover showed", f"{len(timed)} timed clicks; stayed open after clicks at {[t[0] for t in stay]} ms; closed after clicks at {[t[0] for t in timed if t[1]]} ms")
-    late = [t for t in stay if t[0] >= 1000]
-    L.check("a click elsewhere a second or more after the popover showed closes it", not late, late or f"{sum(t[0] >= 1000 for t in timed)} such clicks")
+    # Under a tenth of a second the click is on its way before a person could have seen the popover, and the window manager may still be handing it the keyboard.
+    seen = [t for t in timed if t[0] >= 100]; late = [t for t in seen if not t[1]]
+    L.check("a click elsewhere closes the popover, however soon after it showed", bool(seen) and not late, f"{len(seen)} clicks between {seen and seen[0][0]} and {seen and seen[-1][0]} ms after it showed; stayed open after those at {[t[0] for t in late]} ms")
     L.check("a popover that a click elsewhere didn't close closes on the next click elsewhere", not stuck, f"stayed open through two clicks: {stuck}" if stuck else f"{len(stay)} stayed open after the first click")
     C.ensure_hidden()
 
 
-def shortcut_while_open(point):
-    C.ensure_hidden(); t = C.guest_time()
-    if C.show("launcher") is None: return L.check("the shortcut while the popover shows", False, "the popover did not open")
-    L.toggle(); time.sleep(2.5); rec = L.recording(); surf = C.surface(); said = C.said(t)
-    L.check("the shortcut while the popover shows hides it and says so, and starts no dictation", surf == "hidden" and not rec and any("hidden" in a.lower() for a, _ in said), f"surface {surf}, recording {rec}, notifications {said}")
-    if rec: L.toggle(); time.sleep(3)
-    point and C.click(*point); time.sleep(.5)
+def shortcut_while_open(P, point):
+    """docs/everyday-use.md: on Wayland the press hides the popover, starts nothing and says so; in an X11 session the popover closes as the
+    shortcut is pressed, VOCO starts at once and types in the app used before."""
+    rows = []
+    for i in range(P.get("presses", 3)):
+        C.ensure_hidden(); C.term_has_keyboard() or point and C.click(*point); time.sleep(.6); t = C.guest_time(); before = C.term_text()
+        if C.show("launcher") is None: rows.append(("the popover did not open",)); continue
+        L.toggle(); time.sleep(1.2); rec = L.recording()
+        if L.SESSION == "x11":
+            L.say(L.SHORT); time.sleep(.7); rec and L.toggle(); after = L.settle(C.term_text, before); got = after[len(before):] if after.startswith(before) else after
+            rows.append((rec and L.good(L.reference(L.SHORT), got) and C.hidden(), f"recording {rec}", C.surface(), got, C.said(t)))
+        else:
+            time.sleep(1.5); said = C.said(t); rows.append((not rec and C.hidden() and any("hidden" in a.lower() for a, _ in said), f"recording {rec}", C.surface(), said))
+            if rec: L.toggle(); time.sleep(3)
+        if L.recording(): L.cli_toggle(); time.sleep(4)
+    want = "closes it and dictates into the app used before (X11)" if L.SESSION == "x11" else "hides it, says so and starts nothing (Wayland)"
+    L.check(f"the shortcut while the popover shows {want}", bool(rows) and all(r[0] is True for r in rows), rows)
+    C.ensure_hidden(); point and C.click(*point); time.sleep(.5)
     got, ref, live = L.dictate(C.term_text, L.SHORT); L.check("the next press dictates into the terminal", live and L.good(ref, got), f"live={live} wer={L.wer(ref, got):.2f} got={got!r}")
+
+
+def files_left(P):
+    """Open files before and after many popovers that nobody looks at through assistive technology, and before and after as many looks with VOCO
+    left alone: whose files pile up over a day, VOCO's and its companion's or the lab's own?"""
+    n = P.get("unseen", 40); C.ensure_hidden(); time.sleep(2); a = C.files()
+    for _ in range(n): C.open_popover("command"); time.sleep(.9); L.q.chord("esc"); time.sleep(.5)
+    time.sleep(3); b = C.files(); C.ensure_hidden(); time.sleep(2); c = C.files()
+    for _ in range(n): C.focus()
+    time.sleep(2); d = C.files()
+    grew = {k: b[k] - a[k] for k in b if k in a}; L.note(f"open files the lab's own {n} looks through assistive technology leave behind, VOCO untouched", {k: d[k] - c[k] for k in d if k in c and d[k] != c[k]} or "none")
+    L.check(f"{n} popovers leave no files open in VOCO or the desktop's shell", not {k: v for k, v in grew.items() if v > n // 4}, f"before {a}; after {b}")
 
 
 def during_dictation(point):
@@ -211,12 +238,16 @@ def run(P):
     ok = "a" in C.typed(C.term_text, "a"); L.check("the terminal takes what is typed", ok, f"{name} at {tbox}; focus {C.term_focus()[-3:]}")
     C.show("launcher"); C.park(); time.sleep(.5); shown = C.dump("popover-shown"); nodes = C.tree()
     pbox = C.bbox(with_term, shown, (0, top, C.W, C.H - top)); point = away_point(tbox, pbox)
+    if not point and L.DE == "gnome":
+        # The popover covers GNOME's small terminal window, so the terminal gets the whole screen, as a person's may have.
+        C.ensure_hidden(); C.click(C.W // 2, C.H // 2); time.sleep(.5); L.q.chord("meta_l+up"); time.sleep(1.5); C.park(); full = C.bbox(bare, C.dump("popover-full"), (0, top, C.W, C.H - top))
+        half = (C.POPOVER[0] // 2 + 30, C.POPOVER[1] // 2 + 50); point = away_point(full, (C.W // 2 - half[0], C.H // 2 - half[1], 2 * half[0], 2 * half[1])); L.log("the terminal maximised:", full, "click elsewhere at", point)
     L.log(f"terminal {tbox}, popover {pbox} (frame {C.frame(nodes)}), click elsewhere at {point}; terminal has keyboard: {C.term_has_keyboard()}"); C.shot("popover-over-terminal")
     w = C.voco_window(C.state()); w and L.log("X11 window while shown", w)
     C.ensure_hidden(); time.sleep(.6)
     routes = ["launcher", "command"] + (["tray"] if C.menu().get("voco") else []) + (["overview"] if L.DE == "gnome" else [])
     L.log("routes", routes)
     parts = {"away": ("click elsewhere at each delay", click_away, P, point), "cycles": ("cycles", cycles, P, point, routes), "sizes": ("sizes", sizes, P), "twice": ("three launches at once", twice),
-             "hasty": ("Escape on the heels of a launch", hasty, P), "shortcut": ("the shortcut while the popover shows", shortcut_while_open, point), "dictation": ("the launcher during a dictation", during_dictation, point)}
+             "hasty": ("Escape on the heels of a launch", hasty, P), "shortcut": ("the shortcut while the popover shows", shortcut_while_open, P, point), "files": ("open files left behind", files_left, P), "dictation": ("the launcher during a dictation", during_dictation, point)}
     for name in P.get("parts", list(parts)): C.part(*parts[name])
     C.ensure_hidden(); C.close_term()
