@@ -21,6 +21,9 @@ const ACTIVE: &CStr = c"active.json";
 const RECOVERED: &CStr = c"recovered.json";
 const PENDING: &CStr = c"pending.tmp";
 static STATE: Mutex<State> = Mutex::new(State::new());
+/// Held by a test that uses the process's one journal.
+#[cfg(test)]
+pub(crate) static JOURNAL_TEST: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -454,6 +457,12 @@ impl State {
         self.take_unannounced()
     }
 
+    /// Whether Review holds anything, whichever dictation left it there.
+    fn waiting(&mut self) -> bool {
+        self.journal()
+            .is_ok_and(|journal| !journal.recovered.is_empty())
+    }
+
     fn renderer_restarted(&mut self, epoch: u64) -> Result<(), String> {
         self.epoch = epoch;
         // The replaced renderer cannot finish its session; keep its text for Review.
@@ -529,6 +538,17 @@ pub async fn get_crash_journal_epoch() -> Result<u64, String> {
     off_the_runtime(|| Ok(state().epoch)).await
 }
 
+/// Whether text waits in Review, for the window to offer Review and a notice to
+/// name it. The text itself stays here until the person opens Review.
+pub fn waiting() -> bool {
+    state().waiting()
+}
+
+#[tauri::command]
+pub async fn has_crash_recovery() -> Result<bool, String> {
+    off_the_runtime(|| Ok(waiting())).await
+}
+
 #[tauri::command]
 pub async fn list_crash_recovery() -> Result<Vec<Entry>, String> {
     off_the_runtime(|| Ok(state().journal()?.recovered.clone())).await
@@ -602,8 +622,10 @@ mod tests {
     #[test]
     fn a_command_that_waits_for_the_disk_leaves_the_runtime_free() {
         type Command = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
-        let commands: [Command; 7] = [
+        let _alone = JOURNAL_TEST.lock().unwrap_or_else(PoisonError::into_inner);
+        let commands: [Command; 8] = [
             Box::pin(async { drop(get_crash_journal_epoch().await) }),
+            Box::pin(async { drop(has_crash_recovery().await) }),
             Box::pin(async { drop(list_crash_recovery().await) }),
             Box::pin(async { drop(dismiss_crash_recovery(ID.into()).await) }),
             Box::pin(async { drop(begin_crash_journal(ID.into(), 0).await) }),
@@ -613,12 +635,14 @@ mod tests {
         ];
         // Another command holds the journal while it syncs.
         let syncing = state();
+        let mut running = Vec::new();
         for (index, mut command) in commands.into_iter().enumerate() {
             let (answer, answered) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
+            running.push(std::thread::spawn(move || {
                 let mut context = std::task::Context::from_waker(std::task::Waker::noop());
                 let _ = answer.send(command.as_mut().poll(&mut context).is_pending());
-            });
+                tauri::async_runtime::block_on(command);
+            }));
             assert_eq!(
                 answered.recv_timeout(std::time::Duration::from_secs(5)),
                 Ok(true),
@@ -626,6 +650,10 @@ mod tests {
             );
         }
         drop(syncing);
+        // They still reach the journal, which the next test may open.
+        for command in running {
+            command.join().unwrap();
+        }
     }
     #[test]
     fn an_updated_snap_leaves_its_checkpoint_to_the_restart() {
@@ -898,6 +926,28 @@ mod tests {
         fs::create_dir(&blocker).unwrap();
         assert!(!state.window_died());
         fs::remove_dir(&blocker).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// VOCO gives up on a window that crashes again and again. The words may
+    /// have come with an earlier crash than the last.
+    #[test]
+    fn words_wait_in_review_until_the_person_discards_them() {
+        let root = root();
+        let mut state = opened(&root);
+        assert!(!state.waiting());
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Heard by VOCO".into()).unwrap();
+        // A dictation under way is no text to review.
+        assert!(!state.waiting());
+        assert!(state.window_died());
+        state.renderer_restarted(1).unwrap();
+        // The next crash comes at rest and brings no words of its own.
+        assert!(!state.window_died());
+        assert!(state.waiting());
+        state.journal().unwrap().dismiss(ID).unwrap();
+        assert!(!state.waiting());
         fs::remove_dir_all(root).unwrap();
     }
 

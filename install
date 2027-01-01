@@ -1877,7 +1877,7 @@ if [[ "$HOTKEY" != "unchanged" ]]; then
   fi
 fi
 
-VOCO_QUIT_EARLIER="The previous VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again."
+VOCO_QUIT_EARLIER="The previous VOCO still runs. Quit it in its menu or with pkill -x voco, then open VOCO again."
 if ! voco_in_desktop_session; then
   VOCO_UI_STAGE=4
   VOCO_NEXT_STEP="Sign in to your desktop as your own user, run voco --setup-panel there, then open VOCO."
@@ -1917,7 +1917,7 @@ elif [[ "$VOCO_PANEL_DETAIL" == *'Panel enabled. Sign out and back in'* || "$VOC
   if [[ "$VOCO_TERMINAL_MOTION" != true ]]; then warn "$VOCO_UI_NOTE"; fi
 else
   warn "$VOCO_PANEL_DETAIL"
-  dim "You can check again in VOCO's setup or Help. The tray menu remains available."
+  dim "You can check again in VOCO's setup or Help."
 fi
 
 # ─── Done ───────────────────────────────────────────────

@@ -974,7 +974,7 @@ fn announce_review() {
     let notify = || {
         send_notification(
             "Dictation saved in Review",
-            "VOCO closed before your last dictation ended. Choose Review in VOCO's menu to copy what it heard.",
+            "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
         );
     };
     #[cfg(target_os = "linux")]
@@ -1637,31 +1637,28 @@ fn web_process_reload_allowed(
 /// given whether that dictation's text is in Review.
 fn window_restarted_notice(heard: bool) -> &'static str {
     if heard {
-        "VOCO's window stopped unexpectedly and has restarted. Choose Review in VOCO's menu to copy what it heard."
+        "VOCO's window stopped unexpectedly and has restarted. Open VOCO and choose Review to copy what it heard."
     } else {
         "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again."
     }
 }
 
-/// The same for a window that stays closed. Only the next VOCO can show Review.
-/// GNOME without the panel or a tray shows no menu to quit it from.
-fn window_closed_notice(heard: bool) -> &'static str {
-    if heard {
-        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again. Choose Review in its menu to copy what it heard."
+/// The same for a window that stays closed. Only the next VOCO can show Review,
+/// and it doesn't announce the words again, so this names it whichever crash
+/// left them there. GNOME without the panel or a tray shows no menu to quit
+/// VOCO from.
+fn window_closed_notice() -> &'static str {
+    if crash_recovery::waiting() {
+        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again and choose Review to copy what it heard."
     } else {
         "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again."
     }
 }
 
-/// Whether the dictation that the closed window ended is in Review. The next
-/// VOCO doesn't say so, since this one did.
-static CLOSED_WINDOW_LEFT_WORDS: AtomicBool = AtomicBool::new(false);
-
 /// Said when VOCO gives up on its window, and again when the person then asks
 /// for something only the window could do, which would otherwise do nothing.
 pub(crate) fn say_window_closed() {
-    let heard = CLOSED_WINDOW_LEFT_WORDS.load(Ordering::SeqCst);
-    send_notification("VOCO stopped working", window_closed_notice(heard));
+    send_notification("VOCO stopped working", window_closed_notice());
 }
 
 #[cfg(target_os = "linux")]
@@ -1704,7 +1701,6 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         );
                         // No page load follows to end what the window held.
                         renderer_replaced(&handle);
-                        CLOSED_WINDOW_LEFT_WORDS.store(heard, Ordering::SeqCst);
                         if let Err(error) = tray::window_closed(&handle) {
                             warn!("{error}");
                         }
@@ -3300,6 +3296,7 @@ pub fn run() -> Result<(), String> {
             confinement::microphone_access,
             confinement::recording_access,
             processor::speech_processor_problem,
+            crash_recovery::has_crash_recovery,
             crash_recovery::list_crash_recovery,
             crash_recovery::get_crash_journal_epoch,
             crash_recovery::dismiss_crash_recovery,
@@ -3628,13 +3625,33 @@ mod tests {
     }
 
     #[test]
-    fn a_crashed_window_names_review_when_the_dictation_is_there() {
-        for notice in [window_restarted_notice, window_closed_notice] {
-            assert!(notice(true).contains("Review in"));
-            assert!(!notice(false).contains("Review"));
-        }
+    fn a_reloaded_window_names_review_when_the_dictation_is_there() {
+        assert!(window_restarted_notice(true).contains("Open VOCO and choose Review"));
+        assert!(!window_restarted_notice(false).contains("Review"));
+    }
+
+    #[test]
+    fn a_closed_window_names_review_whichever_crash_left_words_there() {
+        use tauri::async_runtime::block_on;
+        const ID: &str = "11111111-1111-1111-1111-111111111111";
+        let _alone = crash_recovery::JOURNAL_TEST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let root = std::env::temp_dir().join(format!("voco-closed-window-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        crash_recovery::initialize(&root).unwrap();
+        assert!(!window_closed_notice().contains("Review"));
+        block_on(crash_recovery::begin_crash_journal(ID.into(), 0)).unwrap();
+        let heard = crash_recovery::update_crash_journal(ID.into(), 0, 1, "Not typed yet".into());
+        block_on(heard).unwrap();
+        assert!(crash_recovery::window_died());
+        // The crash after which VOCO gives up came at rest.
+        assert!(!crash_recovery::window_died());
         // Review opens only in a VOCO whose window loads.
-        assert!(window_closed_notice(true).contains("open it again. Choose Review in its menu"));
+        assert!(window_closed_notice().contains("open it again and choose Review"));
+        block_on(crash_recovery::dismiss_crash_recovery(ID.into())).unwrap();
+        assert!(!window_closed_notice().contains("Review"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

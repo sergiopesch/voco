@@ -60,6 +60,7 @@ import {
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
 import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, LOCK_AFTER_CLOSE_MS, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
+import { hasCrashRecovery } from "@/lib/crashRecovery";
 import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
@@ -276,6 +277,16 @@ export function App() {
     section: PanelSection;
     id: number;
   }>({ section: "General", id: 0 });
+  // Whether words wait in Review, so VOCO's window offers it where the desktop
+  // shows no menu of VOCO's. Asked as a window opens: only a dictation, which
+  // needs it hidden, and Review itself change the answer.
+  const [reviewWaiting, setReviewWaiting] = useState(false);
+  useEffect(() => {
+    if (surface === "hidden" || surface === "review") return;
+    let current = true;
+    void hasCrashRecovery().then(waiting => { if (current) setReviewWaiting(waiting === true); }, () => {});
+    return () => { current = false; };
+  }, [surface]);
   const [closeRequestId, setCloseRequestId] = useState(0);
   const [soundCheckStops, setSoundCheckStops] = useState(0);
   const [soundCheckOpen, setSoundCheckOpen] = useState(false);
@@ -1214,18 +1225,21 @@ export function App() {
     );
   }, [openSettings]);
 
+  // From VOCO's menus and from its own window.
+  const openReview = useCallback(() => {
+    const state = useStore.getState();
+    if (startRequestRef.current || isDictationActive(state.status) || dictationInProgress()) return;
+    if (!dismissInteractiveSurface()) return;
+    setSurface("review");
+    setActivationRequest(value => value + 1);
+  }, [dictationInProgress, dismissInteractiveSurface, setSurface]);
+
   useEffect(() => {
     return cleanupDeferredListener(
-      getCurrentWindow().listen("voco:open-review", () => {
-        const state = useStore.getState();
-        if (startRequestRef.current || isDictationActive(state.status) || dictationInProgress()) return;
-        if (!dismissInteractiveSurface()) return;
-        setSurface("review");
-        setActivationRequest(value => value + 1);
-      }),
+      getCurrentWindow().listen("voco:open-review", openReview),
       "review event listener",
     );
-  }, [dictationInProgress, dismissInteractiveSurface, setSurface]);
+  }, [openReview]);
 
   useEffect(() => {
     if (!initComplete) return;
@@ -1344,6 +1358,7 @@ export function App() {
             onRetry={retryConfigLoad}
             onOpenDirectory={openConfigDirectory}
             onReset={resetConfig}
+            onOpenReview={reviewWaiting ? openReview : undefined}
           />
           <ResizeHandles />
         </>
@@ -1399,6 +1414,8 @@ export function App() {
         onOpenReleasePage={(url) => openExternalUrl(url)}
         onRefreshRuntimeDiagnostics={refreshRuntimeDiagnostics}
         onOpenSettings={openSettings}
+        reviewWaiting={reviewWaiting}
+        onOpenReview={openReview}
       />
       {surface === "settings" || surface === "onboarding" ? <ResizeHandles /> : null}
     </>

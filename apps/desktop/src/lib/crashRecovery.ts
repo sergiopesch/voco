@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export interface CrashRecoveryEntry { id: string; text: string; createdAt: number }
+/** Whether text waits in Review, without the text. */
+export function hasCrashRecovery(): Promise<boolean> { return invoke("has_crash_recovery"); }
 export function listCrashRecovery(): Promise<CrashRecoveryEntry[]> { return invoke("list_crash_recovery"); }
 export function dismissCrashRecovery(id: string): Promise<void> { return invoke("dismiss_crash_recovery", { id }); }
 export class CrashJournalCleanupError extends Error {

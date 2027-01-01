@@ -163,7 +163,7 @@ def main():
     try:
         status = check('--enable' in sys.argv[1:])
     except Exception:
-        status = result('unavailable', 'Panel status is unavailable. Open Extensions to check VOCO, or use the tray menu.')
+        status = result('unavailable', 'Panel status is unavailable. Open Extensions to check VOCO.')
     print(json.dumps(status))
 
 

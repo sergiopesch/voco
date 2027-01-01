@@ -215,10 +215,12 @@ fn check_on(desktop: &str, helper: impl FnOnce() -> CheckResult) -> CheckResult 
     helper()
 }
 
+/// Names no key and no menu: on some of these desktops only a key the person
+/// binds reaches VOCO, and some show no tray menu.
 fn other_desktop() -> PanelSetupStatus {
     PanelSetupStatus {
         status: "other-desktop".into(),
-        detail: "Use the VOCO tray menu for status and Stop. Labels depend on your desktop.".into(),
+        detail: "VOCO's live panel is only for GNOME. You don't need it on this desktop.".into(),
         can_enable: false,
         url: None,
     }
@@ -605,7 +607,7 @@ mod tests {
             );
             assert_eq!(
                 status.detail,
-                "Use the VOCO tray menu for status and Stop. Labels depend on your desktop."
+                "VOCO's live panel is only for GNOME. You don't need it on this desktop."
             );
         }
         assert_eq!(runs.get(), 0);

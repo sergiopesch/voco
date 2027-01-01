@@ -39,7 +39,7 @@ const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your
 // A busy app still has the keys to come, so a paste there would type the words
 // twice: only where nothing took the keys does the person paste them.
 const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
-const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it.";
+const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
  * than a second as a rule, but about a minute when its speech waited for the

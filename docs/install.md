@@ -142,10 +142,10 @@ installer stops before its download while the snap is installed.
 
 The Snap Store updates the snap in the background. While VOCO runs, snapd holds
 an update back and notifies you that it is pending: choose **Quit VOCO** in the
-tray or panel menu so the update can apply, then open VOCO again. snapd waits
-14 days at most. Then the update goes in while VOCO runs, and VOCO starts no
-dictation until you do the same: it says **VOCO was updated. Quit VOCO and open
-it again.**
+tray or panel menu, or run `pkill -x voco`, so the update can apply, then open
+VOCO again. snapd waits 14 days at most. Then the update goes in while VOCO
+runs, and VOCO starts no dictation until you do the same: it says **VOCO was
+updated. Quit VOCO and open it again.**
 
 If you turn off the microphone or session permission, VOCO says which one it
 needs. Turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or run

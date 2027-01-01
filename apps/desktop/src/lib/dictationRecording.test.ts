@@ -1053,7 +1053,7 @@ it("refuses the next dictation a press asked for when the words go to Review, wh
   finished.resolve({ undelivered: "Uncopied fixture words." });
   await stopping;
   expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review",
-    `VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it.${NOT_STARTED}`);
+    `VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.${NOT_STARTED}`);
   expect(h.current.current).toMatchObject({ phase: "idle", queuedAction: null });
 });
 
@@ -1232,7 +1232,7 @@ it("copies the words that wait for an app when the microphone fails, or keeps th
   // VOCO said that it copies them all if the person stops. Nobody could stop.
   for (const [copies, words, saved] of [
     [true, " and the rest", ["Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds.")]],
-    [false, " and the rest", ["Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it."]],
+    [false, " and the rest", ["Dictation saved in Review", "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it."]],
     [true, "", null],
   ] as const) {
     const h = harness();
@@ -1299,7 +1299,7 @@ it("keeps the dictation in Review when the Stop clipboard copy fails", async () 
   expect(journalCalls("keep_crash_journal")).toEqual(journalCalls("begin_crash_journal"));
   expect(journalDeletions()).toEqual([]);
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_kept");
-  expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review", expect.stringContaining("Review in VOCO's menu"));
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review", expect.stringContaining("choose Review"));
   expect(h.setError).not.toHaveBeenCalledWith(expect.any(String));
   expect(h.state.recovery).toBeNull();
   expect(h.current.current.phase).toBe("idle");

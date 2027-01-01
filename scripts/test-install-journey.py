@@ -339,7 +339,7 @@ voco_ui_close
                     # A terminal cuts a long line anywhere, so compare without its spaces.
                     said = ''.join(visible_terminal(raw).split())
                     quit_first = {'no-desktop': 'At your desktop, choose Quit VOCO, run voco --setup-panel, then open VOCO again.',
-                                  'readiness-failure': 'choose Quit VOCO in its tray or panel menu, then open VOCO again.'}[install_case]
+                                  'readiness-failure': 'Quit it in its menu or with pkill -x voco, then open VOCO again.'}[install_case]
                     self.assertEqual('ThepreviousVOCOstillruns' in said, earlier, said)
                     self.assertEqual(quit_first.replace(' ', '') in said, earlier, said)
                 if install_case == 'no-desktop':
@@ -423,7 +423,7 @@ voco_ui_close
                 self.assertIn('Super+X', screen)
             if earlier:
                 self.assertNotIn('Opening VOCO', screen)
-                self.assertIn('The previous VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again.',
+                self.assertIn('The previous VOCO still runs. Quit it in its menu or with pkill -x voco, then open VOCO again.',
                               ' '.join(screen.split()))
             elif launch_case == 'started':
                 self.assertIn('Opening VOCO', screen)

@@ -57,7 +57,8 @@ try {
           window.nativeCommands.push({name,args});
           if(name==='get_crash_journal_epoch') return 1;
           if(name.endsWith('_crash_journal')) return null;
-          if(name==='list_crash_recovery') return window.crashEntries??[];
+          if(name==='has_crash_recovery') return Boolean(window.crashEntries?.length);
+          if(name==='list_crash_recovery') {await window.holdReview?.();return window.crashEntries??[];}
           if(name==='dismiss_crash_recovery') { window.crashEntries=(window.crashEntries??[]).filter(entry=>entry.id!==args.id); return null; }
           if(name==='speech_stream') {
             const r=args.request;
@@ -969,7 +970,7 @@ try {
     const later="VOCO hasn't started the next dictation: press the shortcut again when you're ready.";
     for (const [end,title,body] of [
       ['words-left-on-the-clipboard','Dictation copied to clipboard',"Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest. VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again."],
-      ['words-kept-in-review','Dictation saved in Review',"VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it. "+later],
+      ['words-kept-in-review','Dictation saved in Review',"VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it. "+later],
       ['an-interruption','Dictation interrupted','Nothing was typed. Speech engine unavailable for this test. '+later],
     ]) {
       await stopSlowly();
@@ -1471,7 +1472,7 @@ try {
       await noCapture();
       expected.push('late-observer-after-' + transition + '-cannot-publish'); record(expected.at(-1));
     }
-    // Review is an explicit tray action, independent of current recording state.
+    // Review is an explicit action, independent of current recording state.
     await page.setViewportSize({ width: 820, height: 680 });
     await activate();
     await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: null }));
@@ -1512,6 +1513,93 @@ try {
     assert.equal(await page.evaluate(()=>window.crashEntries.length),0);
     assert.equal(await page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='dismiss_crash_recovery').length),1);
     expected.push('explicit-tray-review-copies-hides-and-discards-only-prior-crash-text');record(expected.at(-1));
+    // Where a desktop shows neither VOCO's tray menu nor its panel, a click on
+    // its launcher is the only way in, so each page it can open on offers
+    // Review: only while words wait there, and without reading them.
+    const transcript=page.getByRole('textbox',{name:'Recovered transcript',exact:true});
+    const reviewButton=page.getByRole('button',{name:'Review',exact:true});
+    const wordsRead=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='list_crash_recovery').length);
+    const asked=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length);
+    const launch=async()=>{
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');window.activationPending=true;window.listeners['voco:activate']({payload:null});});
+      await page.waitForFunction(()=>window.store.getState().surface!=='hidden');
+    };
+    const opensReview=async(description,button=reviewButton)=>{
+      assert.equal(await wordsRead(),0,description+' read the words before the person asked');
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await transcript.waitFor();
+      assert.equal(await transcript.inputValue(),'Synthetic interrupted dictation.');
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'review');
+    };
+    for (const [name,address,ready] of [
+      ['popover','enabled&onboarded=1',()=>page.getByRole('button',{name:'Help',exact:true})],
+      ['settings','enabled&onboarded=1',()=>page.getByRole('heading',{name:'Settings',exact:true})],
+      ['help','enabled&onboarded=1',()=>page.getByText('My words are not appearing',{exact:true})],
+      ['setup','enabled',()=>page.getByRole('button',{name:'Hide to tray',exact:true})],
+      ['settings-recovery','config-error',()=>page.getByRole('heading',{name:'VOCO settings need attention',exact:true})],
+    ]) {
+      await page.goto(origin+'/app-microphone-check?scenario='+address);
+      await page.waitForFunction(()=>window.store&&window.listeners['voco:activate']&&window.listeners['voco:open-review']);
+      const show=async()=>{
+        await launch();
+        if(name==='settings')await page.getByRole('button',{name:'Settings',exact:true}).click();
+        if(name==='help')await page.getByRole('button',{name:'Help',exact:true}).click();
+        await ready().waitFor();
+      };
+      const before=await asked();
+      await show();
+      await page.waitForFunction(count=>window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length>count,before);
+      assert.equal(await reviewButton.count(),0,name+' offers Review with nothing in it');
+      await page.evaluate(()=>{window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];});
+      await show();
+      await reviewButton.waitFor();
+      if(name==='help') {
+        // Help names Review where words are missing, so it opens it whatever waits.
+        await ready().click();
+        await opensReview(name,page.getByRole('button',{name:'Open Review',exact:true}));
+      } else await opensReview(name);
+      expected.push('review-opens-from-voco-s-window-'+name);record(expected.at(-1));
+    }
+    // A typed shortcut that isn't saved yet keeps the window open, and the
+    // question about it only offers to hide VOCO, so Review waits for its answer.
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>window.store&&window.listeners['voco:activate']&&window.listeners['voco:open-review']);
+    await page.evaluate(()=>{window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];});
+    await launch();
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('button',{name:'Shortcut',exact:true}).click();
+    await page.getByRole('button',{name:'Change shortcut',exact:true}).click();
+    const typedShortcut=page.getByLabel('Start and stop dictation',{exact:true});
+    await typedShortcut.press('Escape');
+    await typedShortcut.fill('Ctrl+Alt+K');
+    assert.equal(await reviewButton.isDisabled(),true,'Review asks about hiding VOCO instead of opening');
+    await page.getByRole('button',{name:'Help',exact:true}).click();
+    await page.getByText('My words are not appearing',{exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Open Review',exact:true}).isDisabled(),true);
+    await page.getByRole('button',{name:'Shortcut',exact:true}).click();
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await opensReview('settings after an unsaved shortcut');
+    expected.push('review-waits-for-an-unsaved-shortcut');record(expected.at(-1));
+    // The list can arrive between a render and that render's effect, which then
+    // took the focus meant for a transcript still to come. React leaves the gap
+    // where a render takes 5 ms, so the clock jumps with each one, and the list
+    // comes with the first after Review asked for it.
+    await page.addInitScript(()=>{window.__REACT_DEVTOOLS_GLOBAL_HOOK__={renderers:new Map(),supportsFiber:true,inject:()=>1,
+      onCommitFiberRoot:()=>window.rendered?.(),onCommitFiberUnmount:()=>{}};});
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']));
+    await page.evaluate(()=>{
+      const now=performance.now.bind(performance);let ahead=0;
+      performance.now=()=>now()+ahead;
+      window.holdReview=()=>new Promise(resolve=>{window.answerReview=resolve;});
+      window.rendered=()=>{ahead+=10;window.answerReview?.();};
+      window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];
+      window.listeners['voco:open-review']({payload:{}});
+    });
+    await transcript.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Recovered transcript',null,{timeout:5000});
+    expected.push('review-focuses-its-transcript-whenever-the-list-arrives');record(expected.at(-1));
     await page.goto(origin+'/app-microphone-check?scenario=config-error');
     await page.getByRole('heading',{name:'VOCO settings need attention',exact:true}).waitFor();
     await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']) &&

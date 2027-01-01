@@ -194,7 +194,8 @@ mapped again is placed anew. It does so every time the keyboard arrives:
 Mutter puts the hidden window next in line behind the window in front, and
 gives it the keyboard whenever that one closes. Never during a dictation,
 which needs the window mapped: a keyboard that arrived then is given back when
-the dictation ends (`dictation_ended`), since no event says so again. A window
+the dictation ends (`dictation_ended`), since no event says so again, and also
+when the window's crash ends it, which no renderer reports. A window
 manager that focuses every window it maps would give the keyboard straight
 back for ever, so each hand-back is remembered for two seconds, one after
 another, and with three remembered the window is left alone (`step`). Once
@@ -1421,8 +1422,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   come then.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
-  AppIndicator reports no clicks); Settings and Review are explicit menu
-  destinations.
+  AppIndicator reports no clicks); Settings and Review are explicit
+  destinations, in the menus and in VOCO's own window.
 - VOCO's own layout never moves the microphone when dictation starts or stops: the
   companion's meter opens on its left, and the fallback tray shows no label at
   Ready or while dictating. Only startup and setup labels add width.
@@ -1492,6 +1493,15 @@ and the update check. [The snap](#the-snap) lists its rules.
 - Only an earlier exit during a dictation, a replaced renderer, or a Stop, a
   recognition failure or a failed microphone whose words could be neither pasted
   nor copied, puts text into Review. Review never opens, pastes or retries by itself.
+- Some desktops show no menu of VOCO's: GNOME without the companion or an
+  AppIndicator extension, Hyprland without a tray, and Sway, whose own bar shows
+  the icon alone. While VOCO runs and no dictation does, a launcher click or
+  `voco` opens its window on all of them, so every page it can open on (the
+  popover, setup, Settings and `ConfigRecoveryPanel`) offers Review while
+  something waits there, and only then, and Help always does. No notice, Help
+  text or doc names a menu as the only way to Review: notices say "Open VOCO and
+  choose Review". The window asks only whether something waits
+  (`has_crash_recovery`), never for the text, until the person opens Review.
 - An orderly exit (Quit VOCO, SIGTERM, SIGINT) keeps a running dictation as a
   crash does: words the app hasn't taken are nowhere else, and a sign-out ends
   VOCO by a signal or by its display going away, whichever comes first.
@@ -1509,18 +1519,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   VOCO. Text that couldn't move there, as on a full disk, moves at the next
   dictation, which says so. While it can't, that dictation has no checkpoint:
   its entry would replace the text. A Stop that keeps words there notifies too. A
-  crashed window's words move there at once (`window_died`), and only that move
-  makes its notice name Review.
+  crashed window's words move there at once (`window_died`), and the notice of a
+  window that loads again names Review only for that move.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
   in five minutes. `renderer_replaced` runs on every main page load and on a
   refused reload: toggles wait for the next renderer, the active entry moves to
   Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
-  window loads. After a refused reload, which no full-app case reaches, no
+  window loads. After a refused reload, which that case ends with, no
   renderer comes: the tray's status is `WindowClosed`, whose label and status line
   say to quit VOCO and open it again, and the shortcut and a second start repeat
-  the notification. Each time it names Review if that crash left words there: the
-  next VOCO doesn't announce them again.
+  the notification. Each time it names Review if words wait there, also from an
+  earlier crash than the last: the next VOCO doesn't announce them again.
 - The journal never holds up a dictation, or a slow disk would take its first
   words. The microphone opens while the journal still does, and words recognized
   before then wait in memory, where a quit or a crash loses them. Stop gives the
