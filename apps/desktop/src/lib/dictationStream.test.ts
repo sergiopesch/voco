@@ -321,6 +321,25 @@ describe('append-only dictation stream',()=>{
   await vi.waitFor(()=>expect(preview.mock.calls).toEqual([['unread']]));
   expect(failure).not.toHaveBeenCalled();
  });
+ it('gives a cancel the words that wait for an app, and no others',async()=>{
+  const unread={...noMutation,heldBack:'unread'},uncertain={outcome:'uncertain',message:'Interrupted.',clipboardChanged:true};
+  // Each try's failure, the cancel's own included, and what then waits.
+  for(const [tries,waits] of [
+   [[unread],'Hello'],
+   [[unread,unread],'Hello Linux'],
+   // Held back for a moment only, typed after all, or perhaps typed.
+   [[noMutation],''],[[unread,null],''],[[unread,uncertain],''],
+  ] as const){
+   let said=0,tried=0,answer=()=>{};
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?['Hello','Hello Linux'][said++]:null}));
+   const paste=vi.fn(async()=>{const failure=tries[tried++];if(tried===tries.length)await new Promise<void>(done=>{answer=done;});if(failure)throw failure;});
+   const queue=new DictationStream(paste,vi.fn(),vi.fn(),vi.fn());
+   for(let n=1;n<=tries.length;n++){queue.pushAudio(new Float32Array(1600),16000);await vi.waitFor(()=>expect(paste).toHaveBeenCalledTimes(n));await settle();}
+   queue.cancel();const waiting=queue.waiting();answer();
+   expect(await waiting).toBe(waits);
+   expect(paste).toHaveBeenCalledTimes(tries.length);
+  }
+ });
  it('retries deferred text at Stop and succeeds without replaying it',async()=>{
   vi.useFakeTimers();
   try{

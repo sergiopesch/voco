@@ -98,8 +98,9 @@ words until an app takes that phrase. What to do depends on why:
   VOCO types the rest after the phrase. Clicking alone isn't enough, because
   VOCO never types a phrase again by itself.
 
-If you stop first, VOCO copies the phrase and all the words after it to the
-clipboard and shows **Dictation copied to clipboard**. The same two rules apply.
+If you stop first, or your microphone fails, VOCO copies the phrase and all the
+words after it to the clipboard and shows **Dictation copied to clipboard**. The
+same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
 
 On KDE Plasma, Sway, Hyprland and Fedora, and beside some clipboard managers,

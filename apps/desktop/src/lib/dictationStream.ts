@@ -173,6 +173,8 @@ export class DictationStream {
   private qualityDropped = 0;
   private quietSamples = 0;
   private released = false;
+  // No app has read the last paste, so the words after it wait.
+  private unread = false;
   // After a recognition failure, finish() types what was recognized and not
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
@@ -405,6 +407,7 @@ export class DictationStream {
           this.committedSeq = hypothesisSeq;
           this.committedHypothesisCount = hypothesisCount;
           this.committed = target;
+          this.unread = false;
           this.quality("delivery_dispatched", () => ({
             delivery_seq: deliverySeq, hypothesis_seq: hypothesisSeq,
             duration_ms: performance.now() - started,
@@ -416,6 +419,7 @@ export class DictationStream {
       } catch (error) {
         const outcome = insertionOutcome(error);
         this.quality("delivery_failed", { delivery_seq: this.activeDeliverySeq, outcome });
+        this.unread = outcome === "no-mutation" && (error as Partial<InsertionError>).heldBack === "unread";
         if (outcome === "no-mutation") {
           // Nothing was typed, so the whole suffix stays pending for the next
           // hypothesis or Stop. Text that may have been typed is never replayed.
@@ -424,7 +428,7 @@ export class DictationStream {
           // Nor may it wait for more words: another quiet stretch tries again.
           this.quietSamples = 0;
           this.released = false;
-          this.onPreview((error as Partial<InsertionError>).heldBack === "unread" ? "unread" : "deferred");
+          this.onPreview(this.unread ? "unread" : "deferred");
         } else {
           this.deliveryUncertain = outcome === "uncertain";
           this.failedDeliverySeq = this.activeDeliverySeq;
@@ -525,6 +529,14 @@ export class DictationStream {
       await this.delivery;
       this.terminal();
     });
+  }
+
+  /** For a dictation that ends without finish(): the words that waited for an
+   * app to take the last paste, once a paste in flight is over. None where
+   * recognition revised them. */
+  async waiting(): Promise<string> {
+    await this.delivery;
+    return this.unread && !this.revised ? this.latest.slice(this.committed.length) : "";
   }
 
   /** Rejects only for recognition failures, with a RecognitionFailure.

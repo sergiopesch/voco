@@ -969,6 +969,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   copied, or kept in Review, as above. Words recognition revised are the
   exception: they stay untyped and uncopied. An answer that arrives after the
   failure adds no words.
+- A failed microphone ends the dictation without a Stop, and the words it hadn't
+  typed are dropped, as a rule the last letter. But words that wait for an app to
+  take the last paste (`DictationStream.waiting`) can be the whole dictation, and
+  VOCO said that a Stop copies them, so they are copied, or kept in Review, as at
+  Stop.
 - When a desktop dictation's whole final text went out, with no cancel or
   failed or uncertain paste, and it ends a sentence (`endsSentence`: . ? ! or …,
   perhaps before closing quotes or brackets), Stop pastes one space on its own
@@ -1454,9 +1459,9 @@ and the update check. [The snap](#the-snap) lists its rules.
 
 - Normal completion and handled failures clear text and audio and delete the
   active checkpoint; they never expose a saved transcript.
-- Only an earlier exit during a dictation, a replaced renderer, or a Stop or a
-  recognition failure that could neither paste nor copy its remainder, puts
-  text into Review. Review never opens, pastes or retries by itself.
+- Only an earlier exit during a dictation, a replaced renderer, or a Stop, a
+  recognition failure or a failed microphone whose words could be neither pasted
+  nor copied, puts text into Review. Review never opens, pastes or retries by itself.
 - An orderly exit (Quit VOCO, SIGTERM, SIGINT) keeps a running dictation as a
   crash does: words the app hasn't taken are nowhere else, and a sign-out ends
   VOCO by a signal or by its display going away, whichever comes first.

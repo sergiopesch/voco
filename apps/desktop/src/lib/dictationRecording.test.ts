@@ -41,7 +41,7 @@ function harness() {
   const noop = vi.fn();
   const current = ref(session.createDictationSessionState());
   const cancelled = ref<string | null>(null);
-  const queue = ref<{ session: string; finish(): Promise<{ undelivered: string; uncertain?: boolean }>; cancel(): void } | null>(null);
+  const queue = ref<{ session: string; finish(): Promise<{ undelivered: string; uncertain?: boolean }>; waiting?(): Promise<string>; cancel(): void } | null>(null);
   const pasteSession = ref(false);
   const state = {
     config: { hotkey: "Alt+D" },
@@ -1083,6 +1083,29 @@ it("says only that it copied the words where they first wait at Stop", async () 
   await h.stopRecording();
   expect(h.copy).toHaveBeenCalledExactlyOnceWith("Nobody took this.", expect.any(String));
   expect(h.notify.mock.calls.map(([title]) => title)).toEqual(["Dictation copied to clipboard"]);
+});
+
+it("copies the words that wait for an app when the microphone fails, or keeps them in Review", async () => {
+  // VOCO said that it copies them all if the person stops. Nobody could stop.
+  for (const [copies, words, saved] of [
+    [true, " and the rest", ["Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds.")]],
+    [false, " and the rest", ["Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it."]],
+    [true, "", null],
+  ] as const) {
+    const h = harness();
+    ipc.mockClear();
+    const capture = await nativeRecording(h);
+    h.state.transcript = "The first words and the rest";
+    h.queue.current!.waiting = async () => words;
+    if (copies) h.copy.mockResolvedValue(true); else h.copy.mockRejectedValue(new Error("No clipboard"));
+    capture.onInterrupted("stream-failed");
+    await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+    expect(h.copy.mock.calls).toEqual(words ? [[words, "stream"]] : []);
+    expect(h.notify.mock.calls).toEqual([...(saved ? [saved] : []),
+      ["Dictation interrupted", "Some words may be missing. Check your text field before starting again."]]);
+    expect(journalCalls("keep_crash_journal")).toHaveLength(copies ? 0 : 1);
+    expect(journalDeletions()).toHaveLength(copies ? 1 : 0);
+  }
 });
 
 it("copies the words no app has taken with the rest, and says they may still appear", async () => {

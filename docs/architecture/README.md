@@ -597,8 +597,10 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   what isn't typed yet goes out as above: pasted, else copied, else kept in
   Review. Then VOCO notifies "Dictation interrupted". Words recognition revised
   stay untyped.
-- A capture interruption copies nothing. VOCO notifies "Dictation interrupted"
-  and asks you to check the text field.
+- A capture interruption types nothing more and copies nothing, unless words
+  wait for an app to take the last paste: VOCO copies those as above, or keeps
+  them in Review. Then it notifies "Dictation interrupted" and asks you to check
+  the text field.
 
 A press of the shortcut while the person's own Stop still finishes asks for the
 next dictation. It waits in the session (`queuedAction`) and starts once this one
