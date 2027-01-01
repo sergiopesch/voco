@@ -703,9 +703,16 @@ mod tests {
             person.key(key, pressed).unwrap();
             std::thread::sleep(KEY_GAP);
         }
-        let quiet = std::time::Duration::from_millis(150);
+        shortcut_heard().len() == 2
+    }
+
+    /// Each press and release of the shortcut since the last look.
+    fn shortcut_heard() -> Vec<global_hotkey::HotKeyState> {
+        let quiet = Duration::from_millis(150);
         let events = global_hotkey::GlobalHotKeyEvent::receiver();
-        std::iter::from_fn(|| events.recv_timeout(quiet).ok()).count() == 2
+        std::iter::from_fn(|| events.recv_timeout(quiet).ok())
+            .map(|event| event.state)
+            .collect()
     }
 
     /// A child of the root window that hears of every key it gets.
@@ -998,8 +1005,9 @@ mod tests {
             ("ara", 0, ("Ctrl+1", 37), 10, 11),
             // Turkish types a capital I on its ı key, not on its i key.
             ("tr", 0, ("Ctrl+I", 37), 48, 31),
-            // British types [ with AltGr+8 too.
+            // British types [ with AltGr+8 too, and German ] only with AltGr+9.
             ("gb", 0, ("Ctrl+[", 37), 34, 17),
+            ("de", 0, ("Ctrl+]", 37), 18, 35),
             // Two keys upstream's global-hotkey takes for others.
             ("us", 0, ("Ctrl+'", 37), 48, 49),
             ("us", 0, ("Ctrl+NumLock", 37), 77, 67),
@@ -1044,6 +1052,17 @@ mod tests {
             assert!(takes(&person, SUPER_X.1, its_key), "{case}: not its key");
             assert!(!takes(&person, SUPER_X.1, another), "{case}: another key");
         }
+        // Held down as it moves, it is one press, and the next one counts.
+        use global_hotkey::HotKeyState::{Pressed, Released};
+        for key in [SUPER_X.1, US_X] {
+            person.key(key, true).unwrap();
+        }
+        choose_layout(&person, "us -variant dvorak", 0);
+        for key in [US_X, SUPER_X.1] {
+            person.key(key, false).unwrap();
+        }
+        assert_eq!(shortcut_heard(), [Pressed, Released], "held as it moved");
+        assert!(takes(&person, SUPER_X.1, DVORAK_X), "after it was held");
         choose_layout(&person, "us", 0);
     }
 
