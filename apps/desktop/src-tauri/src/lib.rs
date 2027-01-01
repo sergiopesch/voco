@@ -952,7 +952,7 @@ fn sync_runtime_status(
 
 /// What the desktop showed no notification of, as Sway and Hyprland without a
 /// notification service, title and text, oldest first. VOCO's popover says it
-/// the next time it opens (`take_unshown_notices`).
+/// the next time it opens (`unshown_notices`).
 static UNSHOWN_NOTICES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 fn keep_unshown_notice(summary: &str, body: &str) {
@@ -971,12 +971,13 @@ fn forget_unshown_notice(summary: &str) -> bool {
     })
 }
 
-/// Hands the popover what no notification could say, once. The shortcut may have
-/// been mended since, by a panel, an input method, a keyboard or a desktop's own
-/// binding, so what VOCO said of it is asked again.
+/// What no notification could say, for the popover, until that has said it
+/// (`forget_unshown_notices`). The shortcut may have been mended since, by a
+/// panel, an input method, a keyboard or a desktop's own binding, so what VOCO
+/// said of it is asked again.
 #[tauri::command(async)]
-fn take_unshown_notices(app: tauri::AppHandle) -> Vec<String> {
-    take_notices_that_hold(|title| match title {
+fn unshown_notices(app: tauri::AppHandle) -> Vec<String> {
+    notices_that_hold(|title| match title {
         #[cfg(target_os = "linux")]
         SHORTCUT_UNREACHABLE if !gnome_shortcut::applies() => {
             evdev_preset().is_some_and(|preset| shortcut_unreachable(&app, preset))
@@ -986,22 +987,32 @@ fn take_unshown_notices(app: tauri::AppHandle) -> Vec<String> {
     })
 }
 
-/// The kept notices that still say something true.
-fn take_notices_that_hold(holds: impl Fn(&str) -> bool) -> Vec<String> {
-    let notices = UNSHOWN_NOTICES
-        .lock()
-        .map(|mut notices| std::mem::take(&mut *notices))
-        .unwrap_or_default();
-    notices
-        .into_iter()
-        .filter(|(title, body)| {
-            let names_review =
-                *title == SAVED_IN_REVIEW.0 || *body == window_restarted_notice(true);
-            // The person may have found Review in the tray's menu.
-            holds(title) && (!names_review || crash_recovery::waiting())
-        })
-        .map(|(title, body)| format!("{title}. {body}"))
-        .collect()
+/// The popover has said these for long enough to be read.
+#[tauri::command(async)]
+fn forget_unshown_notices(notices: Vec<String>) {
+    if let Ok(mut unshown) = UNSHOWN_NOTICES.lock() {
+        unshown.retain(|notice| !notices.contains(&popover_line(notice)));
+    }
+}
+
+fn popover_line((title, body): &(String, String)) -> String {
+    format!("{title}. {body}")
+}
+
+/// The kept notices that still say something true. The others are forgotten.
+fn notices_that_hold(holds: impl Fn(&str) -> bool) -> Vec<String> {
+    let notices = UNSHOWN_NOTICES.lock().map(|notices| notices.clone());
+    let mut notices = notices.unwrap_or_default();
+    notices.retain(|(title, body)| {
+        let names_review = *title == SAVED_IN_REVIEW.0 || *body == window_restarted_notice(true);
+        // The person may have found Review in the tray's menu.
+        let holds = holds(title) && (!names_review || crash_recovery::waiting());
+        if !holds {
+            forget_unshown_notice(title);
+        }
+        holds
+    });
+    notices.iter().map(popover_line).collect()
 }
 
 fn send_notification(summary: &str, body: &str) {
@@ -3536,7 +3547,8 @@ pub fn run() -> Result<(), String> {
             fix_window_size,
             present_window,
             show_notification,
-            take_unshown_notices,
+            unshown_notices,
+            forget_unshown_notices,
             open_external_url,
             open_config_directory,
             get_account_name,

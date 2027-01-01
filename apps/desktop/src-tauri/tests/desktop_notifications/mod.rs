@@ -357,25 +357,33 @@ fn unserved_window_child() {
         assert!(started.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(5));
     }
-    let take = || crate::take_notices_that_hold(|_| true);
-    assert_eq!(
-        take(),
-        [
-            "Another. Synthetic notification",
-            "Lasting. Synthetic notification",
-            "From VOCO. Synthetic notification",
-        ]
-    );
-    assert!(take().is_empty(), "said twice");
+    let waiting = || crate::notices_that_hold(|_| true);
+    let three = [
+        "Another. Synthetic notification",
+        "Lasting. Synthetic notification",
+        "From VOCO. Synthetic notification",
+    ];
+    assert_eq!(waiting(), three);
+    // A popover that closed too soon to be read hasn't said them.
+    assert_eq!(waiting(), three);
+    crate::forget_unshown_notices(three[..2].iter().map(|one| one.to_string()).collect());
+    assert_eq!(waiting(), three[2..]);
+    crate::forget_unshown_notices(waiting());
+    assert!(waiting().is_empty(), "said twice");
     // A shortcut that reaches VOCO by now: the popover names what still holds.
     for title in [crate::SHORTCUT_UNREACHABLE, "Lasting"] {
         show(title, true);
     }
     assert_eq!(
-        crate::take_notices_that_hold(|title| title != crate::SHORTCUT_UNREACHABLE),
+        crate::notices_that_hold(|title| title != crate::SHORTCUT_UNREACHABLE),
         ["Lasting. Synthetic notification"]
     );
-    assert!(take().is_empty(), "said after it was mended");
+    assert_eq!(
+        waiting(),
+        ["Lasting. Synthetic notification"],
+        "said after it was mended"
+    );
+    crate::forget_unshown_notices(waiting());
 
     // A dictation that VOCO ended in the middle of moves to Review.
     let id = "00000000-0000-4000-8000-000000000001";
@@ -385,7 +393,8 @@ fn unserved_window_child() {
     renderer_restarted(1).unwrap();
     crate::announce_review();
     let (title, body) = crate::SAVED_IN_REVIEW;
-    assert_eq!(take(), [format!("{title}. {body}")]);
+    assert_eq!(waiting(), [format!("{title}. {body}")]);
+    crate::forget_unshown_notices(waiting());
     assert!(
         !crate::forget_unshown_notice(title),
         "a service says it too"
@@ -399,7 +408,7 @@ fn unserved_window_child() {
     for entry in block_on(list_crash_recovery()).unwrap() {
         block_on(dismiss_crash_recovery(entry.id)).unwrap();
     }
-    assert!(take().is_empty());
+    assert!(waiting().is_empty());
 }
 
 #[test]

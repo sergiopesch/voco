@@ -461,15 +461,33 @@ try {
       }
       results.push({case:'cold-launch-opens-the-popover-only-for-a-pending-launch',passed:true});
       // What no notification could say waits for the popover, the one page that says it, and it says it once.
-      const late=['Synthetic review. It waits.','Synthetic shortcut. Check it.'];
-      await page.evaluate(late=>{window.nativeHandlers.takeUnshownNotices=()=>late.splice(0);},late);
+      // One that closed before anyone could read it, as on X11 when it loses the focus as it opens, didn't.
+      const late=['Dictation saved in Review. VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.','Synthetic shortcut. Check it.'];
+      await page.evaluate(late=>{let kept=late;window.nativeHandlers.unshownNotices=()=>kept;window.nativeHandlers.forgetUnshownNotices=([said])=>{kept=kept.filter(one=>!said.includes(one));};},late);
       const open=surface=>page.evaluate(surface=>{window.store.getState().setSurface(surface);return new Promise(resolve=>setTimeout(resolve,100));},surface);
       const notes=()=>page.locator('.voco-popover > .voco-inline-note').allTextContents();
+      const forgotten=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='forgetUnshownNotices').length);
       await open('settings');await open('popover');
       assert.deepEqual(await notes(),late);
       await open('hidden');await open('popover');
+      assert.deepEqual(await notes(),late,'a popover that closed at once took what it had to say with it');
+      await page.waitForTimeout(5300);
+      assert.equal(await forgotten(),1);
+      assert.deepEqual(await notes(),late,'the open popover keeps what it says');
+      await open('hidden');await open('popover');
       assert.deepEqual(await notes(),[]);
       results.push({case:'the-popover-says-once-what-no-notification-could',passed:true});
+      // Under the longest notice of the last dictation, the words a crash left in Review still show without scrolling.
+      await open('hidden');
+      await page.setViewportSize({width:420,height:380});
+      await page.evaluate(late=>{window.nativeHandlers.unshownNotices=()=>late;
+        window.store.getState().setCaptureNotice("Dictation stopped. VOCO listens for at most 10 minutes at a time. Start again to carry on. Dictation copied to clipboard. No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.");},late);
+      await open('popover');
+      const review=await page.getByText('Dictation saved in Review.',{exact:false}).boundingBox();
+      assert.ok(review.y+review.height<=380,`the notice of Review ends at ${review.y+review.height} of 380`);
+      await page.screenshot({path:path.join(out,'popover-with-late-notices.png')});
+      await page.evaluate(()=>window.store.getState().setCaptureNotice(null));
+      results.push({case:'a-crash-notice-shows-in-full-under-the-last-dictation-s',passed:true});
       // A launcher start's popover can close as it opens (#204). The trace says when it
       // was shown and what closed it: on X11, a focus loss.
       await page.goto(origin + '/app-microphone-check?scenario=enabled&onboarded=1&launcher=pending&session=x11');
@@ -680,6 +698,8 @@ try {
     await noCapture();
     await page.evaluate(()=>window.selectError='Source selection is stale');await chooseNative('token-1');await page.getByText(plainWords.listChanged,{exact:true}).waitFor();assert.equal((await state()).source,null);await noCapture();assert.equal((await state()).ready,false);record(expected[8]);
     await page.evaluate(()=>window.selectError=null);await chooseNative('system-default');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-1');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args.selectionToken,'token-1');assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),false);await noCapture();record(expected[9]);
+    // A microphone or the default that was chosen, not the choice that failed, settles what the popover would say of a lost one.
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='forgetUnshownNotices').map(c=>c[1][0].split('.')[0])),['Microphone changed','Microphone changed']);
     await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>=2);await noCapture();record(expected[10]);
     // The system default VOCO held was nobody's choice: when it goes, there is nothing to choose again, and the next start takes the default as it is then.
     await page.evaluate(()=>{window.catalogBefore=window.catalog;window.catalog={revision:'r2',sources:[],defaultSelectionToken:null};});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);assert.equal(await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),false);await noCapture();record(expected[11]);

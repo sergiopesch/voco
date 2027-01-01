@@ -322,9 +322,14 @@ export async function showNotification(summary: string, body: string, lasts = fa
   return invoke("show_notification", { summary, body, lasts });
 }
 
-/** What no notification could say, for the popover, which says it once. */
-export async function takeUnshownNotices(): Promise<string[]> {
-  return invoke("take_unshown_notices");
+/** What no notification could say, for the popover, until it has said it. */
+export async function unshownNotices(): Promise<string[]> {
+  return invoke("unshown_notices");
+}
+
+/** The popover has said these for long enough to be read. */
+export async function forgetUnshownNotices(notices: string[]): Promise<void> {
+  return invoke("forget_unshown_notices", { notices });
 }
 
 /** Opens VOCO's bug form in the browser with the version, the package and

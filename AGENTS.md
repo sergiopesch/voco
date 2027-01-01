@@ -1035,10 +1035,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   only while VOCO listens, when the popover can't open, needs no `say`. What the
   person needs however many dictations later waits in Rust until the popover has
   said it once (`UNSHOWN_NOTICES`): what `send_notification` sends, and what the
-  window sends with `lasts`. Say there only what is still so: ask again for a
-  notice whose cause can end before VOCO opens, as `take_unshown_notices` does
-  for a shortcut that reaches VOCO by then. `send_passing_notification` is for
-  the rest.
+  window sends with `lasts`. On X11 the popover can close as soon as it opens, so
+  only one that stayed for 5 s has said it. Say there only what is still so: ask
+  again for a notice whose cause can end before VOCO opens, as `unshown_notices`
+  does for a shortcut that reaches VOCO by then. `send_passing_notification` is
+  for the rest.
 - A recognition failure ends the dictation as a Stop does, and only then is
   reported. What the pushes had returned before it is final, so the part still
   untyped, at least the letter each live paste holds back, goes out first as

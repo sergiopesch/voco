@@ -24,7 +24,8 @@ import {
   saveConfigPatch,
   setWindowClickThrough,
   showNotification,
-  takeUnshownNotices,
+  unshownNotices,
+  forgetUnshownNotices,
   syncRuntimeStatus,
   syncPanelLevel,
   releaseBrowserRecording,
@@ -195,6 +196,8 @@ function ResizeHandles() {
 
 /** On X11, how long the popover stays open once the focus has left it, unless the focus comes back. */
 const POPOVER_FOCUS_RETURN_MS = 150;
+/** How long the popover stays open before what it says counts as read. */
+const NOTICES_READ_MS = 5_000;
 
 export function App() {
   const nativeMicrophone = useNativeCaptureSettings();
@@ -290,16 +293,23 @@ export function App() {
     void hasCrashRecovery().then(waiting => { if (current) setReviewWaiting(waiting === true); }, () => {});
     return () => { current = false; };
   }, [surface]);
-  // What no notification could say since the popover was last open.
-  const [unshownNotices, setUnshownNotices] = useState<string[]>([]);
+  // What no notification could say. A popover that closes sooner than anyone can
+  // read it, as on X11 when it loses the focus as it opens, hasn't said it.
+  const [lateNotices, setLateNotices] = useState<string[]>([]);
   useEffect(() => {
-    if (surface !== "popover") {
-      setUnshownNotices([]);
-      return;
-    }
-    void takeUnshownNotices().then(taken => {
-      if (taken?.length) setUnshownNotices(before => [...before, ...taken]);
+    if (surface !== "popover") return;
+    let open = true;
+    let read: ReturnType<typeof setTimeout> | undefined;
+    void unshownNotices().then(notices => {
+      if (!open || !notices?.length) return;
+      setLateNotices(notices);
+      read = setTimeout(() => void forgetUnshownNotices(notices).catch(() => {}), NOTICES_READ_MS);
     }, () => {});
+    return () => {
+      open = false;
+      clearTimeout(read);
+      setLateNotices([]);
+    };
   }, [surface]);
   const [closeRequestId, setCloseRequestId] = useState(0);
   const [soundCheckStops, setSoundCheckStops] = useState(0);
@@ -1419,7 +1429,7 @@ export function App() {
         runtimeDiagnostics={runtimeDiagnostics}
         dictationStatus={status}
         captureNotice={captureNotice}
-        unshownNotices={unshownNotices}
+        lateNotices={lateNotices}
         onPrepareDictation={() => void handlePrepareDictation()}
         onDraftStateChange={handleDraftStateChange}
         onShortcutCaptureChange={handleShortcutCaptureChange}
