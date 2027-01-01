@@ -852,7 +852,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   compare two of them: every program of a login through Ubuntu's LightDM
   carries it, another person's locker included, and so does a locker that a
   system unit runs as the user, as a sleep hook does, behind which VOCO kept
-  typing while it compared logins alone.
+  typing while it compared logins alone. slock started in either way has
+  dropped to nobody as well, except as Debian and Ubuntu package it, so nothing
+  in `/proc` says whose it is, and VOCO kept listening behind it. Where no login
+  is recorded for a locker that runs as nobody, or none for VOCO, it therefore
+  counts when VOCO's own X server names it among the programs connected to it
+  (`on_own_display`). One the server doesn't name covers another desktop, and
+  would refuse every dictation here until that one is unlocked. The shortcut
+  that stops a dictation waits for a look, so no answer within 300 ms reads as
+  not named, and a server that still owes one isn't asked again. Never ask on
+  Wayland: slock covers no Wayland desktop, and the question may start XWayland.
   VOCO reads `comm` of each process and, of a locker's, `loginuid` and then
   those users, and never
   starts, signals or reads anything else of one. One look takes about 2 ms

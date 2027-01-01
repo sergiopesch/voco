@@ -753,7 +753,8 @@ fn locker_process() -> bool {
     let running = {
         let mut looks = LOOKS.lock().unwrap_or_else(|error| error.into_inner());
         let running = looks.at(Instant::now(), || {
-            crate::locker_processes::running(Path::new("/proc"), *OWN)
+            let on_display = crate::locker_processes::on_own_display;
+            crate::locker_processes::running(Path::new("/proc"), *OWN, on_display)
         });
         let watched = LOOKING.load(Ordering::SeqCst);
         note_process(&LOCKED, watched, running, &|locker| {

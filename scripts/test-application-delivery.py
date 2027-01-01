@@ -41,6 +41,7 @@ results = []; processes = []; windows = []
 HELD_BACK_TEST = 'a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
 UNREAD_TEST = 'what_a_real_server_tells_unasked_does_not_pile_up'
 ENDING_TEST = 'a_voco_that_ends_in_a_paste_leaves_no_key_down_on_a_real_server'
+DISPLAY_TEST = 'a_program_on_voco_s_display_is_told_by_a_real_server'
 LAYOUT_TESTS = ('the_shortcut_is_the_key_that_types_it_on_a_real_server',
                 'the_shortcut_follows_a_change_of_layout_on_a_real_server',
                 'a_shortcut_given_up_in_another_layout_leaves_no_key_held_on_a_real_server',
@@ -170,9 +171,9 @@ def toolkit(kind):
     wait_for(ask, {'focus': 'document', 'entry': 'Hello Linux.', 'document': 'Another field.'}, 'Second field')
 
 
-def x11_test(name):
-    """One of x11_keyboard.rs's ignored tests, against the private Xvfb."""
-    ran = subprocess.run([os.environ['VOCO_FIXTURE_PASTE_BINARY'], '--ignored', '--exact', f'x11_keyboard::tests::{name}'],
+def x11_test(name, module='x11_keyboard'):
+    """One of VOCO's ignored tests, by default of x11_keyboard.rs, against the private Xvfb."""
+    ran = subprocess.run([os.environ['VOCO_FIXTURE_PASTE_BINARY'], '--ignored', '--exact', f'{module}::tests::{name}'],
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
     # libtest also exits 0 when its filter matches nothing.
     assert ran.returncode == 0 and 'test result: ok. 1 passed' in ran.stdout, ran.stdout + ran.stderr
@@ -338,6 +339,7 @@ try:
         trial("A modifier pressed under VOCO's Shift", modifier_under_shift, 'VOCO_FIXTURE_PASTE_BINARY')
         trial('VOCO ends during a paste', lambda: x11_test(ENDING_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('Keyboard layouts', keyboard_layouts, 'VOCO_FIXTURE_PASTE_BINARY')
+        trial("A program on VOCO's display", lambda: x11_test(DISPLAY_TEST, 'locker_processes'), 'VOCO_FIXTURE_PASTE_BINARY')
     trial('GNOME Text Editor', text_editor)
     trial('GNOME Terminal / Bash', lambda: bash('VOCO-bash-fixture', gnome_terminal('VOCO-bash-fixture')))
     trial('GNOME Terminal / nano', lambda: nano('VOCO-nano-fixture', gnome_terminal('VOCO-nano-fixture')))

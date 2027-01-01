@@ -409,7 +409,10 @@ while they lock, so the `.deb` and RPM know them by their process:
 `locker_processes.rs` reads `/proc` for a process of this login with one of
 their names, once a second while a dictation runs or starts, for each shortcut
 and before a paste's copy and keys, where a look younger than 100 ms answers
-again. The screen counts as locked while any of these says so, and
+again. slock drops to nobody, so on X11, where no login is recorded for it or
+for VOCO, VOCO asks its own X server whether slock is connected to it, and
+waits at most 300 ms for the answer. The screen counts as locked while any of
+these says so, and
 only the change from none of them to one stops a dictation. logind's request
 to lock the session, its `Lock` signal, stops a dictation too, as an event
 that locks nothing afterwards. A locker that is none of these is one VOCO

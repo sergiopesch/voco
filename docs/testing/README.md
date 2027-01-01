@@ -228,6 +228,8 @@ option that gives a Shift key another job, or send nothing and say why, and an
 option that only the person's keyboard has must change nothing about it. Another
 case ends VOCO in the middle of a paste, by a signal it handles and by one it
 can't: no key may stay down once it has ended, or once the next VOCO has started.
+A last one starts a program on that Xvfb and one beside it, and VOCO, which tells
+by this whose slock it sees, must name only the first as its own display's.
 
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.

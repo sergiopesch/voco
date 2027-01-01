@@ -4,7 +4,11 @@
 use std::fs;
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
 
 /// The names the kernel gives these lockers' processes, as `/proc/PID/comm`
 /// holds them, at most 15 bytes: swaylock, hyprlock, gtklock and waylock on
@@ -36,6 +40,15 @@ pub const LOOK_AGE: Duration = Duration::from_millis(100);
 /// The kernel's longest `comm`, 15 bytes, and its newline.
 const COMM_BYTES: usize = 16;
 
+/// The user every supported distribution calls nobody. slock drops to it once
+/// it has read the password, except as Debian and Ubuntu package it.
+const NOBODY: u32 = 65534;
+
+/// How long the X server may take to say who is connected to it, which it
+/// does within a few milliseconds. The shortcut that stops a dictation waits
+/// for a look, so a server that doesn't answer must not hold one up.
+const DISPLAY_BUDGET: Duration = Duration::from_millis(300);
+
 /// Who VOCO runs for, which tells this login's lockers from another's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Own {
@@ -53,29 +66,66 @@ pub struct Own {
 /// program of a login through Ubuntu's LightDM, whose PAM files leave
 /// `pam_loginuid` out, and for a locker that a system unit runs as the user,
 /// as a sleep hook does. Another person's locker covers another screen, so
-/// two processes without a recorded login are never taken for one login. Of
+/// two processes without a recorded login are never taken for one login. slock
+/// started in either way has dropped to nobody, and nothing in `proc` says
+/// whose it is: it counts where `on_display` says it is on VOCO's display.
+/// Where both logins are recorded they say enough, and nothing is asked. Of
 /// each process only `comm` is read, and of one named as a locker `loginuid`
 /// and, where that isn't VOCO's, the users in `status`: nothing else, and
 /// nothing is started or signalled.
-pub fn running(proc: &Path, own: Own) -> bool {
+pub fn running(proc: &Path, own: Own, on_display: impl Fn(u32) -> bool) -> bool {
     let Ok(processes) = fs::read_dir(proc) else {
         return false;
     };
     processes.flatten().any(|process| {
         let name = process.file_name();
-        let name = name.as_encoded_bytes();
-        if name.is_empty() || !name.iter().all(u8::is_ascii_digit) {
+        let Some(pid) = name.to_str().and_then(|name| name.parse().ok()) else {
             return false;
-        }
+        };
         let process = process.path();
         if !is_locker(&process.join("comm")) {
             return false;
         }
         // A process that ended between the reads locks nothing.
         let login = audit_login(&process.join("loginuid"));
-        (login.is_some() && login == own.login)
-            || real_user(&process.join("status")) == Some(own.user)
+        if login.is_some() && login == own.login {
+            return true;
+        }
+        let user = real_user(&process.join("status"));
+        let unrecorded = login.is_none() || own.login.is_none();
+        user == Some(own.user) || (user == Some(NOBODY) && unrecorded && on_display(pid))
     })
+}
+
+/// Whether the process `pid` is connected to VOCO's own X server, as that
+/// server tells it: a locker that isn't covers another desktop, somebody
+/// else's or this person's. slock connects before it drops to nobody, so the
+/// server lists it by then. It covers no Wayland desktop, where asking would
+/// only start XWayland. No answer in time reads as not connected, and while
+/// the server owes one it isn't asked again, so at most one thread waits.
+pub fn on_own_display(pid: u32) -> bool {
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    if crate::is_wayland_session() || ASKED.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let clients = || {
+        let (server, _) = x11rb::connect(None).ok()?;
+        let every = ClientIdSpec {
+            client: x11rb::NONE,
+            mask: ClientIdMask::LOCAL_CLIENT_PID,
+        };
+        let clients = server.res_query_client_ids(&[every]).ok()?;
+        Some(clients.reply().ok()?.ids)
+    };
+    let (answer, answered) = mpsc::channel();
+    std::thread::spawn(move || {
+        let clients = clients().unwrap_or_default();
+        ASKED.store(false, Ordering::SeqCst);
+        let _ = answer.send(clients);
+    });
+    answered
+        .recv_timeout(DISPLAY_BUDGET)
+        .is_ok_and(|clients| clients.iter().any(|client| client.value == [pid]))
 }
 
 /// VOCO's own audit login, or None where the kernel recorded none.
@@ -191,7 +241,9 @@ mod tests {
         }
 
         fn locked(&self, login: Option<u32>) -> bool {
-            running(&self.0, Own { login, user: USER })
+            running(&self.0, Own { login, user: USER }, |pid| {
+                panic!("asked for the display of {pid}")
+            })
         }
     }
 
@@ -351,6 +403,109 @@ mod tests {
     }
 
     #[test]
+    fn slock_as_nobody_without_voco_s_login_counts_on_voco_s_display() {
+        let proc = Proc::new("nobody");
+        // Which slock is on VOCO's display, and whether it counts for a VOCO
+        // with and without a login of its own.
+        let locked = |here: u32| {
+            [Some(1000), None]
+                .map(|login| running(&proc.0, Own { login, user: USER }, |pid| pid == here))
+        };
+        // From a system unit, as a sleep hook is, and from a key in a login
+        // through Ubuntu's LightDM: no login is recorded for it.
+        proc.add(60, "slock", Some(u32::MAX))
+            .users(60, NOBODY, NOBODY);
+        assert_eq!(
+            locked(60),
+            [true, true],
+            "a sleep hook's slock was not seen"
+        );
+        // The same one on another desktop.
+        assert_eq!(locked(0), [false, false], "another desktop's slock counted");
+        proc.end(60);
+        // From a unit of the person's own, which has the login that VOCO
+        // lacks after LightDM.
+        proc.add(61, "slock", Some(1000)).users(61, NOBODY, NOBODY);
+        assert_eq!(locked(61), [true, true]);
+        assert_eq!(locked(0), [true, false]);
+        // VOCO's own login tells enough, so the server isn't asked.
+        assert!(proc.locked(Some(1000)));
+        proc.end(61);
+        // Another person's keeps that person's login, which tells as much.
+        proc.add(62, "slock", Some(1001)).users(62, NOBODY, NOBODY);
+        assert!(!proc.locked(Some(1000)));
+        assert_eq!(locked(0), [false, false]);
+    }
+
+    /// The work of the test below, in a process of its own whose X server
+    /// takes a connection and never answers it.
+    #[test]
+    fn silent_server_child() {
+        if std::env::var_os("VOCO_SILENT_SERVER_FIXTURE").is_none() {
+            return;
+        }
+        let (tell, told) = mpsc::channel();
+        std::thread::spawn(move || tell.send([70, 71, 72].map(on_own_display)));
+        let told = told.recv_timeout(Duration::from_secs(5));
+        assert_eq!(told, Ok([false; 3]), "a look waits for the X server");
+    }
+
+    #[test]
+    fn an_x_server_that_never_answers_holds_up_no_look() {
+        // How often the server may be asked while it owes an answer: once on
+        // X11, and never on Wayland, where that would start XWayland.
+        for (session, questions) in [("x11", 1), ("wayland", 0)] {
+            // Never accepted from: a connection is made and gets no answer,
+            // as from an X server that is stopped.
+            let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let display = server.local_addr().unwrap().port() - 6000;
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "locker_processes::tests::silent_server_child"])
+                .env("VOCO_SILENT_SERVER_FIXTURE", "1")
+                .env("XDG_SESSION_TYPE", session)
+                .env("DISPLAY", format!("127.0.0.1:{display}"))
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "a look on {session} never ended");
+            server.set_nonblocking(true).unwrap();
+            let asked = std::iter::from_fn(|| server.accept().ok()).count();
+            assert_eq!(asked, questions, "questions on {session}");
+        }
+    }
+
+    /// The real server. Run by the X11 application delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server"]
+    fn a_program_on_voco_s_display_is_told_by_a_real_server() {
+        use std::process::{Command, Stdio};
+        let start = |program: &str, arguments: &[&str]| {
+            let mut command = Command::new(program);
+            command.args(arguments).stdin(Stdio::null());
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+            command.spawn().expect(program)
+        };
+        // As VOCO's window does: a server may start afresh, and drop whoever
+        // just connected, when its last program leaves.
+        let _window = x11rb::connect(None).unwrap();
+        // xclip stays connected for as long as its selection is its own.
+        let mut here = start("xclip", &["-quiet", "-in", "-selection", "secondary"]);
+        let mut elsewhere = start("sleep", &["60"]);
+        let patience = Instant::now() + Duration::from_secs(5);
+        let mut told = [false; 2];
+        while told != [true, false] && Instant::now() < patience {
+            std::thread::sleep(Duration::from_millis(20));
+            told = [here.id(), elsewhere.id()].map(on_own_display);
+        }
+        for program in [&mut here, &mut elsewhere] {
+            program.kill().unwrap();
+            program.wait().unwrap();
+        }
+        assert_eq!(told, [true, false]);
+        assert!(!on_own_display(here.id()));
+    }
+
+    #[test]
     fn voco_reads_its_own_login_where_the_kernel_keeps_one() {
         let proc = Proc::new("own");
         assert_eq!(own_login(&proc.0), None);
@@ -364,7 +519,7 @@ mod tests {
             login: None,
             user: USER,
         };
-        assert!(!running(Path::new("/nonexistent/proc"), nobody));
+        assert!(!running(Path::new("/nonexistent/proc"), nobody, |_| true));
     }
 
     #[test]

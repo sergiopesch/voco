@@ -176,7 +176,9 @@ one, and the screen counts as locked for that long. VOCO finds them in `/proc`, 
 each process's name and, for one with a locker's name, the login it belongs
 to and the user it runs as, so another person's locker on the same computer
 doesn't count, and one that a system service starts as you, as some sleep
-hooks do, does. It reads
+hooks do, does. slock gives up its user as it locks. Where its login doesn't
+tell either, VOCO on X11 asks your X server which programs are connected to it,
+and counts slock if it is one of them. It reads
 nothing else of any process and never starts or signals one. It looks once a
 second while a dictation runs or starts, when the shortcut is pressed and
 before each paste, and not while it is idle. A dictation therefore stops
