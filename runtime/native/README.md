@@ -24,7 +24,9 @@ and automatic punctuation. The worker refuses a model whose SHA-256 differs from
 the pinned value. SentencePiece comes from the system, through the package's
 dependency on `libsentencepiece0`. The licenses and notices for NeMo-Speech.cpp,
 ggml and the model are in [runtime/notices](../notices/), which the package
-installs in `/usr/share/doc/voco/nvidia/`.
+installs in `/usr/share/doc/voco/nvidia/`. The model's license is NVIDIA's web
+page with its text unchanged and without its scripts, stylesheets and font, so
+opening it asks no server for anything.
 
 ## Patches
 

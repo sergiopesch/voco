@@ -6,6 +6,12 @@ fn main() {
             match voco_lib::panel_setup::check(arg == "--setup-panel") {
                 Ok(status) => {
                     println!("{}", status.detail);
+                    // The guided installer runs this and opens VOCO next,
+                    // whose notice would only say it again.
+                    #[cfg(target_os = "linux")]
+                    if arg == "--setup-panel" {
+                        voco_lib::panel_setup::panel_update_is_news(&Ok(status.clone()));
+                    }
                     if !matches!(
                         status.status.as_str(),
                         "active" | "other-desktop" | "unsupported" | "optional"
