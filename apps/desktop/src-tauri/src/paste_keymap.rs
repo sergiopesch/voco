@@ -10,10 +10,10 @@
 //! too: an option can make a Shift key release Caps Lock instead while it is on.
 //!
 //! An Insert key that is the Compose key without Shift, as another option makes
-//! it, still counts. Apps that take its Shift for used up paste nothing, as KDE's
-//! own do, and Chromium under XWayland. But most Wayland apps paste, Chromium,
-//! Firefox and LibreOffice among them, so refusing would take more away than it
-//! saves.
+//! it, still counts, here as on X11. Apps that take its Shift for used up paste
+//! nothing, as KDE's own do, and Chromium on X11. But most Wayland apps and half
+//! the X11 ones paste, Firefox and LibreOffice among them, so refusing would take
+//! away more than it saves.
 //!
 //! GTK loads the library in every Wayland session, so VOCO opens the same one
 //! rather than linking it. Without it, or with a keymap it can't read, there

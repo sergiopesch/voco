@@ -91,7 +91,6 @@ the problem. The most common ones are:
 | `Pasting on … requires: …` | Install the package that provides the named program, such as `wl-clipboard` for `wl-copy`. |
 | `Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. Choose another layout or layout option in the desktop's keyboard settings. |
 | `With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | The same, but only while that lock is on, as with the option that makes Shift cancel Caps Lock. Turn the lock off. |
-| `With Insert as the Compose key, many apps ignore VOCO's paste keys, so VOCO doesn't paste. …` | On X11, your keyboard settings make Insert the Compose key. Choose another Compose key there. |
 | `With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. …` | Slow Keys ignores a key until it has been held for a moment, and VOCO's keys are shorter than that. Turn it off in the desktop's accessibility settings, on GNOME under **Accessibility**, then **Typing**. |
 | `Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. …` | VOCO waits out the delay of Bounce Keys before each paste, up to 1 second. Shorten it in the desktop's accessibility settings. |
 
@@ -262,8 +261,8 @@ of that kind stop too. In the snap, choose a shortcut with Ctrl, such as
   the app hangs, wait: they appear once it responds. If you weren't in a text
   field, click in one and press Shift+Insert or Ctrl+V; VOCO then types the rest.
   See [If a paste fails](everyday-use.md#if-a-paste-fails).
-- On Wayland, if VOCO types into some apps, such as Firefox or LibreOffice, but
-  never into others, such as KWrite, Konsole, or some chat apps and browsers, see
+- If VOCO types into some apps, such as Firefox or LibreOffice, but never into
+  others, such as KWrite, Konsole, or some chat apps and browsers, see
   whether Insert is the Compose key in your keyboard settings. Those apps then
   ignore the paste. Choose another Compose key.
 - Apps that remap Shift+Insert, remote desktops and virtual machines may ignore

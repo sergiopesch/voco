@@ -167,9 +167,6 @@ const WENT_DOWN: &str = "A modifier key went down as VOCO typed, so it sent no p
 
 pub(crate) const NO_SHIFT: &str = "Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Choose another layout or layout option in your desktop's keyboard settings.";
 
-/// On X11 alone: on Wayland most apps paste all the same (paste_keymap.rs).
-pub(crate) const COMPOSE_INSERT: &str = "With Insert as the Compose key, many apps ignore VOCO's paste keys, so VOCO doesn't paste. Choose another Compose key in your desktop's keyboard settings and try again.";
-
 pub(crate) const LOCKED: &str = "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.";
 
 /// The Shift key to paste with. The session's keymap decides, since desktops

@@ -757,14 +757,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   12 ms apart, never another key. The XTEST keyboard's keymap says which keys
   those are, at each paste and check: the first that holds Shift and nothing
   else under the locks that are on, since a layout option can make a Shift key
-  switch layouts or turn Caps Lock off, and one that types Insert, under Shift as
-  without it. A key that is Insert only under Shift, as `compose:ins` leaves it,
-  doesn't count (below).
-  Never ask the core keyboard for these keys: that one has the keymap of the
-  keyboard last typed on until VOCO's own Shift gives it the XTEST keyboard's, and
-  an option can be on the physical ones alone. Without such a pair the check
-  refuses, with the words the virtual keyboard uses on Cinnamon or, for
-  `compose:ins`, by naming the Compose key, and no key goes
+  switch layouts or turn Caps Lock off, and one that types Insert under Shift.
+  Never ask the core keyboard for it: that one has the keymap of the keyboard
+  last typed on until VOCO's own Shift gives it the XTEST keyboard's, and an
+  option can be on the physical ones alone. With no such Shift key the check
+  refuses with the words the virtual keyboard uses on Cinnamon, and no key goes
   out. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
   down under its Shift would make the paste another chord, so Shift comes back
@@ -776,17 +773,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   then releases Shift and drops the connection.
 - As the Compose key (`compose:ins`, in the desktops' keyboard settings) Insert is
   itself only under Shift, and some apps take that Shift for used up and paste
-  nothing. VOCO refuses that on X11 alone. Never refuse it on Wayland, which
-  would stop more apps than it would save: as Wayland clients Chromium, Electron,
-  Firefox, LibreOffice, GNOME Terminal, foot, WebKitGTK 6 and plain GTK 4, Qt 5
-  and Qt 6 fields pasted, and plain GTK 3 fields, WebKitGTK 4.1, KWrite and
-  Konsole didn't, with the keys of the companion and of GNOME's remote desktop,
-  which the portal sends, and in KWin. Under XWayland, as on X11, those four lose
-  the paste and so do Chromium, Electron and xterm. VOCO's keyboard in Sway has
-  the seat's keymap, so it does no better. Cinnamon and Hyprland were not
-  measured. On GNOME and Cinnamon xclip's reads tell VOCO that no app took the
-  words, and it says so; `wl-copy` can't, so on KDE Plasma, Sway and Hyprland
-  VOCO counts them as typed and the person hears nothing.
+  nothing. Never refuse to paste for it, which would stop as many apps as it would
+  save. As Wayland clients Chromium, Electron, Firefox, LibreOffice, GNOME
+  Terminal, foot, WebKitGTK 6 and plain GTK 4, Qt 5 and Qt 6 fields pasted, and
+  plain GTK 3 fields, WebKitGTK 4.1, KWrite and Konsole didn't, with the keys of
+  the companion and of GNOME's remote desktop, which the portal sends, and in
+  KWin. On X11 and under XWayland those four lose the paste and so do Chromium,
+  Electron and xterm; the other seven paste. VOCO's keyboard in Sway has the
+  seat's keymap, so it does no better. Cinnamon and Hyprland were not measured.
+  Where VOCO can tell who reads a copy it says that no app took the words.
 - The X server keeps an XTEST key down after the program that pressed it ends:
   VOCO's Shift would hold back every later paste, and its Insert would paste over
   and over. So every exit, the app's and the signal thread's, calls
