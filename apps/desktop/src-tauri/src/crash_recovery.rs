@@ -209,8 +209,11 @@ impl Journal {
                 recovered.push(entry.clone());
             }
         }
-        recovered.truncate(MAX_RECOVERIES);
         if recovered.len() > self.recovered.len() {
+            // The oldest make room, whichever folder they were in: a VOCO put
+            // back to an earlier revision keeps newer words there.
+            recovered.sort_by_key(|entry| std::cmp::Reverse(entry.created_at));
+            recovered.truncate(MAX_RECOVERIES);
             self.save(RECOVERED, &recovered)?;
             self.recovered = recovered;
             self.unannounced |= earlier.unannounced;
@@ -768,6 +771,32 @@ mod tests {
         state.initialize(&root, Some(&earlier)).unwrap();
         assert!(texts(&mut state).is_empty());
         assert!(!state.take_unannounced());
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(earlier).unwrap();
+    }
+
+    #[test]
+    fn a_full_review_still_takes_the_newest_words_an_earlier_voco_kept() {
+        // After `snap revert` a VOCO up to 2026.0.82 kept a dictation cut short in
+        // its own folder, while five entries waited in the shared one.
+        let (earlier, root) = (root(), root());
+        let entry = |at: u64| Entry {
+            id: format!("{at:08}-1111-1111-1111-111111111111"),
+            text: format!("Words {at}"),
+            created_at: at,
+        };
+        let shared = Journal::open(&root).unwrap();
+        shared.save(RECOVERED, &[6, 5, 4, 3, 2].map(entry)).unwrap();
+        let reverted = Journal::open(&earlier).unwrap();
+        reverted.save(RECOVERED, &[entry(1)]).unwrap();
+        reverted.save(ACTIVE, &entry(7)).unwrap();
+        drop((shared, reverted));
+        let mut state = State::new();
+        state.initialize(&root, Some(&earlier)).unwrap();
+        let kept = Journal::open(&root).unwrap().recovered;
+        let kept: Vec<_> = kept.iter().map(|entry| entry.created_at).collect();
+        assert_eq!(kept, [7, 6, 5, 4, 3]);
+        assert!(state.take_unannounced());
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(earlier).unwrap();
     }
