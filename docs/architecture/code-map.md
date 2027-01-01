@@ -72,7 +72,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `process_runner.rs` — Bounded helper processes: timeouts, output limits and reaping.
 - `digest_hex.rs` — Lowercase hex for SHA-256 digests.
 - `native_capture_commands.rs` — Chooses the recorder: VOCO's own on Wayland, and on X11 where the sound server's sources carry PipeWire's serial, asked once at startup; otherwise the window's. Tauri commands for native capture and for the label of the system's default microphone, callable only from VOCO's main page.
-- `native_capture/mod.rs` — Native capture manager: the capture worker, the 5 ms pump, the 5-second drain lease and retained audio.
+- `native_capture/mod.rs` — Native capture manager: the capture worker and its one wait for the sound server and commands, the 5-second drain lease and retained audio.
 - `native_capture/pulse.rs` — Rust side of the libpulse shim; libpulse types stay in C. Reads the system's default source, and whether the server's sources carry PipeWire's serial, each on a connection of its own.
 - `native_capture/protocol.rs` — Packets and acknowledgements between native capture and the renderer.
 - `native_capture/audit.rs` — Opt-in, one-shot capture audit for debugging.
@@ -162,7 +162,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `captureDescriptor.test.ts` — Retained audio format.
 - `audioInput.ts` — Opens the WebKit microphone stream at 44.1 kHz and picks the device: the chosen one, or the system's default by its label. The only code that stops a microphone stream, and never within 250 ms of its start.
 - `audioInput.test.ts` — The system's default microphone by its label, the snap's microphone access, the first opening that names WebKit's devices, and no stop within 250 ms of a start.
-- `audioLevel.ts` — Level meter values for every capture path, shown in the window, the tray and the companion.
+- `audioLevel.ts` — Level meter values for every capture path, shown in the window, the tray and the companion. Sends the window's recorder's to Rust; VOCO's own takes them with its reads (`nativeCapture.ts`).
 - `nativeCapture.ts` — Renderer side of native capture: sources, packets and acknowledgements.
 - `nativeCapture.test.ts` — Native capture protocol and ownership.
 - `nativeCaptureSettings.ts` — Native capture availability and source selection commands.
@@ -402,7 +402,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-snap-package.py` — The snap's payload, store listing, recipe and build command, and each of its checks against deliberate mistakes.
 - `test-snap-dbus-probe.py` — What a strict snap's `dbus` slot allows, with the probe snap in `fixtures/snap-dbus-probe`: an unconfined caller's pending call answered, the snap's own calls to it refused.
 - `test-model-tokenizer.py` — The tokenizer graft adds one metadata entry, keeps every tensor byte, fetches one bounded range and replaces a model only with the pinned result.
-- `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py` — Installer.
+- `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py`, `test-install-recovery.py` — Installer.
 - `test-install-update-app.sh`, `test-install-update-app.py` — Install update in the real app, from a build one version below a published release to that release, on a disposable machine.
 - `test-glib-variant.py`, `test-shortcut-actor.py`, `test-debian-maintainer.py`, `test-check-shell-syntax.py`, `test-report-dictation-quality-events.py`, `test-report-performance.py`, `test-report-speech-timing.py`, `test-typesafe-evaluation.py` — Other checks.
 - `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, a fake logind whose session the full-application suite locks, asks to lock and takes out of the foreground, and a stand-in for the Xfce screensaver that it activates. None is installed.

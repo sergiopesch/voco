@@ -1411,21 +1411,21 @@ try {
     // Nothing shows that VOCO waits, so a second press then gets the answer and
     // opens nothing, and the next one records. The lock's Stop says nothing.
     await loadHidden();await page.evaluate(()=>window.noDefault());
-    let asked=await listReads();
-    await press();await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,asked);
-    asked=await page.evaluate(()=>{
+    let lookups=await listReads();
+    await press();await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,lookups);
+    lookups=await page.evaluate(()=>{
       window.listeners['voco:toggle-dictation']({payload:null});
       return window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length;
     });
     await page.waitForFunction(()=>window.calls.some(x=>x[0]==='showNotification'));
-    assert.equal(await listReads(),asked,'A second press must end the wait');
+    assert.equal(await listReads(),lookups,'A second press must end the wait');
     await page.evaluate(()=>window.serviceBack());await page.waitForTimeout(500);
     assert.deepEqual(await notices(),[['Microphone setup required',noDefault]]);await noCapture();
     await press();await page.waitForFunction(()=>window.store.getState().status==='recording');
     await press();await page.waitForFunction(()=>window.store.getState().status==='idle');
     await loadHidden();await page.evaluate(()=>window.noDefault());
-    asked=await listReads();
-    await press();await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,asked);
+    lookups=await listReads();
+    await press();await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,lookups);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop'}}));
     await page.waitForTimeout(2500);assert.deepEqual(await notices(),[]);await noCapture();
     expected.push('a-second-press-while-a-start-waits-gets-the-answer');record(expected.at(-1));
@@ -1433,16 +1433,16 @@ try {
     // from one look at the list.
     for(const [failure,message] of [[null,noDefault],['audio-server-disconnected',"VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in."]]) {
       await loadHidden();
-      asked=await listReads();
+      lookups=await listReads();
       await page.evaluate(failure=>{window.noDefault();window.catalogError=failure;window.devicesChanged();},failure);
-      await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,asked);
+      await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,lookups);
       await page.waitForTimeout(2100);
-      asked=await listReads();
+      lookups=await listReads();
       for(let count=1;count<=4;count+=1) {
         await press();
         await page.waitForFunction(n=>window.calls.filter(x=>x[0]==='showNotification').length===n,count);
         await page.waitForTimeout(100);
-        assert.equal(await listReads(),asked+count,'A press without a microphone must not wait');
+        assert.equal(await listReads(),lookups+count,'A press without a microphone must not wait');
       }
       assert.deepEqual(await notices(),Array(4).fill(['Microphone setup required',message]));await noCapture();
     }

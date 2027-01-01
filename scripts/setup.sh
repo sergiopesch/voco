@@ -162,8 +162,9 @@ if command -v apt-get &>/dev/null; then
   if ! $INSTALL_MODE && apt_packages_installed "${APT_PACKAGES[@]}"; then
     ok "System libraries + build tools (installed)"
   else
-    # Ask before the spinner starts, which would draw over a password prompt.
-    if ! sudo -n -v 2>/dev/null; then
+    # Ask before the spinner starts, which would draw over a password prompt. An
+    # account with a rule that needs none can still fail "sudo -n -v".
+    if ! sudo -n -v 2>/dev/null && ! sudo -n apt-get --version &>/dev/null; then
       dim "APT needs your password to install the build libraries."
       sudo -v || { err "sudo failed, so APT could not install the build libraries"; exit 1; }
     fi
@@ -281,6 +282,7 @@ if [[ "$INSTALL_MODE" == true ]]; then
   DEB_SIZE=$(du -h "$DEB" | cut -f1)
   printf "    ${DIM}Package: %s (%s)${NC}\n" "$(basename "$DEB")" "$DEB_SIZE"
   if voco_install_deb_package "$DEB" "$EXPECTED_VERSION" "amd64"; then
+    if [[ -n "${VOCO_INSTALL_NOTE}" ]]; then warn "${VOCO_INSTALL_NOTE}"; fi
     ok "VOCO and desktop dependencies installed"
   else
     err "Installation failed: ${VOCO_INSTALL_ERROR}"

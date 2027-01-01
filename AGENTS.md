@@ -390,9 +390,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   three seconds further behind. After Stop, what waited has as long as it took to
   say, so VOCO never types on for minutes.
 - Native Pulse ticks drain ready transport events within bounded work and time.
+  Between ticks the capture worker waits in Pulse's own poll, which a command
+  ends through an eventfd written after the command is sent; don't give it a
+  timer back. A live session's wait is at most 100 ms, and ends with its lease.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;
   healthy local ACKs alone don't prove source continuity.
+- The renderer's poll waits in the capture worker for its 50 ms of audio, since
+  each answer wakes the page, its processes and the main thread. Half of a
+  speech packet, counted from the recording's start: a packet is then complete
+  the moment its last poll is answered. What ends, fails or repeats is answered
+  at once, every other command ends the wait, and the lease runs from when the
+  renderer asked.
 - Rust records from its answer to Begin on, and only the identity in that
   answer cancels the capture. The renderer cancels one whose answer it refuses
   before it says the microphone didn't start, and one whose answer comes too
@@ -1202,10 +1211,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   exception: they stay untyped and uncopied. An answer that arrives after the
   failure adds no words.
 - A failed microphone ends the dictation without a Stop, and the words it hadn't
-  typed are dropped, as a rule the last letter. But words that wait for an app to
-  take the last paste, for GNOME Shell or for an app to get the keyboard
-  (`DictationStream.waiting`) can be the whole dictation, and VOCO said that a Stop
-  copies them, so they are copied, or kept in Review, as at Stop.
+  typed are dropped, as a rule the last letter. But words that wait for an app
+  (`DictationStream.waiting`), to take the last paste, to get the keyboard back
+  from GNOME Shell or, on X11, to have it at all, can be the whole dictation, and
+  VOCO said that a Stop copies them, so they are copied, or kept in Review, as at
+  Stop.
 - When a desktop dictation's whole final text went out, with no cancel or
   failed or uncertain paste, and it ends a sentence (`endsSentence`: . ? ! or …,
   perhaps before closing quotes or brackets), Stop pastes one space on its own
@@ -1563,9 +1573,17 @@ and the update check. [The snap](#the-snap) lists its rules.
   (`FallbackFailure`). When keys found held, at a start or later, still are 20 s
   on, VOCO notifies once per launch (`notify_held_shortcut`), unless setup's last
   screen has just said it, or they may already work: the command has toggled
-  VOCO, or the snap's entry in GNOME's keyboard shortcuts has them. A key the keyboard doesn't have is refused too, and
-  only logged, like the default keys VOCO asks for while it can't use the
-  settings: the person's may be others.
+  VOCO, or the snap's entry in GNOME's keyboard shortcuts has them. A key the
+  keyboard doesn't have is refused too, and only logged, like the default keys
+  VOCO asks for while it can't use the settings: the person's may be others.
+- The page's shortcut heartbeat costs some 30 wake-ups, in both of WebKit's
+  processes and VOCO's. Once a second at rest it was most of what VOCO woke the
+  processor for, so `heartbeat_pace` names 30 s while nothing acts on it. Only
+  arming the IBus engine and admitting a Chromium start do, and both keep their
+  3 s. Whatever else comes to act on it belongs in the listener's `needed`, or it
+  sees a heartbeat half a minute old. The listener looks only twice a second, and
+  a tab's first press can come before it has: a start asks the page itself
+  (`page_takes_start`).
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll
@@ -1709,12 +1727,19 @@ and the update check. [The snap](#the-snap) lists its rules.
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
   stays silent: two notices at the same moment asked for one sign-in.
-- Both notices of a start wait while setup is open (`setup_window.rs`): they
+- Where the companion is attached but GNOME still runs the one from before an
+  upgrade, VOCO says at the same moment that its update waits for a sign-in
+  (`PANEL_UPDATE_WAITS`): only the panel's check told them apart, so after
+  Install update or an upgrade by hand nobody learned it. Once for each release:
+  a note in the runtime folder holds it, and `voco --setup-panel`, which the
+  guided installer runs before it opens VOCO, writes the note too.
+- The notices of a start wait while setup is open (`setup_window.rs`): they
   came down over its voice test and said what its last screen says in place.
-  Setup finished since the start, the shortcut's is dropped and the top bar's
-  comes only where that screen left it unsaid. Setup put away unfinished, both
-  come then. Neither comes once VOCO has given up on its window, where nobody
-  could do what they say.
+  Setup finished since the start, the shortcut's is dropped, the panel's update
+  counts as said, and the top bar's comes only where that screen left it unsaid.
+  Setup put away unfinished, they come then. None comes once VOCO has given up on
+  its window, where nobody could do what they say: the next start says it, so the
+  panel's update isn't noted as said then.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
   AppIndicator reports no clicks); Settings and Review are explicit
@@ -1903,16 +1928,42 @@ and the update check. [The snap](#the-snap) lists its rules.
   the installer first says that it waits, and for which program. APT and dpkg
   write English there (`LC_ALL=C.UTF-8`): the display knows their routine lines
   by that text, and any other line ends it.
-  The person may go back to an earlier release (`--allow-downgrades`), and the
-  installer says so before the download.
+  On Fedora rpm waits for another program's transaction without a word and without
+  end wherever its stdin is a terminal, `rpm -q` too, and fails at once anywhere
+  else. DNF's own lock covers only another DNF. So the installer waits for rpm's
+  lock itself before DNF starts, for two minutes and saying so in the same words,
+  and gives no `rpm` it runs the terminal. Then it starts DNF whatever holds the
+  lock, which goes on waiting at a terminal: a long update never costs the
+  verified download, and `/proc/locks` can't tell two btrfs subvolumes' files
+  apart. The update helper waits as long, and once more where DNF failed because
+  another program took the lock just before its transaction.
+  The person may go back to an earlier release (`--allow-downgrades`; DNF needs
+  no option), and the installer says so before the download.
+  An error of the package manager doesn't say that VOCO isn't installed: APT also
+  fails for another package that was left half configured, after it installed
+  VOCO. Ask the package database whether this run installed exactly this release,
+  and where it did, go on and say that something else failed.
+  Ctrl+C ends the installer with 130 there too, as its page says, and it says
+  whether VOCO is installed. APT and DNF end then as at any error, or finish as if
+  nothing had happened, and sudo can keep the press from the installer, so a fixed
+  root wrapper notes it in every run, with the progress display or without. Where
+  sudo-rs runs APT for a pipe, as behind the display, only APT itself gets the
+  press, so it stays without the wrapper, and the installer hears the press itself.
+  A sudo policy that permits only APT or DNF keeps the plain command.
+  Ask for a password (`sudo -v`) only where sudo wants one for what runs next: `-v`
+  asks an account that one of its rules lets in without, as a cloud image's has,
+  if another of its rules wants one.
   Over the same release the package is installed again, which repairs it:
   `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
   reinstall a release that is unpacked but not configured, as after a package's
   script failed, and `dnf reinstall` installs nothing where that release isn't
-  installed. Decide again before APT's second run under sudo-rs.
+  installed. Where rpm lists this release beside an earlier one, as after a DNF
+  that was stopped at its very end, only `dnf reinstall` leaves one. Decide again
+  before APT's second run under sudo-rs.
 - What would make an installation pointless stops the installer before the
-  download: a system VOCO can't run on, an account that isn't allowed to use
-  `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
+  download: a tool the installer needs (it names every one that is missing, and
+  the command that installs them), a system VOCO can't run on, an account that
+  isn't allowed to use `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
   text console) it ends after the installation, with status 0. It never ends a
   VOCO that still runs from the replaced program: each of its endings says to
   quit it. Run by `sh`, it continues in bash.
@@ -1925,10 +1976,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   and the terminal's shell would end together.
 - **Install update** follows the installer's verification, in VOCO's own code:
   download the release's `voco_checksums.txt`, its signature and the one
-  package for this system (the `.deb` where `apt-get` and `dpkg-query` exist,
-  the RPM where `dnf` and `rpm` do; with all four, the RPM only when rpm's
-  database lists `voco` and dpkg's doesn't, which VOCO and its helper ask with
-  the same `package_kind`), only from that release's GitHub assets, into an
+  package for this system, by the installer's rule above
+  (`PackageKind::of_this_system`), only from that release's GitHub assets, into an
   owner-only folder; check the signature with `gpgv` against the release key
   VOCO carries and its fingerprint, then the package's SHA-256 and its name,
   version and architecture. A failure installs nothing, deletes the download
@@ -1942,8 +1991,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   installed one, or while another update runs (a lock its package manager keeps
   too), and runs exactly `apt-get install` or `dnf install` on that copy, with
   no other argument from VOCO. An install that has begun outlives a VOCO that was
-  quit: what the helper starts ignores SIGPIPE, which ends DNF. The package
-  manager must then report exactly that release. Cancel counts until the
+  quit: the package manager and every script and hook it starts write to a pipe
+  of the helper's own, never to VOCO's, where a hook of APT's ended at its next
+  line and APT stopped before dpkg. The package
+  manager must then report exactly that release, and where it does, its error
+  over another package fails nothing. Cancel counts until the
   password prompt, the checks after the download and a wait for dictation
   included, and is refused from then on. After an install that succeeded, this
   VOCO starts no recognition and no other install, even when its restart

@@ -26,12 +26,13 @@ pub const MAX_PACKAGE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// The signed manifest lists about fifteen files.
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const GPGV: &str = "/usr/bin/gpgv";
-const DPKG_QUERY: &str = "/usr/bin/dpkg-query";
-const RPM: &str = "/usr/bin/rpm";
-/// For gpgv, and for a package manager's database to say whether it lists VOCO.
+pub const DPKG_QUERY: &str = "/usr/bin/dpkg-query";
+pub const RPM: &str = "/usr/bin/rpm";
+/// For gpgv, and for a package manager to say what its database lists.
 const ANSWER_DEADLINE: Duration = Duration::from_secs(30);
 
-/// Which package this installation takes; `package_kind` says which.
+/// Which package this installation takes: the `.deb` with APT, or the RPM with
+/// DNF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PackageKind {
     Deb,
@@ -39,6 +40,37 @@ pub enum PackageKind {
 }
 
 impl PackageKind {
+    /// The guided installer's choice (`voco_detect_package_manager`): what the
+    /// system has the tools for. One can have the other's too, as Fedora has
+    /// with its `apt` package, but only the database that installed the system
+    /// lists its own. Where rpm's doesn't, a system with both takes the `.deb`.
+    pub fn of_this_system() -> Option<Self> {
+        let present = |path: &str| Path::new(path).is_file();
+        let lists = |program: &str, arguments: [&str; 2]| {
+            answer(Command::new(program).args(arguments)).is_some()
+        };
+        Self::choose(
+            present("/usr/bin/apt-get") && present(DPKG_QUERY),
+            present("/usr/bin/dnf") && present(RPM),
+            || lists(DPKG_QUERY, ["--show", "dpkg"]),
+            || lists(RPM, ["--query", "rpm"]),
+        )
+    }
+
+    fn choose(
+        apt: bool,
+        dnf: bool,
+        dpkg_listed: impl FnOnce() -> bool,
+        rpm_listed: impl FnOnce() -> bool,
+    ) -> Option<Self> {
+        match (apt, dnf) {
+            (true, true) if !dpkg_listed() && rpm_listed() => Some(Self::Rpm),
+            (true, _) => Some(Self::Deb),
+            (false, true) => Some(Self::Rpm),
+            (false, false) => None,
+        }
+    }
+
     /// The release asset's exact name for `version`.
     pub fn asset_name(self, version: &Version) -> String {
         match self {
@@ -46,50 +78,6 @@ impl PackageKind {
             Self::Rpm => format!("voco-{version}-1.x86_64.rpm"),
         }
     }
-}
-
-/// The package this installation takes, for VOCO and its root helper alike:
-/// that of the one package manager present. A system can have both, as a
-/// Fedora with its `apt` package does. There it is the one the installed VOCO
-/// came from, by the databases, and where they don't say, the `.deb`.
-pub fn package_kind() -> Option<PackageKind> {
-    let present = |path: &str| Path::new(path).is_file();
-    kind_for(
-        present("/usr/bin/apt-get") && present(DPKG_QUERY),
-        present("/usr/bin/dnf") && present(RPM),
-        |kind| installed_text(kind).is_some(),
-    )
-}
-
-fn kind_for(apt: bool, dnf: bool, lists_voco: impl Fn(PackageKind) -> bool) -> Option<PackageKind> {
-    match (apt, dnf) {
-        (true, true) if !lists_voco(PackageKind::Deb) && lists_voco(PackageKind::Rpm) => {
-            Some(PackageKind::Rpm)
-        }
-        (true, _) => Some(PackageKind::Deb),
-        (false, true) => Some(PackageKind::Rpm),
-        (false, false) => None,
-    }
-}
-
-/// The installed VOCO's version as `kind`'s package manager reports it, or
-/// nothing where its database lists no installed VOCO or doesn't answer.
-pub fn installed_text(kind: PackageKind) -> Option<String> {
-    let text = match kind {
-        PackageKind::Deb => answer(Command::new(DPKG_QUERY).args([
-            "--show",
-            "--showformat=${db:Status-Abbrev} ${Version}",
-            "--",
-            "voco",
-        ])),
-        PackageKind::Rpm => {
-            answer(Command::new(RPM).args(["--query", "--queryformat=ii %{VERSION}", "--", "voco"]))
-        }
-    }?;
-    // dpkg's "ii " is an installed package; anything else, such as one removed
-    // with its configuration kept, isn't.
-    let version = text.trim_end().strip_prefix("ii ")?.trim();
-    (!version.is_empty()).then(|| version.to_string())
 }
 
 /// A release version, `YYYY.0.N`, the only form VOCO's tags take.
@@ -195,7 +183,7 @@ fn run_gpgv(keyring: &Path, signature: &Path, data: &Path) -> Option<String> {
 
 /// What a program of the system's prints when it succeeds. It gets neither
 /// VOCO's environment nor its input, and no longer than ANSWER_DEADLINE.
-fn answer(command: &mut Command) -> Option<String> {
+pub fn answer(command: &mut Command) -> Option<String> {
     let mut child = command
         .env_clear()
         .env("LC_ALL", "C")
@@ -414,6 +402,23 @@ mod tests {
     }
 
     #[test]
+    fn a_system_with_both_package_managers_takes_its_own() {
+        let choose = |apt, dnf, dpkg_listed: bool, rpm_listed: bool| {
+            PackageKind::choose(apt, dnf, || dpkg_listed, || rpm_listed)
+        };
+        // Fedora with its apt package, Debian with dnf, and neither listed.
+        assert_eq!(choose(true, true, false, true), Some(PackageKind::Rpm));
+        assert_eq!(choose(true, true, true, false), Some(PackageKind::Deb));
+        assert_eq!(choose(true, true, true, true), Some(PackageKind::Deb));
+        assert_eq!(choose(true, true, false, false), Some(PackageKind::Deb));
+        // With one of them there is nothing to ask.
+        let only = |apt, dnf| PackageKind::choose(apt, dnf, || unreachable!(), || unreachable!());
+        assert_eq!(only(true, false), Some(PackageKind::Deb));
+        assert_eq!(only(false, true), Some(PackageKind::Rpm));
+        assert_eq!(only(false, false), None);
+    }
+
+    #[test]
     fn asset_names_are_the_release_files() {
         let version = Version::parse("2026.0.65").unwrap();
         assert_eq!(
@@ -424,24 +429,6 @@ mod tests {
             PackageKind::Rpm.asset_name(&version),
             "voco-2026.0.65-1.x86_64.rpm"
         );
-    }
-
-    #[test]
-    fn with_both_managers_the_package_is_the_one_the_installed_voco_came_from() {
-        use PackageKind::{Deb, Rpm};
-        let kind =
-            |apt, dnf, listing: &[PackageKind]| kind_for(apt, dnf, |kind| listing.contains(&kind));
-        assert_eq!(kind(true, true, &[Deb]), Some(Deb), "Ubuntu with DNF");
-        assert_eq!(kind(true, true, &[Rpm]), Some(Rpm), "Fedora with APT");
-        // Where the databases don't say, the .deb.
-        assert_eq!(kind(true, true, &[Deb, Rpm]), Some(Deb));
-        assert_eq!(kind(true, true, &[]), Some(Deb));
-        // One manager is the choice, whatever its database says.
-        for listing in [&[][..], &[Deb], &[Rpm]] {
-            assert_eq!(kind(true, false, listing), Some(Deb));
-            assert_eq!(kind(false, true, listing), Some(Rpm));
-            assert_eq!(kind(false, false, listing), None);
-        }
     }
 
     const A: &str = "e0d4e2ec4dc290270d69c1f4ed009f29db31332fe3c9b6c473978401eee2d9e9";

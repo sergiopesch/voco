@@ -5,7 +5,8 @@ import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
 /** "unread" is a deferral because no app has read the paste before, "shell" one
- * because GNOME Shell itself has the keyboard, for a menu or the like. */
+ * because GNOME Shell itself has the keyboard, for a menu or the like, and
+ * "no-app" one because no app has it on X11. */
 export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "no-app" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.

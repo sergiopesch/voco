@@ -1060,7 +1060,9 @@ export function App() {
   useEffect(() => {
     if (runtimeStatusEpoch === null || status !== "recording") return;
     // Capture events drive the panel even when WebKit's hidden-window timers
-    // are throttled. Do not subscribe the whole App to audio frames.
+    // are throttled. Do not subscribe the whole App to audio frames. VOCO's own
+    // recorder takes the level with its reads (nativeCapture.ts).
+    if (useStore.getState().captureBackendMode === "native") return;
     const sendLevel = createPanelLevelSender((level) => syncPanelLevel(runtimeStatusEpoch, level));
     return useStore.subscribe((state) => {
       if (state.status === "recording") sendLevel(state.audioLevel);

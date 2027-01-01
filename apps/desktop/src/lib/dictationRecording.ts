@@ -1,12 +1,12 @@
 import { CrashJournal, CrashJournalCleanupError } from "@/lib/crashRecovery";
 import {
   collectAudioSamplesRange,
-  holdsOnlySilence,
+  heldOnlySilence,
   type AudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
 import { stopMicrophoneStream } from "@/lib/audioInput";
-import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
+import { visualAudioLevels } from "@/lib/audioLevel";
 import { DictationStream, RecognitionFailure, endsSentence } from "@/lib/dictationStream";
 import {
   createCaptureDescriptor,
@@ -115,7 +115,7 @@ export interface DictationRecordingEnv {
   setMicrophoneReadyState: (ready: boolean) => void;
   clearTranscript: () => void;
   resetAudioLevel: () => void;
-  updateAudioLevel: (level: number) => void;
+  updateAudioLevel: (...levels: number[]) => void;
   clearCapturedAudio: () => void;
   setCursorDelivery: (state: CursorDeliveryState) => void;
   recordingSampleRate: () => number;
@@ -570,7 +570,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           onSamples: (samples) => {
             if (!isCurrentSession(startingSessionId) || captureDescriptorRef.current?.generation !== generation) return 0;
             const accepted = appendRecordingSamples(samples);
-            updateAudioLevel(calculateVisualAudioLevelFromSamples(samples));
+            updateAudioLevel(...visualAudioLevels(samples));
             return accepted;
           },
           onInterrupted: (reason) => {
@@ -987,7 +987,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   }
 
   function heardOnlySilence(): boolean {
-    return !useStore.getState().transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && holdsOnlySilence(audioBufferRef.current);
+    return !useStore.getState().transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && heldOnlySilence(audioBufferRef.current);
   }
 
   /** A capture at its limit ends the dictation. Nobody pressed Stop, and the

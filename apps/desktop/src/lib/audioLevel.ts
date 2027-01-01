@@ -37,6 +37,18 @@ export function calculateVisualAudioLevelFromSamples(
   return calculateVisualAudioLevel(calculateCenteredRms(samples));
 }
 
+// 25 ms at 44.1 kHz: what the meter's attack and release count one level for.
+const LEVEL_FRAMES = 1102.5;
+
+/** A batch's levels, one for about every 25 ms, so that the meter moves the
+ * same however much audio arrives at once. */
+export function visualAudioLevels(samples: Float32Array): number[] {
+  const count = Math.max(1, Math.round(samples.length / LEVEL_FRAMES));
+  const at = (index: number) => Math.round(index * samples.length / count);
+  return Array.from({ length: count }, (_, index) =>
+    calculateVisualAudioLevelFromSamples(samples.subarray(at(index), at(index + 1))));
+}
+
 /**
  * Forwards recording levels to the tray panel at most every 40 ms, one request
  * at a time. Silence is sent once: the panel already reads a level older than

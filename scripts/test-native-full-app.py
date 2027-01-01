@@ -91,7 +91,7 @@ window manager with no other window does, then gives the keyboard to a window of
 the screen: the fixture's words must wait and reach A, each once, when A has the keyboard. So
 must those of a dictation that starts while that window has it, and of one during which it goes
 to a window of the desktop's type, as the one that shows its icons. Last, the microphone goes
-away while the words wait: VOCO must have said that they wait, and must copy them all.
+away while the words wait: VOCO must have said that they wait, and must copy them.
 layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
 to and back, then Dvorak and Russian after it. The shortcut must be the key that types d
@@ -203,6 +203,14 @@ def wait_for(predicate, description, timeout=20):
             raise AssertionError('Automatic paste stopped before %s: %s' % (description, ', '.join(stopped)))
         pump(.05)
     raise AssertionError('Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]]))
+
+def until(predicate, description, timeout=20):
+    """wait_for, through a failure that the case itself causes."""
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert app.poll() is None, 'VOCO exited before ' + description
+        assert time.monotonic() < deadline, 'Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]])
+        pump(.05)
 
 def app_ready():
     # The renderer takes shortcuts and the worker is warm; a failed warm-up fails at once.
@@ -859,13 +867,6 @@ try:
     pump(1)
     assert not mutations and field.get_text() == other.get_text() == '', 'A GTK field changed before dictation'
     if case == 'recognition-failure':
-        def until(predicate, description, timeout=20):
-            # wait_for stops at the failure this case causes.
-            deadline = time.monotonic() + timeout
-            while not predicate():
-                assert app.poll() is None, 'VOCO exited before ' + description
-                assert time.monotonic() < deadline, 'Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]])
-                pump(.05)
         def recording_streams():
             # VOCO's own: the fixture's remapped source holds one of its own throughout.
             outputs = subprocess.check_output([os.environ['VOCO_NATIVE_PACTL'], 'list', 'source-outputs'], text=True)
@@ -1070,13 +1071,15 @@ try:
         wait_for(lambda: notified() > said, 'VOCO to say that the words wait', timeout=15)
         pump(2)
         subprocess.run([os.environ['VOCO_NATIVE_PACTL'], 'unload-module', 'module-remap-source'], check=True)
-        wait_for(lambda: counts()['dictation_desktop_remainder_copied'] > 0, 'the words to be copied', timeout=15)
-        copied = subprocess.run(['xclip', '-o', '-selection', 'clipboard'], capture_output=True, text=True, timeout=3).stdout
-        assert words(copied) == expected, 'The words that waited as the microphone went away were not copied: %r' % copied
+        until(lambda: counts()['dictation_interrupted'] > 0, 'VOCO to end the dictation without a microphone', timeout=10)
+        until(lambda: counts()['dictation_desktop_remainder_copied'] > 0, 'the words to be copied', timeout=10)
+        copied = ''.join(words(subprocess.run(['xclip', '-o', '-selection', 'clipboard'], capture_output=True, text=True, timeout=3).stdout))
+        # The last word can still miss its end, which only a Stop brings.
+        assert ''.join(expected).startswith(copied) and len(copied) >= len(''.join(expected[:-1])), 'The words that waited as the microphone went away were not copied: %r' % copied
         give_keyboard(window_id)
         pump(1)
         assert words(field.get_text()) == expected * 4, 'Words arrived after the dictation had ended: %r' % field.get_text()
-        wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
+        until(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True
         raise SystemExit(0)

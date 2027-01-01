@@ -42,7 +42,7 @@ cat > "${MOCK_BIN}/apt-get" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'apt-get\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
-if [[ "${MOCK_APT_EXIT:-0}" != "0" ]]; then
+if [[ "${MOCK_APT_EXIT:-0}" != "0" && "${MOCK_APT_OUTCOME:-}" != another-broken ]]; then
   exit "${MOCK_APT_EXIT}"
 fi
 # APT 2.8, 3.0 and 3.2 can't reinstall a release that isn't configured yet.
@@ -54,6 +54,11 @@ case "${MOCK_APT_OUTCOME:-installed}" in
   installed)
     printf 'install ok installed\t%s\t%s\n' \
       "${MOCK_EXPECTED_VERSION:?}" "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}"
+    ;;
+  another-broken)
+    printf 'install ok %s\t%s\t%s\n' "${MOCK_VOCO_STATE:-installed}" \
+      "${MOCK_EXPECTED_VERSION:?}" "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}"
+    exit "${MOCK_APT_EXIT:?}"
     ;;
   removed)
     rm -f -- "${MOCK_PACKAGE_STATE:?}"
@@ -81,6 +86,7 @@ cat > "${MOCK_BIN}/dpkg-query" <<'SH'
 set -euo pipefail
 printf 'dpkg-query\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
 [[ -f "${MOCK_PACKAGE_STATE:?}" ]] || exit 1
+[[ "$*" != *Last-Modified* ]] || stat -c %y -- "${MOCK_PACKAGE_STATE}"
 cat -- "${MOCK_PACKAGE_STATE}"
 SH
 
@@ -142,6 +148,25 @@ if voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXP
   fail "Failed APT installation was accepted"
 fi
 [[ "$VOCO_INSTALL_ERROR" == *APT* ]] || fail "APT failure returned an unclear error"
+# APT fails too when it installed VOCO and can't finish another package. VOCO is
+# installed then, over the same release too, but not where APT left it as it was.
+for before in '' "${MOCK_EXPECTED_VERSION}"; do
+  reset_mock_package_case
+  [[ -z "${before}" ]] || printf 'install ok installed\t%s\tamd64\n' "${before}" > "${MOCK_PACKAGE_STATE}"
+  export MOCK_APT_EXIT=100 MOCK_APT_OUTCOME=another-broken
+  voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
+    fail "VOCO beside a broken package was not taken for installed: ${VOCO_INSTALL_ERROR}"
+  [[ "${VOCO_INSTALL_NOTE}" == *'sudo dpkg --configure -a'* ]] || fail "No word about the broken package"
+done
+export MOCK_APT_OUTCOME=installed
+if voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}"; then
+  fail "An APT that changed nothing was taken for an installation"
+fi
+export MOCK_APT_OUTCOME=another-broken MOCK_VOCO_STATE=half-configured
+if voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}"; then
+  fail "A VOCO that APT left half configured was accepted"
+fi
+unset MOCK_VOCO_STATE
 cat > "${MOCK_BIN}/voco" <<'SH'
 #!/usr/bin/env bash
 [[ "$*" == --check-desktop-input ]] || exit 64
@@ -169,11 +194,15 @@ printf 'dnf\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
 for argument; do
   [[ "${argument}" != -- ]] || { echo 'Unknown argument "--" for command "install".' >&2; exit 2; }
 done
-if [[ "${MOCK_DNF_EXIT:-0}" != "0" ]]; then
+if [[ "${MOCK_DNF_EXIT:-0}" != "0" && "${MOCK_DNF_OUTCOME:-}" != installed-and-failed ]]; then
   exit "${MOCK_DNF_EXIT}"
 fi
 case "${MOCK_DNF_OUTCOME:-installed}" in
   installed) printf '%s\t%s\n' "${MOCK_EXPECTED_VERSION:?}" "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}" ;;
+  installed-and-failed)
+    printf '%s\t%s\n' "${MOCK_EXPECTED_VERSION:?}" "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}"
+    exit "${MOCK_DNF_EXIT:?}"
+    ;;
   removed) rm -f -- "${MOCK_PACKAGE_STATE:?}" ;;
   wrong-version) printf '2026.0.20-1\t%s\n' "${MOCK_EXPECTED_ARCHITECTURE:?}" > "${MOCK_PACKAGE_STATE:?}" ;;
   wrong-architecture) printf '%s\taarch64\n' "${MOCK_EXPECTED_VERSION:?}" > "${MOCK_PACKAGE_STATE:?}" ;;
@@ -188,6 +217,10 @@ cat > "${MOCK_BIN}/rpm" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'rpm\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
+if [[ "$*" == "-q --queryformat %{VERSION}-%{RELEASE}\t%{INSTALLTIME}\n voco" ]]; then
+  stat -c %y -- "${MOCK_PACKAGE_STATE:?}" 2>/dev/null
+  exit
+fi
 # The installer must ask for VERSION-RELEASE and the architecture of voco only.
 [[ "$*" == "-q --queryformat %{VERSION}-%{RELEASE}\t%{ARCH}\n voco" ]] || exit 64
 if [[ ! -f "${MOCK_PACKAGE_STATE:?}" ]]; then
@@ -212,14 +245,15 @@ voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECT
 grep -Fxq $'dnf\tinstall -y '"${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
   fail "installer did not ask DNF to resolve exactly the local RPM"
 # DNF calls an installed release done, whatever its files: only "reinstall" puts
-# them back, and only when exactly that release is installed.
-for installed in '2026.0.20-1 install' "${MOCK_EXPECTED_VERSION} reinstall"; do
+# them back, and only when exactly that release is installed. An installation
+# stopped at its very end leaves the earlier release beside it.
+for installed in '2026.0.20-1 install' "${MOCK_EXPECTED_VERSION} reinstall" "2026.0.20-1 ${MOCK_EXPECTED_VERSION} reinstall"; do
   reset_mock_rpm_case
-  printf '%s\t%s\n' "${installed% *}" "${MOCK_EXPECTED_ARCHITECTURE}" > "${MOCK_PACKAGE_STATE}"
+  printf "%s\t${MOCK_EXPECTED_ARCHITECTURE}\n" ${installed% *} > "${MOCK_PACKAGE_STATE}"
   voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
     fail "DNF install over ${installed% *} was rejected: ${VOCO_INSTALL_ERROR}"
-  grep -Fxq $'dnf\t'"${installed#* } -y ${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
-    fail "installer did not ask DNF to ${installed#* } over ${installed% *}"
+  grep -Fxq $'dnf\t'"${installed##* } -y ${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
+    fail "installer did not ask DNF to ${installed##* } over ${installed% *}"
 done
 if grep -Eq $'^rpm\t(-i|-U|--install|--upgrade)' "${MOCK_PACKAGE_LOG}"; then
   fail "installer bypassed DNF dependency resolution"
@@ -238,6 +272,17 @@ if voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXP
   fail "Failed DNF installation was accepted"
 fi
 [[ "$VOCO_INSTALL_ERROR" == *DNF* ]] || fail "DNF failure returned an unclear error"
+# DNF can install VOCO and still fail, as when it is stopped at the very end.
+export MOCK_DNF_OUTCOME=installed-and-failed
+for again in '' again; do
+  voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
+    fail "VOCO was not taken for installed ${again}: ${VOCO_INSTALL_ERROR}"
+  [[ "${VOCO_INSTALL_NOTE}" == *DNF* ]] || fail "No word about DNF's failure"
+done
+export MOCK_DNF_OUTCOME=installed
+if voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}"; then
+  fail "A DNF that changed nothing was taken for an installation"
+fi
 
 # The package manager decides the format. Where a system has both, as Fedora has
 # with its apt package, the one whose database lists its own tool installed it.
@@ -305,6 +350,38 @@ for cpuinfo in "${TEST_ROOT}/missing-cpuinfo" "${TEST_ROOT}/cpuinfo-no-flags"; d
   platform_floors 'glibc 2.39' "${cpuinfo}" || fail "Unreadable processor flags blocked the install"
 done
 
+# What a small system lacks is named at once, with the packages that hold it.
+TOOLS_BIN="${TEST_ROOT}/tools-bin"
+missing_tools() {
+  local tool
+  rm -rf -- "${TOOLS_BIN}"
+  mkdir -p "${TOOLS_BIN}"
+  for tool in sudo wget gpgv sha256sum base64 stat; do
+    [[ " $2 " == *" ${tool} "* ]] || printf '#!/bin/sh\n' > "${TOOLS_BIN}/${tool}"
+  done
+  printf '#!/bin/sh\necho fixture\n' > "${TOOLS_BIN}/id"
+  chmod 0700 "${TOOLS_BIN}"/*
+  hash -r
+  VOCO_PACKAGE_MANAGER="$1" PATH="${TOOLS_BIN}" voco_check_tools
+}
+missing_tools apt '' || fail "A system with every tool was refused: ${VOCO_TOOLS_ERROR}"
+while IFS='|' read -r manager missing remedy; do
+  if missing_tools "${manager}" "${missing}"; then fail "${manager} without ${missing} was accepted"; fi
+  [[ "${VOCO_TOOLS_ERROR}" == *"needs ${missing// /, },"*"${remedy}"*'run the installer again.' ]] ||
+    fail "No remedy for ${manager} without ${missing}: ${VOCO_TOOLS_ERROR}"
+done <<'CASES'
+apt|wget gpgv|Run: sudo apt install wget gpgv.
+dnf|wget gpgv|Run: sudo dnf install wget2-wget gnupg2-verify.
+apt|sha256sum stat|Run: sudo apt install coreutils.
+CASES
+for case in 'apt sudo' 'dnf wheel'; do
+  if missing_tools "${case% *}" 'sudo wget'; then fail "A system without sudo was accepted"; fi
+  remedy=" run: ${case% *} install sudo wget"
+  [[ "${case% *}" == apt ]] || remedy+=2-wget
+  if (( EUID == 0 )); then remedy="${remedy/ run/ Run}."; else remedy+=", then: usermod -aG ${case#* } fixture."; fi
+  [[ "${VOCO_TOOLS_ERROR}" == *"${remedy}"* ]] || fail "No remedy without sudo: ${VOCO_TOOLS_ERROR}"
+done
+
 # sudo's own words, from sudo 1.9.15 and 1.9.17 and sudo-rs 0.2.13, to `sudo -n -v`.
 SUDO_BIN="${TEST_ROOT}/sudo-bin"
 mkdir -p "${SUDO_BIN}"
@@ -329,6 +406,15 @@ for answer in 'Sorry, user fixture may not run sudo on fixture.' "sudo: I'm sorr
 done
 if sudo_rights 'Sorry, user fixture may not run sudo on fixture.' dnf; then fail "Fedora's account was accepted"; fi
 [[ "${VOCO_SUDO_ERROR}" == *"usermod -aG wheel $(id -un)."* ]] || fail "Fedora's group for administrators is wheel"
+
+# setup.sh asks for a password only where APT needs one: "sudo -v" asks an account
+# with a rule that needs none too, if another of its rules wants one.
+SETUP_ASKS="$(sed -n '/^    if ! sudo -n -v/,/^    fi$/p' "${ROOT_DIR}/scripts/setup.sh")"
+[[ "${SETUP_ASKS}" == *'sudo -v ||'* ]] || fail "setup.sh's password question was not found"
+for free in true false; do
+  asked="$(dim() { :; }; sudo() { case "$*" in -v) echo asks ;; '-n -v') false ;; *) "${free}" ;; esac; }; eval "${SETUP_ASKS}")"
+  case "${free} ${asked}" in "true " | "false asks") ;; *) fail "setup.sh asked '${asked}' where APT runs without a password: ${free}" ;; esac
+done
 
 # VOCO's snap, where snapd keeps it on Ubuntu and on Fedora.
 SNAP_ROOT="${TEST_ROOT}/snap-root"

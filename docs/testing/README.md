@@ -196,7 +196,7 @@ has sixteen cases:
   those of a dictation that starts while that window has it, and of one during
   which a window of the desktop's type gets it, as the one with the icons does.
   Last, the microphone goes away while the words wait. VOCO must have said that
-  they wait, and must copy them all.
+  they wait, and must copy them.
 - **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it
@@ -233,7 +233,9 @@ does. The launch cases leave that to VOCO, which must turn it off where the
 machine has no card.
 
 `--browser-application` runs a short recording and, with
-`VOCO_BROWSER_LONG_CAPTURE=1`, a long one.
+`VOCO_BROWSER_LONG_CAPTURE=1`, a long one. Its first tab is turned on after VOCO
+has rested, and so is the one that follows a lost native host: each must take
+the press that comes at once.
 
 ### Delivery suites
 
