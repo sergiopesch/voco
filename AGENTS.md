@@ -526,7 +526,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   once somebody has read it. Never send the unread paste again: a busy app would
   paste it twice. Nor tell the person to paste where the app hangs, which does
   the same: the notice says to wait there, and to paste only where no text field
-  had the keyboard. It shows once for each wait, and not after Stop, which says
+  had the keyboard or the app responds without the words. foot and kitty do on
+  KDE Plasma when they lost the focus while they hung, whoever holds the copy.
+  The notice shows once for each wait, and not after Stop, which says
   itself where the words went. A helper counts its reads to the end, so when
   somebody copies something else during the wait, the text is known to be in no
   app and never forgotten: nobody can take it any more, and the next words wait

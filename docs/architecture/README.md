@@ -401,7 +401,9 @@ Some terminals, foot and kitty among them, paste from the copy that was there
 when the keys came, even after a newer one, and paste nothing if that copy is
 gone. So at Stop, while nobody has read the last paste, VOCO's copy stays and
 gives out the new text from then on (`Held::copy_over`). `wl-copy` then copies
-only to a selection that somebody else has taken.
+only to a selection that somebody else has taken. On KDE Plasma these terminals
+also paste nothing if they lost the focus while they hung, whoever holds the
+copy.
 
 #### A busy app, or none
 
@@ -415,7 +417,8 @@ once for each wait. Each new result and each quiet stretch tries again without a
 wait, so the words go out soon after the app reads. VOCO never sends the unread
 text again: a busy app would paste it twice, and so would a person who pasted it
 there, which is why the notice says to wait for a busy app and to paste only
-where no text field had the keyboard. [Stop](#stop) copies the unread text with
+where no text field had the keyboard, or where the app responds without the
+words. [Stop](#stop) copies the unread text with
 the words held back.
 
 A copy that somebody makes during that wait replaces the text with

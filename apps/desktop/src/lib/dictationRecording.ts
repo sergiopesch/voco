@@ -35,8 +35,9 @@ import type { Ref } from "./desktopCaptureTail";
 /** Unverified capture is never typed; Stop explains that with this sentence. */
 const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your audio, so it didn't type this recording. Try again.";
 // A busy app still has the keys to come, so a paste there would type the words
-// twice: only where nothing took the keys does the person paste them.
-const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
+// twice: only where nothing took the keys does the person paste them, or where the
+// app responds without them, as foot does on KDE Plasma after it lost the focus.
+const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
 
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
