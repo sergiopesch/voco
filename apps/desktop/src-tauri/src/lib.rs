@@ -749,9 +749,9 @@ fn get_config(to_change: bool) -> Result<ConfigSnapshot, String> {
 }
 
 /// The settings that Retry read or Reset wrote, with their shortcut bound. As at
-/// a start, a shortcut that something else holds stops neither: except in the
-/// snap VOCO tries it again every second, and Settings can change it, which the
-/// recovery panel can't.
+/// a start, a shortcut that something else holds stops neither: VOCO tries it
+/// again every second, and Settings can change it, which the recovery panel
+/// can't.
 fn adopt_config(
     config: Result<AppConfig, Box<dyn std::error::Error>>,
     bind: impl FnOnce(&str) -> Result<(), String>,
@@ -2029,6 +2029,37 @@ fn close_ibus_channel(app: &tauri::AppHandle) {
     if let Err(error) = sync_global_shortcut_binding(app, &hotkey, enable_plugin) {
         warn!("Could not bring back the global shortcut after closing the IBus channel: {error}");
     }
+}
+
+/// What makes the passes that bring back a shortcut another program let go of,
+/// or that ran into a concurrent writer. None on Wayland in the snap, where
+/// VOCO grabs nothing and no engine takes the shortcut.
+fn shortcut_passes(snap: bool, wayland: bool) -> Option<fn(tauri::AppHandle)> {
+    match (snap, wayland) {
+        (false, _) => Some(start_ibus_shortcut_listener),
+        // The snap ships no IBus engine.
+        (true, false) => Some(start_shortcut_passes),
+        (true, true) => None,
+    }
+}
+
+fn start_shortcut_passes(app_handle: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut shortcut_config = None;
+        let mut arbitration_posts = shortcut_arbitration::ArbitrationPosts::default();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            // While the settings can't be read, the shortcut last read stays.
+            let _ = refresh_shortcut_config(
+                &mut shortcut_config,
+                CONFIG_REVISION.load(Ordering::SeqCst),
+                || get_config(false),
+            );
+            if let Some(snapshot) = shortcut_config.as_ref() {
+                schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
+            }
+        }
+    });
 }
 
 fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
@@ -3612,9 +3643,8 @@ pub fn run() -> Result<(), String> {
                     }
                 });
             }
-            // The snap ships no IBus engine.
-            if !confinement::is_snap() {
-                start_ibus_shortcut_listener(app.handle().clone());
+            if let Some(start) = shortcut_passes(confinement::is_snap(), is_wayland_session()) {
+                start(app.handle().clone());
             }
             let configured_hotkey = configured_hotkey();
             keep_login_start_in_step_at_startup();
@@ -4079,6 +4109,19 @@ mod tests {
         assert!(!should_register_shortcut_fallback(false, true));
         assert!(!should_register_shortcut_fallback(true, true));
         assert!(!should_register_shortcut_fallback(true, false));
+    }
+
+    #[test]
+    fn a_shortcut_another_program_let_go_of_comes_back_wherever_voco_grabs_it() {
+        for (snap, wayland) in [(false, false), (false, true), (true, false), (true, true)] {
+            let passes = shortcut_passes(snap, wayland);
+            // Outside the snap the passes also follow the IBus engine.
+            assert_eq!(
+                passes.is_some(),
+                !snap || should_register_shortcut_fallback(wayland, false),
+                "snap {snap}, Wayland {wayland}"
+            );
+        }
     }
 
     #[test]

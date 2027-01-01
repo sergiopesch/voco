@@ -973,6 +973,7 @@ export function ControlPanel({
             startByHand={loginStartAvailable ? loginStartByHand : null}
             shortcutNote={shortcutNote}
             shortcutWaitsFor={shortcutNote ? shortcutInput?.shortcutWaitsFor ?? null : null}
+            shortcutHeld={!waylandDesktop && shortcut.unavailable && shortcut.keys !== null}
             microphoneControls={onSelected => nativePreviewDisabled && nativeMicrophone
               ? <NativeMicrophoneSettings controls={nativeMicrophone} disabled={dictationBusy || testPreparing} onSelected={onSelected} />
               : <div className="voco-preferences__form"><DeviceSelect label="Microphone" value={selectedDeviceId ?? ""} disabled={saving || dictationBusy || testPreparing}

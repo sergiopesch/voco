@@ -1,5 +1,9 @@
 import type { UpdateChannel, UpdateCheckState } from "@/types";
 
+/** How long an automatic check that got no answer waits before the next one.
+ * GitHub answers 60 requests an hour from one address. */
+export const UNANSWERED_CHECK_RETRY_MS = 10 * 60 * 1000;
+
 interface UpdateCheckCoordinatorDependencies {
   getCurrentChannel: () => UpdateChannel | null;
   getUpdateState: () => UpdateCheckState;
@@ -42,6 +46,7 @@ export class UpdateCheckCoordinator {
 
   constructor(private readonly dependencies: UpdateCheckCoordinatorDependencies) {}
 
+  /** The channel whose last check got an answer. */
   get lastCheckedChannel(): UpdateChannel | null {
     return this.checkedChannel;
   }
@@ -139,7 +144,8 @@ export class UpdateCheckCoordinator {
             ? error.message
             : "VOCO could not check GitHub Releases right now.",
       };
-      this.checkedChannel = channel;
+      // No answer came, so an automatic check is still due.
+      this.checkedChannel = null;
       this.settle(request, errorState);
     }
   }

@@ -40,7 +40,7 @@ import {
   writeCachedUpdateState,
 } from "@/lib/updates";
 import { DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, DiagnosticsRequestGate, sameJsonValue, shortcutPresentation, startLaunchDiagnostics, unknownShortcut, withTimeout } from "@/lib/shortcutPresentation";
-import { UpdateCheckCoordinator } from "@/lib/updateCheckCoordinator";
+import { UNANSWERED_CHECK_RETRY_MS, UpdateCheckCoordinator } from "@/lib/updateCheckCoordinator";
 import { createPanelLevelSender } from "@/lib/audioLevel";
 import { useGlobalShortcut } from "@/hooks/useGlobalShortcut";
 import { useDictation } from "@/hooks/useDictation";
@@ -195,6 +195,14 @@ function ResizeHandles() {
 /** On X11, how long the popover stays open once the focus has left it, unless the focus comes back. */
 const POPOVER_FOCUS_RETURN_MS = 150;
 
+/** A start that is still looking for its microphone. A Stop or a second press
+ * cancels it; `stopped` is true of the Stop. */
+interface StartRequest {
+  cancelled: boolean;
+  stopped?: boolean;
+  triggerId?: string;
+}
+
 export function App() {
   const nativeMicrophone = useNativeCaptureSettings();
   const status = useStore((state) => state.status);
@@ -250,7 +258,7 @@ export function App() {
     onHotkeyPressed,
   } = useDictation({ getCaptureSelection });
   const [testPreparing, setTestPreparing] = useState(false);
-  const startRequestRef = useRef<{ cancelled: boolean; triggerId?: string } | null>(null);
+  const startRequestRef = useRef<StartRequest | null>(null);
   const [activationRequest, setActivationRequest] = useState(0);
   const onboardingHandoffRef = useRef(false);
   const [initComplete, setInitComplete] = useState(false);
@@ -408,7 +416,7 @@ export function App() {
     // shortcuts. The session admission in toggle rejects every stale token.
     if (action === "stop" && isBrowserTrigger(triggerId)) {
       if (startRequestRef.current && cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
-        startRequestRef.current.cancelled = true;
+        startRequestRef.current.cancelled = startRequestRef.current.stopped = true;
       } else {
         toggle(triggerId, action);
       }
@@ -420,6 +428,7 @@ export function App() {
     // leave the original request in control.
     if (startRequestRef.current) {
       if (cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
+        startRequestRef.current.stopped = action === "stop";
         startRequestRef.current.cancelled = action === "stop" || !startRequestRef.current.cancelled;
       }
       rejectBrowserStart();
@@ -498,13 +507,15 @@ export function App() {
     }
     const captureState = useStore.getState();
     if (!dictationActive && captureState.captureBackendMode !== "webkit") {
-      const request = { cancelled: false, triggerId };
+      const request: StartRequest = { cancelled: false, triggerId };
       startRequestRef.current = request;
       try {
-        await nativeMicrophone.ensureDefault();
+        await nativeMicrophone.ensureDefault(false, () => request.cancelled);
       } catch (cause) {
         rejectBrowserStart();
-        if (request.cancelled) return true;
+        // A second press takes back a start that showed nothing, so it gets the
+        // reason too. A Stop, such as the lock's, wants none.
+        if (request.stopped) return true;
         const message = errorMessage(cause);
         setError(message);
         await showNotification("Microphone setup required", message).catch(() => {});
@@ -1019,6 +1030,19 @@ export function App() {
 
     void runUpdateCheck(config.updateChannel);
   }, [config?.automaticUpdateChecks, config?.updateChannel, initComplete, runUpdateCheck, updateCheckCoordinator, updatesByStore]);
+
+  // A check gets no answer where VOCO starts with the session and the network
+  // comes later. Left at that, VOCO said nothing of a new release until its
+  // next start, which fails alike.
+  useEffect(() => {
+    if (updateState.status !== "error" || updatesByStore !== false || !config?.updateChannel || !config.automaticUpdateChecks ||
+        updateCheckCoordinator.lastCheckedChannel !== null) {
+      return;
+    }
+    const channel = config.updateChannel;
+    const retry = setTimeout(() => { void runUpdateCheck(channel); }, UNANSWERED_CHECK_RETRY_MS);
+    return () => clearTimeout(retry);
+  }, [config?.automaticUpdateChecks, config?.updateChannel, runUpdateCheck, updateCheckCoordinator, updateState, updatesByStore]);
 
   useEffect(() => {
     if (runtimeStatusEpoch === null || status !== "recording") return;

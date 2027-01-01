@@ -16,7 +16,8 @@ setup and pull requests.
   rules, before any code.
 - No account, subscription, telemetry or cloud transcription. Update checks read
   GitHub's public releases API and download nothing. The automatic check at
-  startup has an off switch. Only **Install update**, which the user chooses,
+  startup, asked again only until it gets an answer, has an off switch. Only
+  **Install update**, which the user chooses,
   downloads: the newer release's package for this installation and its signed
   checksums, from that release on GitHub. VOCO installs it only after the
   signature verifies with its release key and the package's SHA-256 matches,
@@ -419,7 +420,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   sends a change of it to no connection that exists while another client is
   connecting. The worker's connection then named the earlier default until
   the default changed again, and every dictation recorded that microphone.
-  Its answer stands only where no other connection opens. A
+  Its answer stands only where no other connection opens. A sound service that
+  stops and starts again drops VOCO's connection, then names no default for a
+  moment. So a start asks again until two seconds after the first list that
+  failed or named none, and no refresh of the microphone list takes over from
+  it meanwhile. Nothing shows the person that VOCO waits: a microphone gone for
+  longer is answered at once, and so is a second press. A
   microphone the person chose stays until VOCO quits or it disappears. Where the window captures, a shortcut pressed while VOCO launches
   opens the microphone stream ahead of its start: a start that fails before
   its capture closes that stream, and one that no start took within 5 s is
@@ -911,6 +917,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   however VOCO found it: it has no desktop any more. A followed login that VOCO
   isn't bound to and that leaves logind takes its lock with it, and with the
   last one gone VOCO looks again: nothing would ever say that it is unlocked.
+  The snap's read each second sees that too: no signal tells a snap whose
+  `login-session-observe` is disconnected as the login ends.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event
@@ -1334,7 +1342,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   posts fallback arbitration only when the config revision or the decision changes,
   otherwise once a second, and the main-thread closure re-checks its inputs. It
   logs a failure once until it changes (`FallbackFailure`): another program that
-  holds the shortcut on X11 fails every pass alike.
+  holds the shortcut on X11 fails every pass alike. The snap ships no engine to
+  listen to, so on X11 it makes these passes alone (`shortcut_passes`).
 - The page's shortcut heartbeat costs some 30 wake-ups, in both of WebKit's
   processes and VOCO's. Once a second at rest it was most of what VOCO woke the
   processor for, so `heartbeat_pace` names 30 s while nothing acts on it. Only
@@ -1537,7 +1546,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   keys, setup says what, offers the same keys again and VOCO's other presets,
   and only then lets the person finish without a shortcut.
 - Setup's last step names the shortcut to press and, for a Super chord, says
-  Super is the key with the Windows or logo symbol. Where VOCO will start at
+  Super is the key with the Windows or logo symbol. On X11, while something else
+  holds the shortcut, it says so instead (`shortcutHeld`). Where VOCO will start at
   login, it says first that VOCO is running now: "starts when you sign in" on
   its own reads as a request to sign in again.
 - Finish must flush capture and recognition successfully. Check the desktop input

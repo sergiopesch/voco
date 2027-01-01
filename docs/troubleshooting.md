@@ -141,7 +141,8 @@ once that works. If it stays:
 2. Open **Help**, then **My shortcut is not working**. It says how the shortcut
    reaches VOCO and whether that works. In an X11 session your desktop or
    another program may already use it: choose **Change shortcut** on the
-   **Shortcut** page.
+   **Shortcut** page, or close that program, and VOCO takes the shortcut within
+   a second or two.
 3. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
    you can choose **Start dictation** there instead; the GNOME panel's menu has
    no such item. If dictation starts, the problem is the shortcut.
@@ -320,8 +321,8 @@ bracketed paste on. Answer a waiting prompt yourself, then dictate.
 
 ## Dictation interrupted
 
-VOCO stops listening and shows **Dictation interrupted** when it can't trust
-the rest of the recording:
+VOCO stops listening and shows **Dictation interrupted**, with the reason, when
+it can't trust the rest of the recording:
 
 | Cause | What to do |
 | --- | --- |
