@@ -68,8 +68,17 @@ def left(label):
     return out, mine
 
 
+def branch_runs():
+    """This branch's own package in place and its VOCO running: an earlier scenario may have left the published release, which has the same number."""
+    L.quit_voco(); L.me("pkill -9 -x voco; pkill -9 -f '[s]tream_worker.py'; true"); rc, out = C.pm(BRANCH)
+    L.start_voco(); pid = L.ready(90); time.sleep(5); return L.check("the lab put this branch's package in place, and its VOCO runs", rc == 0 and bool(pid) and C.installed(L.VERSION), out[-400:])
+
+
+RULES = ("for f in $(grep -lE 'uinput' /usr/lib/udev/rules.d/* /etc/udev/rules.d/* /run/udev/rules.d/* 2>/dev/null); do echo \"$f, of $(" + ("dpkg -S $f" if C.APT else "rpm -qf $f") + " 2>&1 | head -1): $(grep uinput $f | head -3 | tr '\\n' ' ' | cut -c1-240)\"; done")
+
+
 def remove_running():
-    if not L.voco_pid(): L.start_voco(); L.ready(90); time.sleep(4)
+    if not branch_runs(): return
     pid = L.voco_pid(); since = L.now(); C.notices_start()
     rc, out = C.remove(quit=False); time.sleep(3)
     L.check("removal while VOCO runs: the package manager removes it", C.state() in ("", "rc 2026.0.82") and C.health("removal while VOCO runs"), f"{C.state()!r}\n{out[-500:]}")
@@ -92,11 +101,15 @@ def remove_running():
     L.restart(); time.sleep(10)
     out = L.me("pgrep -a voco; journalctl --user -b --no-pager | grep -iE 'voco' | grep -viE 'lab-|pkgdrive' | tail -12 | cut -c1-260")[1]
     L.check("after removal and a restart nothing of VOCO runs", not L.voco_pid(), out[-500:])
-    bad = [l for l in out.splitlines() if re.search(r"(?i)fail|error|not found|No such", l)]
+    # A session that says it left the entry out because its program is gone does what TryExec asks (GNOME 50, Cinnamon).
+    bad = [l for l in out.splitlines() if re.search(r"(?i)fail|error|not found|No such", l) and not re.search(r"voco-login\.desktop.* not found TryExec binary", l)]
     L.check("after removal and a restart the session reports no failure about VOCO", not bad, "\n".join(bad)[-900:])
     L.note("after removal and a restart: what the session's journal says of VOCO", out[-900:])
     acl = L.sh("getfacl -p /dev/uinput 2>/dev/null | grep -v '^#' | tr '\\n' ' '; ls -l /dev/uinput")[1]
-    L.check("after removal and a restart the person's access to /dev/uinput is gone", "user:tester" not in acl, acl)
+    rules = L.sh(RULES)[1]; others = [l for l in rules.splitlines() if "uaccess" in l and "voco" not in l.lower()]   # uaccess is what gives the person at the screen a device
+    L.log("rules that name uinput:\n" + (rules or "none") + "\n" + L.sh("udevadm info -q property -n /dev/uinput 2>&1 | grep -E 'TAGS|DEVPATH'")[1])
+    L.check("after removal and a restart no rule or module file of VOCO's is left for /dev/uinput", "voco" not in rules.lower() and "voco" not in L.sh("ls /usr/lib/modules-load.d /etc/modules-load.d")[1].lower(), rules)
+    L.check("after removal and a restart the person's access to /dev/uinput is gone, unless another package's rule gives it", "user:tester" not in acl or bool(others), f"{acl}\n{rules}")
     L.q.shot("removed-after-restart")
 
 
@@ -121,20 +134,34 @@ def purge_and_again():
     L.canary("installed again after removal, signed in again")
 
 
-def remove_dictating():
-    if not L.voco_pid(): L.start_voco(); L.ready(90); time.sleep(4)
-    since = L.now(); C.notices_start(); L.open_terminal(); start = L.terminal_text(); L.toggle(); time.sleep(1.5); live = L.recording()
-    if not live: L.check("removal while VOCO dictates: the lab's dictation started", False, f"{C.companion()} {L.voco_log(12)}"); L.close_terminal(); return
-    talk = L.play(L.clip(L.LONG[0])); time.sleep(2)
-    rc, out = L.sh(("export DEBIAN_FRONTEND=noninteractive; apt-get remove -y voco" if C.APT else "dnf remove -y voco") + " 2>&1 | tail -4", timeout=600)
-    talk.wait(); time.sleep(1); still = L.recording(); L.toggle(); time.sleep(6); got = L.terminal_text()[len(start):]; L.close_terminal(); time.sleep(2)
-    L.note("removal while VOCO dictates", f"recording before={live}, still recording after the removal={still}, text that arrived={got[:160]!r}, the person was told: {C.notices()}, VOCO now={L.me('pgrep -a -x voco')[1]!r}\n{out[-300:]}")
-    L.check("removal while VOCO dictates: the package is removed and the package manager in order", C.state() in ("", "rc 2026.0.82") and C.health("removal while VOCO dictates"), C.state())
+def remove_dictating(times):
+    """The package taken away while the person speaks. The words may end there; the microphone must not stay open once the person stops, whatever
+    the shortcut is: where the desktop runs voco --toggle for it, that program is gone as well."""
+    closed = []; since = L.now()
+    for i in range(times):
+        label = f"removal while VOCO dictates, {i + 1} of {times}"
+        if not branch_runs(): return
+        C.notices_start(); L.open_terminal(); start = L.terminal_text(); L.toggle(); time.sleep(1.5); live = L.recording()
+        if not live: L.check(f"{label}: the lab's dictation started", False, f"{C.companion()} {L.voco_log(12)}"); L.close_terminal(); return
+        ids = (L.LONG * 3)[i:]; talk = L.play(L.clip(ids[0])); said = [ids[0]]; time.sleep(1 + 1.5 * i)
+        L.sh("rm -f /root/removed; systemd-run -q --collect --unit=lab-remove bash -c 'export DEBIAN_FRONTEND=noninteractive; " + ("apt-get remove -y voco" if C.APT else "dnf remove -y voco") + " > /root/removed.log 2>&1; echo done > /root/removed'")
+        gone = None; t0 = time.monotonic()
+        while time.monotonic() - t0 < 60 and (gone is None or time.monotonic() - gone < 6):   # the person speaks on until some seconds after it is gone
+            talk.wait(); gone = gone or (L.sh("test -s /root/removed")[0] == 0 and time.monotonic()) or None; said.append(ids[len(said)]); talk = L.play(L.clip(said[-1]))
+        talk.wait(); time.sleep(1.5); alone = not L.recording(); how = "VOCO itself, before the Stop" if alone else ""
+        if not alone:
+            L.toggle(); how = "the shortcut" if L.wait("the microphone to close", lambda: not L.recording(), 6, .5) else ""
+        L.q.shot(f"removed-while-dictating-{i + 1}"); stayed = not how
+        if stayed:   # what else is there for the person: the icon's menu, then Quit
+            menu = L.me("python3 ~/guest/ui_menu.py click 'Stop dictation'")[1]; how = "Stop dictation in the icon's menu" if L.wait("the microphone to close", lambda: not L.recording(), 8, .5) else "nothing but ending VOCO"; L.log("the icon's menu:", menu[-700:])
+        time.sleep(2); got = L.terminal_text()[len(start):]; ref = L.reference(said); closed.append(not stayed); L.close_terminal()
+        tools = L.me("command -v wl-copy wl-paste xclip notify-send | tr '\\n' ' '")[1]; told = C.notices()
+        L.note(f"{label}: the microphone is closed by", f"{how}; {len(L.words(got))} of {len(L.words(ref))} words arrived, the last {got[-90:]!r}; the person was told {told}; what it pastes and tells with is still there: {tools or 'nothing'}\n{L.sh('tail -12 /root/removed.log')[1][-700:]}")
+        L.log("VOCO said:\n" + L.voco_log(40)); L.log("VOCO shows\n" + L.names()[-900:])
+        L.check(f"{label}: the package is removed and the package manager in order", C.state() in ("", f"rc {L.VERSION}") and C.health(label), C.state())
+    L.check("removal while VOCO dictates: the microphone is closed once the person stops, each time", bool(closed) and all(closed), f"{sum(closed)} of {len(closed)}")
     L.check("removal while VOCO dictates: nothing crashed", not L.crashes(since), "\n".join(L.crashes(since))[-700:])
-    time.sleep(3); L.check("removal while VOCO dictates: the microphone is closed once the dictation is stopped", not L.recording(), L.me("pactl list source-outputs | grep -E 'application.name|media.name'")[1])
-    L.q.shot("removed-while-dictating"); L.me("pkill -x voco; sleep 2; pkill -9 -x voco; pkill -9 -f stream_worker.py; true")
-    rc, out = L.pm_install(BRANCH); L.check("this branch's package installs again after that", rc == 0 and C.installed(L.VERSION), out[-500:])
-    L.start_voco(); L.ready(90); time.sleep(6); L.canary("installed again after removal while dictating")
+    if branch_runs(): L.canary("installed again after removal while dictating")
 
 
 def lean():
@@ -174,9 +201,9 @@ def over_released():
 
 def run(P):
     C.setup(); C.mend()
-    for name, f in (("files", files), ("checkers", checkers), ("removal while running", remove_running), ("purge and install again", purge_and_again),
-                    ("removal while dictating", remove_dictating), ("without recommended packages", lean), ("over the published release", over_released)):
+    for name, f, a in (("files", files, ()), ("checkers", checkers, ()), ("removal while running", remove_running, ()), ("purge and install again", purge_and_again, ()),
+                       ("removal while dictating", remove_dictating, (int(P.get("removals", 3)),)), ("without recommended packages", lean, ()), ("over the published release", over_released, ())):
         if P.get("only") and name not in P["only"]: continue
         if name in P.get("skip", []): continue
-        C.step(name, f)
+        C.step(name, f, *a)
     C.denials("at the end of the package's life cycle")

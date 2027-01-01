@@ -1,12 +1,11 @@
 //! X11 paste keys through the XTEST extension, on VOCO's own connection to the
 //! X server.
 //!
-//! One connection per process: the first paste, check or modifier read opens
-//! it, and an error drops it so the next one opens another. The connection
-//! that sends the keys also reads which modifiers are down, so the gesture
-//! reads them once more just before Insert, as VOCO's other keyboards do. A
-//! helper program that sends both keys in one run can't, and costs a program
-//! start for each paste.
+//! One connection per process: its first use opens it, and an error drops it so
+//! the next use opens another. The connection that sends the keys also reads
+//! which modifiers are down, so a paste reads them once more just before its
+//! keys. A helper program that sends the keys in one run can't, and costs a
+//! program start for each paste.
 //!
 //! XTEST keys are the server's own input: they reach whichever window has the
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
@@ -15,23 +14,27 @@
 //! an Insert left down pastes over and over. So a VOCO that ends lets its paste
 //! finish first (`end`), and one that starts lets go of the keys that a
 //! killed VOCO left down (`release_left_keys`).
+//!
+//! The connection also answers whether anything shows X11 tray icons, which
+//! VOCO's texts about its tray depend on.
 
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-use evdev::KeyCode;
 use x11rb::connection::Connection;
+use x11rb::errors::ReplyError;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, GrabMode, GrabStatus, KeyButMask, ModMask,
-    PropMode, Window, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, GrabMode, GrabStatus, InputFocus,
+    KeyButMask, MapState, ModMask, PropMode, Window, WindowClass, KEY_PRESS_EVENT,
+    KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP, LOCKED, NO_SHIFT};
+use crate::virtual_keyboard::{LOCKED, NO_SHIFT, WENT_DOWN};
 
 /// The keysyms of the keys of a paste.
 const SHIFT_L: u32 = 0xffe1;
@@ -43,6 +46,8 @@ const INSERT: u32 = 0xff63;
 const XTEST: &[u8] = b" XTEST keyboard";
 
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
+const WENT_UNDER: &str = "A modifier key went down with VOCO's paste keys, so the app may not have taken the words. Automatic typing stopped.";
+const NOT_SHIFT: &str = "The Shift key VOCO pressed didn't work as Shift, so the app may not have taken the words. Automatic typing stopped.";
 pub const NO_XTEST: &str =
     "This X server has no XTEST extension or no Insert key, so VOCO can't send the paste keys.";
 
@@ -51,23 +56,51 @@ pub const NO_XTEST: &str =
 pub enum PasteError {
     /// No key was sent: the X server doesn't answer, or can't take the keys.
     NoMutation(String),
-    /// No Insert was sent: a modifier went down under VOCO's Shift, which
-    /// came back up alone. The text goes again once the modifier is up.
+    /// No key was sent: a modifier had gone down just before. The text goes
+    /// again once it is up.
     HeldBack(String),
     /// A key may have gone out.
     Uncertain(String),
 }
 
+/// Who gets the keys the server is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keyboard {
+    /// VOCO's own window.
+    Own,
+    /// No window of any app. With none to give the keyboard to, a window
+    /// manager gives it to a window of its own that nobody sees, to the
+    /// desktop's, which shows its icons, or to the empty screen, and the keys
+    /// are lost there.
+    Nobody,
+    Another,
+}
+
 /// The root window's note of the keycodes a paste has down.
 const KEYS_DOWN: &[u8] = b"_VOCO_PASTE_KEYS_DOWN";
-/// The longest VOCO's exit waits for the keys of a paste, which take about
-/// 40 ms: an X server that no longer answers must not keep VOCO from quitting.
+/// How a window says what it is, and the types that menus have: Chromium's has
+/// the first, those of GTK 3 and Qt the others. GTK 4 gives the first to every
+/// popover, one with a text field for a new name too. Such a popover takes the
+/// keyboard for itself and a menu of Chromium's doesn't, so the first says
+/// something only while nobody has the keyboard.
+const WINDOW_TYPE: &[u8] = b"_NET_WM_WINDOW_TYPE";
+const MENU_TYPES: &[&[u8]] = &[
+    b"_NET_WM_WINDOW_TYPE_MENU",
+    b"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
+    b"_NET_WM_WINDOW_TYPE_POPUP_MENU",
+    b"_NET_WM_WINDOW_TYPE_COMBO",
+];
+/// The longest VOCO's exit waits for the keys of a paste, which take about a
+/// millisecond: an X server that no longer answers must not keep VOCO from
+/// quitting.
 const EXIT_WAIT: Duration = Duration::from_millis(500);
 
 struct Server {
     connection: RustConnection,
+    screen: usize,
     root: Window,
     keys_down: Atom,
+    clipboard: Atom,
     /// A window VOCO never shows, for asking who has the keyboard.
     unseen: Window,
 }
@@ -96,6 +129,8 @@ fn connect() -> Option<Server> {
         .ok()?
         .reply()
         .ok()?;
+    let clipboard = connection.intern_atom(false, b"CLIPBOARD").ok()?;
+    let clipboard = clipboard.reply().ok()?.atom;
     let unseen = connection.generate_id().ok()?;
     let (shape, class) = (CreateWindowAux::new(), WindowClass::INPUT_ONLY);
     connection
@@ -103,8 +138,10 @@ fn connect() -> Option<Server> {
         .ok()?;
     Some(Server {
         connection,
+        screen,
         root,
         keys_down: keys_down.atom,
+        clipboard,
         unseen,
     })
 }
@@ -117,10 +154,20 @@ fn breaks_the_chord(mask: KeyButMask) -> bool {
     u16::from(mask & others) != 0
 }
 
+fn has_shift(mask: KeyButMask) -> bool {
+    u16::from(mask & KeyButMask::SHIFT) != 0
+}
+
 /// Those and Shift: the modifiers evdev's wait covers. Before the gesture a
 /// held Shift is someone's key; under it, Shift is VOCO's own.
 fn holds_modifier(mask: KeyButMask) -> bool {
-    breaks_the_chord(mask) || u16::from(mask & KeyButMask::SHIFT) != 0
+    breaks_the_chord(mask) || has_shift(mask)
+}
+
+/// Whether a window ends left of the screen or above it, where a window
+/// manager keeps its own.
+fn before_the_screen(x: i16, width: u16, y: i16, height: u16) -> bool {
+    i32::from(x) + i32::from(width) <= 0 || i32::from(y) + i32::from(height) <= 0
 }
 
 /// The X server's keymap: what each key does in the layout in use.
@@ -213,6 +260,13 @@ impl Server {
         Some(reply.mask)
     }
 
+    /// The windows that own CLIPBOARD and PRIMARY, asked for in one round trip.
+    fn selection_owners(&self) -> Option<[Window; 2]> {
+        let ask = |selection| self.connection.get_selection_owner(selection).ok();
+        let (clipboard, primary) = (ask(self.clipboard)?, ask(AtomEnum::PRIMARY.into())?);
+        Some([clipboard.reply().ok()?.owner, primary.reply().ok()?.owner])
+    }
+
     /// Whether another program has grabbed the keyboard. X has no request that
     /// only asks, so VOCO asks to grab it for a window that isn't on the
     /// screen: the server answers first that another program has it, and else
@@ -226,6 +280,111 @@ impl Server {
             .reply()
             .ok()?;
         Some(reply.status == GrabStatus::ALREADY_GRABBED)
+    }
+
+    /// Who gets keys sent now; `own` is VOCO's window. GTK can keep the
+    /// keyboard in a window of its own inside the toplevel, so a child counts
+    /// too.
+    fn keyboard(&self, own: Window) -> Option<Keyboard> {
+        let x = &self.connection;
+        let focus = x.get_input_focus().ok()?.reply().ok()?.focus;
+        let inside = x.query_tree(own).ok()?.reply().ok()?;
+        if focus == own || inside.children.contains(&focus) {
+            return Some(Keyboard::Own);
+        }
+        if focus == x11rb::NONE {
+            return Some(Keyboard::Nobody);
+        }
+        if focus == u32::from(InputFocus::POINTER_ROOT) || focus == self.root {
+            // The keys then go to the window under the pointer, if there is one.
+            let under = x.query_pointer(self.root).ok()?.reply().ok()?.child;
+            return Some(if under == x11rb::NONE {
+                Keyboard::Nobody
+            } else {
+                Keyboard::Another
+            });
+        }
+        let attributes = x.get_window_attributes(focus).ok()?.reply().ok()?;
+        let place = x.get_geometry(focus).ok()?.reply().ok()?;
+        let toplevel = x.query_tree(focus).ok()?.reply().ok()?.parent == self.root;
+        let stand_in = toplevel
+            && attributes.override_redirect
+            && before_the_screen(place.x, place.width, place.y, place.height);
+        Some(if stand_in || self.in_the_desktop(focus)? {
+            Keyboard::Nobody
+        } else {
+            Keyboard::Another
+        })
+    }
+
+    /// Whether a window is the desktop's own or lies in it, by the type EWMH
+    /// has for it: GTK keeps the keyboard in a child that has no type.
+    fn in_the_desktop(&self, window: Window) -> Option<bool> {
+        let x = &self.connection;
+        let types = x.intern_atom(false, WINDOW_TYPE).ok()?;
+        let desktop = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE_DESKTOP").ok()?;
+        let (types, desktop) = (types.reply().ok()?.atom, desktop.reply().ok()?.atom);
+        let mut window = window;
+        while window != self.root && window != x11rb::NONE {
+            let property = x.get_property(false, window, types, AtomEnum::ATOM, 0, 16);
+            let property = property.ok()?.reply().ok()?;
+            if property
+                .value32()
+                .is_some_and(|mut types| types.any(|kind| kind == desktop))
+            {
+                return Some(true);
+            }
+            window = x.query_tree(window).ok()?.reply().ok()?.parent;
+        }
+        Some(false)
+    }
+
+    /// Whether a tray for X11 icons runs on this screen: it owns the screen's
+    /// tray selection, by freedesktop.org's system tray protocol.
+    fn has_tray(&self) -> Option<bool> {
+        let name = format!("_NET_SYSTEM_TRAY_S{}", self.screen);
+        let atom = self.connection.intern_atom(false, name.as_bytes()).ok()?;
+        let selection = atom.reply().ok()?.atom;
+        let owner = self.connection.get_selection_owner(selection).ok()?;
+        Some(owner.reply().ok()?.owner != x11rb::NONE)
+    }
+
+    /// Whether a menu is on the screen: a window that no window manager manages,
+    /// of a type that toolkits give a menu or a combo box's list. `taken` is
+    /// whether another program has the keyboard (MENU_TYPES).
+    fn menu_shows(&self, taken: bool) -> Option<bool> {
+        let server = &self.connection;
+        let atom = |name: &[u8]| Some(server.intern_atom(false, name).ok()?.reply().ok()?.atom);
+        let windows = server.query_tree(self.root).ok()?.reply().ok()?.children;
+        // All asked at once, as each paste asks. A window can go at any time,
+        // and is then no menu.
+        let asked: Vec<_> = windows
+            .into_iter()
+            .filter_map(|window| Some((window, server.get_window_attributes(window).ok()?)))
+            .collect();
+        let unmanaged: Vec<Window> = asked
+            .into_iter()
+            .filter_map(|(window, asked)| Some((window, asked.reply().ok()?)))
+            .filter(|(_, is)| is.override_redirect && is.map_state == MapState::VIEWABLE)
+            .map(|(window, _)| window)
+            .collect();
+        if unmanaged.is_empty() {
+            return Some(false);
+        }
+        let kind = atom(WINDOW_TYPE)?;
+        let menus = MENU_TYPES.iter().skip(usize::from(taken));
+        let menus: Vec<Atom> = menus.map(|name| atom(name)).collect::<Option<_>>()?;
+        let asked: Vec<_> = unmanaged
+            .into_iter()
+            .map(|window| server.get_property(false, window, kind, AtomEnum::ATOM, 0, 8))
+            .collect();
+        let mut kinds = asked
+            .into_iter()
+            .filter_map(|asked| asked.ok()?.reply().ok());
+        Some(kinds.any(|kinds| {
+            let mut kinds = kinds.value32().into_iter().flatten();
+            kinds.any(|kind| menus.contains(&kind))
+        }))
     }
 
     fn has_xtest(&self) -> bool {
@@ -319,6 +478,39 @@ impl Server {
         let _ = self.connection.flush();
     }
 
+    /// The four keys of a paste in one write, which the server works through at
+    /// once: what the person types meanwhile comes before them or after them.
+    /// Returns what the server had down as Insert went down. With a pause after
+    /// each key, as the other keyboards need, a key pressed in those 37 ms
+    /// arrived under VOCO's Shift, and GNOME Shell and Cinnamon froze the keyboard
+    /// at a Super pressed there with Num Lock or Caps Lock on, so the rest of a
+    /// shortcut reached nobody. Each event has its modifiers in it, so no app needs
+    /// the pauses; Chromium needs something after the keys (wake_apps).
+    fn press_paste_keys(&self, [shift, insert]: [u8; 2]) -> Result<KeyButMask, ReplyError> {
+        let key = |kind, keycode| {
+            self.connection.xtest_fake_input(
+                kind,
+                keycode,
+                x11rb::CURRENT_TIME,
+                x11rb::NONE,
+                0,
+                0,
+                0,
+            )
+        };
+        let pressed = [key(KEY_PRESS_EVENT, shift)?, key(KEY_PRESS_EVENT, insert)?];
+        let under = self.connection.query_pointer(self.root)?;
+        let released = [
+            key(KEY_RELEASE_EVENT, insert)?,
+            key(KEY_RELEASE_EVENT, shift)?,
+        ];
+        self.connection.flush()?;
+        for key in pressed.into_iter().chain(released) {
+            key.check()?;
+        }
+        Ok(under.reply()?.mask)
+    }
+
     /// One key event, answered by the server before this returns.
     fn key(&self, keycode: u8, pressed: bool) -> Result<(), String> {
         let kind = if pressed {
@@ -334,33 +526,56 @@ impl Server {
     }
 }
 
-/// Whether Shift, Control, Alt, Super or AltGr is down on the X server. Unknown
-/// without a server to ask, which never blocks delivery.
-pub fn modifiers_held() -> Option<bool> {
+/// One question to the server. A connection that doesn't answer is dropped, and
+/// the next use opens another.
+fn ask<T>(question: impl FnOnce(&Server) -> Option<T>) -> Option<T> {
     let mut server = slot();
     if server.is_none() {
         *server = connect();
     }
-    let mask = server.as_ref()?.mask();
-    if mask.is_none() {
+    let answer = question(server.as_ref()?);
+    if answer.is_none() {
         *server = None;
     }
-    mask.map(holds_modifier)
+    answer
+}
+
+/// Whether Shift, Control, Alt, Super or AltGr is down on the X server. Unknown
+/// without a server to ask, which never blocks delivery.
+pub fn modifiers_held() -> Option<bool> {
+    ask(Server::mask).map(holds_modifier)
+}
+
+/// The windows that own CLIPBOARD and PRIMARY on the X server. Unknown without
+/// a server to ask.
+pub fn selection_owners() -> Option<[Window; 2]> {
+    ask(Server::selection_owners)
 }
 
 /// Whether another program has the keyboard to itself, so that VOCO's keys
 /// would go to it and not to the window with the focus: the window manager
 /// while it switches windows, or an open menu. Unknown as above.
 pub fn keyboard_taken() -> Option<bool> {
-    let mut server = slot();
-    if server.is_none() {
-        *server = connect();
-    }
-    let taken = server.as_ref()?.keyboard_taken();
-    if taken.is_none() {
-        *server = None;
-    }
-    taken
+    ask(Server::keyboard_taken)
+}
+
+/// Whose window has the focus, and with it the paste keys; `own` is VOCO's
+/// window. Unknown as above.
+pub fn keyboard(own: Window) -> Option<Keyboard> {
+    ask(|server| server.keyboard(own))
+}
+
+/// Whether something shows X11 tray icons, such as i3's bar. Unknown as above.
+pub fn shows_tray_icons() -> Option<bool> {
+    ask(Server::has_tray)
+}
+
+/// Whether an open menu is to be seen, which is what gets the keys then. It has
+/// the keyboard to itself (`taken`), or the app whose window has the focus hands
+/// it the keys, as Chromium does. Cinnamon and GNOME draw theirs
+/// without a window, and nothing tells of them here. Unknown as above.
+pub fn menu_shows(taken: bool) -> Option<bool> {
+    ask(|server| server.menu_shows(taken))
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -406,12 +621,15 @@ pub fn release_left_keys() {
     }
 }
 
-/// Send one paste gesture: Shift+Insert, each event answered by the server,
-/// 12 ms apart. The caller has already copied the text and waited for the
-/// modifiers to be released; `also_held` is its other source for them, the
-/// shortcut's grab. Returns when the Insert press went out.
-pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError> {
-    paste_with(also_held, || std::thread::sleep(KEY_GAP))
+/// Has the server send something to each program that watches the root window,
+/// by clearing the note there once more. Chromium can leave a key, or the text it
+/// asked for, unread on its connection until the server sends it more. The
+/// keys of a paste came apart before, and each woke it for the one before; all at
+/// once, one paste in forty stayed empty in Chrome or came seconds late.
+pub fn wake_apps() {
+    if let Some(connected) = slot().as_ref() {
+        connected.note_keys_down(&[]);
+    }
 }
 
 /// For VOCO's exit: waits for a gesture in flight, at most EXIT_WAIT, and lets
@@ -437,7 +655,11 @@ fn lock_within<T>(mutex: &Mutex<T>, wait: Duration) -> Option<MutexGuard<'_, T>>
     }
 }
 
-fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<Instant, PasteError> {
+/// Send one paste gesture, Shift+Insert and their releases, all at once. The
+/// caller has already copied the text and waited for the modifiers to be
+/// released; `also_held` is its other source for them, the shortcut's grab, read
+/// once more with the server's just before the keys. Returns when they went out.
+pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError> {
     let mut server = slot();
     if server.is_none() {
         *server = connect();
@@ -445,39 +667,38 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
     let Some(connected) = server.as_ref() else {
         return Err(PasteError::NoMutation(NO_SERVER.into()));
     };
-    let [shift, insert] = match connected.paste_keys() {
+    let keys = match connected.paste_keys() {
         Ok(keys) => keys,
         Err(message) => {
             *server = None;
             return Err(PasteError::NoMutation(message.into()));
         }
     };
-    connected.note_keys_down(&[insert, shift]);
-    let result = gesture(
-        KeyCode::KEY_LEFTSHIFT,
-        |key, value| {
-            let keycode = if key == KeyCode::KEY_INSERT {
-                insert
-            } else {
-                shift
-            };
-            connected.key(keycode, value == 1)
-        },
-        // Read after VOCO's own Shift went down, so Shift itself says nothing.
-        || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
-        |_| gap(),
-    );
-    if !matches!(result, Err(GestureError::Uncertain(_))) {
+    connected.note_keys_down(&keys);
+    if crate::insertion::any_held(also_held(), connected.mask().map(holds_modifier)) == Some(true) {
         connected.note_keys_down(&[]);
+        return Err(PasteError::HeldBack(WENT_DOWN.into()));
     }
-    match result {
-        Ok(inserted) => Ok(inserted),
-        Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),
-        Err(GestureError::NoMutation(message)) => Err(PasteError::NoMutation(message)),
-        Err(GestureError::Uncertain(message)) => {
+    let sent = Instant::now();
+    match connected.press_paste_keys(keys) {
+        Ok(under) => {
+            connected.note_keys_down(&[]);
+            if breaks_the_chord(under) {
+                return Err(PasteError::Uncertain(WENT_UNDER.into()));
+            }
+            // A Shift that another program left down takes no press, and can
+            // count as up. The release has ended that.
+            if !has_shift(under) {
+                return Err(PasteError::Uncertain(NOT_SHIFT.into()));
+            }
+            Ok(sent)
+        }
+        Err(error) => {
             // The next paste opens another connection.
             *server = None;
-            Err(PasteError::Uncertain(message))
+            Err(PasteError::Uncertain(format!(
+                "The X server didn't take VOCO's paste keys: {error}. Automatic typing stopped."
+            )))
         }
     }
 }
@@ -485,6 +706,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::virtual_keyboard::KEY_GAP;
 
     #[test]
     fn a_held_modifier_holds_a_paste_but_lock_states_never_do() {
@@ -515,6 +737,19 @@ mod tests {
         for other in [Mask::CONTROL, Mask::MOD1, Mask::MOD4, Mask::MOD5] {
             assert!(breaks_the_chord(Mask::SHIFT | other), "{other:?}");
         }
+        // Without it Insert is no paste, whatever lock is on.
+        assert!(has_shift(Mask::SHIFT | Mask::LOCK));
+        assert!(!has_shift(Mask::LOCK | Mask::MOD2));
+    }
+
+    #[test]
+    fn a_window_managers_own_window_lies_before_the_screen() {
+        // Mutter's, and one that ends where the screen begins.
+        assert!(before_the_screen(-100, 1, -100, 1));
+        assert!(before_the_screen(-1, 1, -1, 1));
+        // Two that reach the screen.
+        assert!(!before_the_screen(0, 1, 0, 1));
+        assert!(!before_the_screen(-100, 800, -30, 600));
     }
 
     #[test]
@@ -542,42 +777,66 @@ mod tests {
     }
 
     /// The real server. A second connection plays the person: its Super goes
-    /// down in the gap after VOCO's Shift, as the shortcut's does when it is
-    /// pressed to stop just as words go out. Run by the X11 application
-    /// delivery suite, with a field focused that must receive nothing.
+    /// down just before VOCO's keys, as the shortcut's does when it is pressed
+    /// to stop just as words go out. Run by the X11 application delivery suite,
+    /// with a field focused that must receive nothing.
     #[test]
     #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
-    fn a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server() {
+    fn a_modifier_that_goes_down_before_the_keys_gets_none_from_a_real_server() {
         const SUPER_L: u8 = 133;
-        assert!(
-            !std::path::Path::new("/dev/input").exists(),
-            "Run only in a private desktop namespace"
-        );
+        let person = private_server();
         check().unwrap();
         assert_eq!(modifiers_held(), Some(false));
-        let person = connect().expect("a second connection to the X server");
-        let gaps = std::cell::Cell::new(0);
-        let result = paste_with(
-            || Some(false),
-            || {
-                if gaps.replace(gaps.get() + 1) == 0 {
-                    person.key(SUPER_L, true).unwrap();
-                }
-                std::thread::sleep(KEY_GAP);
-            },
-        );
-        // Only Super is down now: VOCO's Shift came back up alone.
-        let down = person.mask().unwrap();
-        person.key(SUPER_L, false).unwrap();
+        let result = paste(|| {
+            person.key(SUPER_L, true).unwrap();
+            Some(false)
+        });
         assert!(matches!(result, Err(PasteError::HeldBack(_))), "{result:?}");
-        assert_eq!(gaps.get(), 1, "the gesture went on after the held modifier");
-        assert_eq!(
-            u16::from(down & KeyButMask::SHIFT),
-            0,
-            "VOCO's Shift stayed down"
-        );
+        let down = person.mask().unwrap();
         assert!(breaks_the_chord(down));
+        assert_eq!(u16::from(down & KeyButMask::SHIFT), 0, "VOCO pressed Shift");
+        // One that goes down after VOCO's look shows in the answer to the keys.
+        let server = slot();
+        let connected = server.as_ref().unwrap();
+        let under = connected.press_paste_keys(connected.paste_keys().unwrap());
+        assert!(breaks_the_chord(under.unwrap()));
+        drop(server);
+        person.key(SUPER_L, false).unwrap();
         assert_eq!(modifiers_held(), Some(false));
+    }
+
+    /// The real server, while the person types as fast as it takes keys: none of
+    /// them may arrive under VOCO's Shift, which types & for 7, and under which
+    /// GNOME Shell and Cinnamon could lose a Super+X. Run by the X11 application
+    /// delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn what_the_person_types_during_a_paste_stays_as_typed_on_a_real_server() {
+        const SEVEN: u8 = 16;
+        let person = private_server();
+        focused_window(&person);
+        keys_received(&person);
+        std::thread::scope(|scope| {
+            let pastes = scope.spawn(|| {
+                for _ in 0..50 {
+                    paste(|| Some(false)).expect("a whole paste");
+                    std::thread::sleep(KEY_GAP);
+                }
+            });
+            while !pastes.is_finished() {
+                person.key(SEVEN, true).unwrap();
+                person.key(SEVEN, false).unwrap();
+            }
+        });
+        let mut typed = keys_received(&person);
+        typed.retain(|&(key, pressed, _)| key == SEVEN && pressed);
+        let shifted = typed.iter().filter(|(_, _, shift)| *shift).count();
+        // The server can still turn to the other connection between two keys.
+        assert!(
+            typed.len() > 200 && shifted * 100 < typed.len(),
+            "{shifted} of {}",
+            typed.len()
+        );
     }
 
     /// The real server, which tells a connection that doesn't use XKB of each
@@ -589,8 +848,9 @@ mod tests {
     fn what_a_real_server_tells_unasked_does_not_pile_up() {
         let person = private_server();
         check().unwrap();
-        let uses: [(&str, fn()); 4] = [
+        let uses: [(&str, fn()); 5] = [
             ("the check", || check().unwrap()),
+            ("the tray", || assert_eq!(shows_tray_icons(), Some(false))),
             ("the modifiers", || {
                 assert_eq!(modifiers_held(), Some(false))
             }),
@@ -598,7 +858,7 @@ mod tests {
                 assert_eq!(keyboard_taken(), Some(false))
             }),
             ("a paste", || {
-                let held = paste_with(|| Some(true), || {});
+                let held = paste(|| Some(true));
                 assert!(matches!(held, Err(PasteError::HeldBack(_))), "{held:?}");
             }),
         ];
@@ -618,6 +878,56 @@ mod tests {
             let kept = server.as_ref().unwrap().connection.poll_for_event();
             assert!(kept.unwrap().is_none(), "{name} left an event unread");
         }
+    }
+
+    /// The real server, with the keyboard at the screen itself: dwm, bspwm,
+    /// xmonad, Fluxbox and JWM leave it there while no window is open. Run by
+    /// the X11 application delivery suite, whose field gets the keyboard back.
+    #[test]
+    #[ignore = "Needs a private X server; it moves the focus and the pointer"]
+    fn only_a_window_under_the_pointer_gets_the_screens_keys_from_a_real_server() {
+        let person = private_server();
+        let x = &person.connection;
+        let before = x.get_input_focus().unwrap().reply().unwrap();
+        let focus = |window: Window| {
+            x.set_input_focus(InputFocus::POINTER_ROOT, window, x11rb::CURRENT_TIME)
+                .unwrap()
+                .check()
+                .unwrap();
+        };
+        // The suite's own field lies over part of the screen.
+        let size = x.get_geometry(person.root).unwrap().reply().unwrap();
+        let (right, bottom) = (size.width as i16 - 9, size.height as i16 - 9);
+        let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)];
+        let free = corners.into_iter().find(|(left, top)| {
+            x.warp_pointer(x11rb::NONE, person.root, 0, 0, 0, 0, left + 4, top + 4)
+                .unwrap()
+                .check()
+                .unwrap();
+            let pointer = x.query_pointer(person.root).unwrap().reply().unwrap();
+            pointer.child == x11rb::NONE
+        });
+        let (left, top) = free.expect("a corner of the screen without a window");
+        let window = || {
+            let window = x.generate_id().unwrap();
+            let look = CreateWindowAux::new().override_redirect(1);
+            let class = WindowClass::INPUT_OUTPUT;
+            x.create_window(0, window, person.root, left, top, 9, 9, 0, class, 0, &look)
+                .unwrap()
+                .check()
+                .unwrap();
+            window
+        };
+        // Both there, neither shown yet.
+        let (own, app) = (window(), window());
+        for at in [u32::from(InputFocus::POINTER_ROOT), person.root] {
+            focus(at);
+            assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
+            x.map_window(app).unwrap().check().unwrap();
+            assert_eq!(keyboard(own), Some(Keyboard::Another), "focus {at:#x}");
+            x.unmap_window(app).unwrap().check().unwrap();
+        }
+        focus(before.focus);
     }
 
     fn private_server() -> Server {
@@ -933,17 +1243,29 @@ mod tests {
         keys.keys[usize::from(key / 8)] & (1 << (key % 8)) != 0
     }
 
-    /// As another process: a VOCO whose paste is slow enough to end in.
+    /// As another process: a VOCO in a paste slow enough to end in, as when the
+    /// server stops between two of its keys.
     #[test]
     #[ignore = "Needs a private X server; the next test runs it and ends it"]
     fn a_voco_in_a_slow_paste() {
         if std::env::var_os("VOCO_TEST_SLOW_PASTE").is_none() {
             return;
         }
-        private_server();
         crate::install_socket_cleanup_signal_handler();
-        let pasted = paste_with(|| Some(false), || std::thread::sleep(KEY_GAP * 10));
-        pasted.expect("the whole paste");
+        let mut server = slot();
+        let voco = server.insert(private_server());
+        let [shift, insert] = voco.paste_keys().unwrap();
+        voco.note_keys_down(&[shift, insert]);
+        for (key, pressed) in [
+            (shift, true),
+            (insert, true),
+            (insert, false),
+            (shift, false),
+        ] {
+            voco.key(key, pressed).unwrap();
+            std::thread::sleep(KEY_GAP * 10);
+        }
+        voco.note_keys_down(&[]);
     }
 
     /// VOCO ends in each part of a paste, by its own exit and killed. No key may
@@ -1011,6 +1333,96 @@ mod tests {
         }
     }
 
+    /// As another process: a VOCO that pastes without a pause, so that its end
+    /// comes anywhere in a paste. It exits while it does, or waits to be killed.
+    #[test]
+    #[ignore = "Needs a private X server; the next test runs it and ends it"]
+    fn a_voco_that_pastes_without_a_pause() {
+        let Some(exits) = std::env::var_os("VOCO_TEST_PASTES_UNTIL") else {
+            return;
+        };
+        let (pasted, first) = std::sync::mpsc::channel();
+        let pastes = std::thread::spawn(move || {
+            while paste(|| Some(false)).is_ok() {
+                let _ = pasted.send(());
+            }
+        });
+        first.recv().unwrap();
+        if exits == "exit" {
+            end();
+            std::process::exit(0);
+        }
+        pastes.join().unwrap();
+    }
+
+    /// VOCO exits, or is killed, among pastes at full speed, each time at another
+    /// moment. No key may stay down or repeat once the next VOCO has started.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_voco_that_ends_among_pastes_repeats_none_on_a_real_server() {
+        const SHIFT: u8 = 50;
+        const INSERT: u8 = 118;
+        let person = private_server();
+        focused_window(&person);
+        for run in 0..16 {
+            let until = if run % 4 == 0 { "exit" } else { "killed" };
+            keys_received(&person);
+            let pasting = "x11_keyboard::tests::a_voco_that_pastes_without_a_pause";
+            let mut voco = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", pasting])
+                .env("VOCO_TEST_PASTES_UNTIL", until)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            let (mut keys, started) = (Vec::new(), Instant::now());
+            while keys.is_empty() && started.elapsed() < Duration::from_secs(10) {
+                keys = keys_received(&person);
+            }
+            if until == "killed" {
+                std::thread::sleep(Duration::from_micros(700 * run));
+                voco.kill().unwrap();
+            }
+            voco.wait().unwrap();
+            release_left_keys();
+            let down = [SHIFT, INSERT].map(|key| is_down(&person, key));
+            assert_eq!(down, [false, false], "run {run}, {until}");
+            keys.extend(keys_received(&person));
+            let whole = [
+                (SHIFT, true, false),
+                (INSERT, true, true),
+                (INSERT, false, true),
+                (SHIFT, false, true),
+            ];
+            assert!(!keys.is_empty(), "run {run}, {until}: no paste");
+            assert!(
+                keys.chunks(4).all(|paste| paste == whole),
+                "run {run}, {until}"
+            );
+        }
+    }
+
+    /// Another program that was killed can leave its Shift down, and the person
+    /// ends the capitals with their own: the server then counts Shift as up, and
+    /// takes no press of it on the keyboard that still has it down. Insert goes
+    /// out alone, which pastes nothing and never counts as typed.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn an_insert_without_shift_never_counts_as_typed_on_a_real_server() {
+        const SHIFT: u8 = 50;
+        let person = private_server();
+        focused_window(&person);
+        person.key(SHIFT, true).unwrap();
+        type_on(&person, persons_keyboard(&person), SHIFT);
+        assert_eq!(modifiers_held(), Some(false));
+        assert_eq!(
+            paste(|| Some(false)).map(|_| ()),
+            Err(PasteError::Uncertain(NOT_SHIFT.into()))
+        );
+        // Its Shift's release ended that.
+        assert_eq!(paste(|| Some(false)).map(|_| ()), Ok(()));
+        assert_eq!(modifiers_held(), Some(false));
+    }
+
     /// The keys by their place, as keycodes: what they type is the layout's.
     const US_X: u8 = 53;
     const DVORAK_X: u8 = 56;
@@ -1046,6 +1458,19 @@ mod tests {
             // Two keys upstream's global-hotkey takes for others.
             ("us", 0, ("Ctrl+'", 37), 48, 49),
             ("us", 0, ("Ctrl+NumLock", 37), 77, 67),
+            // The German number pad has a comma there, and Brazil's the point
+            // on another key. Russian types / alone on the 102nd key.
+            ("de", 0, ("Ctrl+NumpadDecimal", 37), 91, 129),
+            ("ru", 0, ("Ctrl+/", 37), 94, 51),
+            // Digits that a layout has on AltGr in their US place, or elsewhere.
+            ("cz -variant rus", 0, ("Ctrl+4", 37), 13, 16),
+            (
+                "hu -variant 101_qwertz_comma_dead",
+                0,
+                ("Ctrl+0", 37),
+                19,
+                49,
+            ),
         ] {
             choose_layout(&person, layout, in_use);
             let hotkey = shortcut.parse().unwrap();
@@ -1116,6 +1541,88 @@ mod tests {
         assert!(takes(&person, SUPER_X.1, DVORAK_X), "it never moved");
         assert!(!takes(&person, SUPER_X.1, US_X), "it kept the old key too");
         choose_layout(&person, "us", 0);
+    }
+
+    /// An open menu, a window manager's overview or a remote desktop viewer keeps
+    /// every key from VOCO's grab. While a press could stop a dictation it counts
+    /// all the same, and once, also when the window manager keeps Super and hands
+    /// the press on late.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn the_shortcut_is_heard_while_another_program_has_the_keyboard_of_a_real_server() {
+        use x11rb::protocol::xproto::Allow;
+        let person = private_server();
+        choose_layout(&person, "us", 0);
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        manager.register(SUPER_X.0.parse().unwrap()).unwrap();
+        let pressed = || takes(&person, SUPER_X.1, US_X);
+        let another = private_server();
+        let (root, now, mode) = (another.root, x11rb::CURRENT_TIME, GrabMode::ASYNC);
+        let menu = |open: bool| {
+            let server = &another.connection;
+            if open {
+                let taken = server.grab_keyboard(true, root, now, mode, mode).unwrap();
+                assert_eq!(taken.reply().unwrap().status, GrabStatus::SUCCESS);
+            } else {
+                server.ungrab_keyboard(now).unwrap().check().unwrap();
+            }
+        };
+        let hear = |hear| {
+            global_hotkey::hear_through_grabs(hear);
+            std::thread::sleep(FOLLOWED);
+        };
+        for heard in [false, true, false] {
+            hear(heard);
+            assert!(pressed(), "with no menu, heard {heard}");
+            menu(true);
+            assert_eq!(pressed(), heard, "with a menu, heard {heard}");
+            assert!(!takes(&person, SUPER_X.1, DVORAK_X), "another key");
+            menu(false);
+            assert!(pressed(), "after a menu, heard {heard}");
+        }
+        // VOCO may stop listening with the key down, as when the time is up: its
+        // release still comes, once the key is up.
+        let events = global_hotkey::GlobalHotKeyEvent::receiver();
+        let told = || events.recv_timeout(FOLLOWED).ok().map(|event| event.state);
+        hear(true);
+        menu(true);
+        person.key(SUPER_X.1, true).unwrap();
+        person.key(US_X, true).unwrap();
+        assert_eq!(told(), Some(global_hotkey::HotKeyState::Pressed));
+        hear(false);
+        assert_eq!(told(), None, "the key is still down");
+        person.key(US_X, false).unwrap();
+        person.key(SUPER_X.1, false).unwrap();
+        assert_eq!(told(), Some(global_hotkey::HotKeyState::Released));
+        menu(false);
+        hear(true);
+        // Mutter's way with Super, slower than the whole press.
+        let keeper = connect().unwrap();
+        let wait = GrabMode::SYNC;
+        let kept = keeper
+            .connection
+            .grab_key(true, root, ModMask::ANY, SUPER_X.1, mode, wait);
+        kept.unwrap().check().unwrap();
+        let hands_on = std::thread::spawn(move || {
+            for allow in [Allow::SYNC_KEYBOARD, Allow::REPLAY_KEYBOARD] {
+                while !matches!(
+                    keeper.connection.wait_for_event().unwrap(),
+                    x11rb::protocol::Event::KeyPress(_)
+                ) {}
+                std::thread::sleep(KEY_GAP * 8);
+                keeper
+                    .connection
+                    .allow_events(allow, now)
+                    .unwrap()
+                    .check()
+                    .unwrap();
+            }
+        });
+        assert!(pressed(), "once, however late it is handed on");
+        hands_on.join().unwrap();
+        std::thread::sleep(FOLLOWED);
+        assert!(events.is_empty(), "the same press came again");
+        hear(false);
     }
 
     /// The XTEST keyboard, VOCO's paste keys among its keys, can have a keymap of
@@ -1244,5 +1751,101 @@ mod tests {
         assert!(waited >= SWITCH.as_millis() / 2, "{waited}");
         manager_lets_go.join().unwrap();
         assert_eq!(keyboard_taken(), Some(false));
+    }
+
+    /// The real server and VOCO's whole paste: after its keys the server sends
+    /// whoever watches the root window two more events, each on its own, so
+    /// Chromium sees the text it asked for. Run by the X11 application delivery
+    /// suite.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_paste_wakes_the_apps_after_its_keys_on_a_real_server() {
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, EventMask};
+        use x11rb::protocol::Event;
+        let app = private_server();
+        focused_window(&app);
+        let watched = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        app.connection
+            .change_window_attributes(app.root, &watched)
+            .unwrap()
+            .check()
+            .unwrap();
+        crate::insertion::desktop_paste("one").unwrap();
+        app.mask().unwrap();
+        let events = std::iter::from_fn(|| app.connection.poll_for_event().unwrap());
+        let (mut keys_up, mut woken) = (0, Vec::new());
+        for event in events {
+            match event {
+                Event::KeyRelease(key) => keys_up = key.time,
+                Event::PropertyNotify(note) if keys_up != 0 => woken.push(note.time - keys_up),
+                _ => {}
+            }
+        }
+        let apart = KEY_GAP.as_millis() as u32 - 2;
+        woken.retain(|&after| after >= apart);
+        assert!(
+            woken.len() == 2 && woken[1] - woken[0] >= apart,
+            "{woken:?}"
+        );
+    }
+
+    /// The real server and VOCO's whole paste, with an xclip that reports
+    /// owning its selection 50 ms before it asks the server for it, as one
+    /// stopped there on a busy computer does: Insert reaches the app only once
+    /// both selections have their new owners, or it would paste the last copy.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_late_clipboard_helper_holds_the_keys_back_on_a_real_server() {
+        use crate::insertion::desktop_paste;
+        use std::os::unix::fs::PermissionsExt;
+        use x11rb::protocol::Event;
+        let app = private_server();
+        let [_, insert] = app.paste_keys().expect("the paste keys");
+        focused_window(&app);
+        let path = std::env::var("PATH").unwrap();
+        let xclip = std::env::split_paths(&path)
+            .map(|directory| directory.join("xclip"))
+            .find(|program| program.is_file())
+            .expect("xclip");
+        let folder = std::env::temp_dir().join(format!("voco-late-xclip-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let late = folder.join("xclip");
+        let script = format!(
+            "#!/bin/sh\necho 'Waiting for selection requests, Control-C to quit' >&2\nsleep 0.05\nexec {} \"$@\"\n",
+            xclip.display()
+        );
+        std::fs::write(&late, script).unwrap();
+        std::fs::set_permissions(&late, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("PATH", format!("{}:{path}", folder.display()));
+        let owners_at_insert = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                match app.connection.poll_for_event().unwrap() {
+                    Some(Event::KeyPress(key)) if key.detail == insert => {
+                        return app.selection_owners();
+                    }
+                    Some(_) => {}
+                    None => std::thread::sleep(Duration::from_millis(1)),
+                }
+            }
+            None
+        };
+        let pastes: Vec<_> = ["one", " two"]
+            .into_iter()
+            .map(|text| {
+                let (pasted, at_insert) = std::thread::scope(|scope| {
+                    let at_insert = scope.spawn(owners_at_insert);
+                    (desktop_paste(text), at_insert.join().unwrap())
+                });
+                std::thread::sleep(Duration::from_millis(100));
+                (pasted, at_insert, app.selection_owners())
+            })
+            .collect();
+        std::fs::remove_dir_all(&folder).unwrap();
+        for (pasted, at_insert, copied) in pastes {
+            assert!(pasted.is_ok(), "{pasted:?}");
+            assert!(copied.is_some_and(|owners| !owners.contains(&x11rb::NONE)));
+            assert_eq!(at_insert, copied, "Insert came before the copy");
+        }
     }
 }

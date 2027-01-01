@@ -18,7 +18,8 @@ when something needs attention, such as the microphone or the paste helpers,
 and "Quit and reopen VOCO" when VOCO's window crashed so often that VOCO gave up
 on it. The words are VOCO's own, the label beside its tray icon.
 While you record, seven bars follow the microphone level; while VOCO processes,
-they rest at about a third of their height and pulse. The pill takes a light
+they rest at about a third of their height and pulse. The bars are silver, or
+graphite on a light top bar such as GNOME Classic's. The pill takes a light
 tint whenever VOCO isn't idle.
 
 The meter opens to the left of the icon, so the icon never moves, and only if
@@ -29,7 +30,8 @@ panel only the icon shows. When the Shell's animations are off, through
 them, the meter opens without motion and the bars don't pulse.
 
 A primary click stops dictation while VOCO is starting or recording, and
-otherwise opens Settings when VOCO allows it. Other mouse buttons, the Menu key
+otherwise opens Settings when VOCO allows it. With a menu of the top bar open,
+from version 27, it stops too, and closes the menu. Other mouse buttons, the Menu key
 or Shift+F10 open the menu, where **Settings**, **Review** and **Quit VOCO**
 work only while you aren't dictating and **Stop dictation** shows only while
 VOCO is starting or recording. **Quit VOCO** quits VOCO as its tray menu does.
@@ -69,7 +71,7 @@ date; setup then turns the new one on if needed and reports `restart`.
 | Status | Meaning | Exit status |
 | --- | --- | --- |
 | `active` | Loaded and current. | 0 |
-| `other-desktop`, `unsupported` | Not GNOME, or a GNOME other than 46, 48, 50 or 51. VOCO uses its tray. | 0 |
+| `other-desktop`, `unsupported` | Not GNOME, or a GNOME other than 46, 48, 50 or 51. VOCO uses its tray where the desktop shows one. | 0 |
 | `disabled`, `restart` | Off, or turned on or upgraded but not loaded yet. | 2 |
 | `missing`, `blocked`, `error`, `pending`, `unavailable` | Files missing, extensions off or forbidden, a load failure, activation in progress, or no answer. The message says which. | 2 |
 
@@ -81,10 +83,30 @@ It exits 1 when its helper can't run. To turn the companion off, run
 In a Wayland session the attached companion grabs VOCO's shortcut at every
 status, idle included, when it is Super+X, the default, Alt+D or Alt+Shift+D.
 Each press, autorepeat ignored, calls `Action('shortcut', '')`, which toggles like any other route. It
-works in windows, full screen included, and the overview, but not in Shell menus
-or dialogs. From version 26, while VOCO is starting, recording or processing,
-the companion grabs the same shortcut with Shift too: a press that lands during
-a paste finds the paste's Shift down, and was lost before.
+works in windows, full screen included, and the overview. From version 27:
+
+- It also works with a menu of the Shell's or its screenshot tool open. The words
+  wait until an app has the keyboard again, and a press that stops VOCO copies
+  them.
+- In a dialog of the Shell's it only stops, while `GetState` says `canStop`. The
+  dialog may ask for a password, and a dictation started there would type into
+  it.
+
+From version 26, while VOCO is starting, recording or processing, the companion
+grabs the same shortcut with Shift too: a press that lands during a paste finds
+the paste's Shift down, and was lost before.
+
+It does nothing on the lock screen, or while the Shell switches or moves windows.
+
+GNOME 46 shows each key to the input method before its own shortcuts. Under a
+layout without Latin letters, such as Russian or Greek, IBus types Super with a
+letter's key into the text field, so no such shortcut works while a field has the
+keyboard. From version 27, while the companion holds Super+X there, IBus is told
+of a Latin X when Super is down and that key goes down, through the Shell's
+`InjectionManager`, and leaves the key alone. The press still takes its turn in
+IBus: past it, it would overtake the Insert of a paste that IBus still holds, and
+the app would paste nothing. Every other key, and GNOME's own Super shortcuts,
+stay as GNOME has them. GNOME 48 and later need none of it.
 
 VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
@@ -202,13 +224,14 @@ writes a reproducible archive of these ten files, attached to each release.
   Shell and its two lists, what setup changes.
 - `scripts/test-gnome-panel.sh` runs the installed GNOME Shell on Wayland in
   bubblewrap, with its own D-Bus, XDG directories and display, against a
-  synthetic VOCO service. GNOME 46 and 48 run nested in a private Xvfb, driven
-  with `xdotool`. GNOME 50 and 51, which have no nested mode, run headless on a
-  virtual monitor of the same 800×600 size, driven through Mutter's RemoteDesktop API
-  and captured with GNOME's own screenshot API; its panel also shows GNOME's
-  screen-sharing indicator. Its Shell runs XWayland from the start, and its
-  paste checks type into a GTK 3 field in its own process
-  (`scripts/fixtures/paste-field.py`), on Wayland and under XWayland:
+  synthetic VOCO service. The Shell runs headless on a virtual monitor of
+  800×600, driven through Mutter's RemoteDesktop API and captured with GNOME's
+  own screenshot API; its panel also shows GNOME's screen-sharing indicator.
+  A nested Shell would not do: GNOME 46 leaves the input method out of the keys
+  it reads there, so a shortcut the input method swallows would still pass.
+  The Shell runs XWayland from the start, and the paste checks type into a
+  GTK 3 field in its own process (`scripts/fixtures/paste-field.py`), on Wayland
+  and under XWayland:
   - every paste lands exactly;
   - each paste reports its Insert press with `PasteDone`;
   - over 200 rounds taking turns with Mutter's RemoteDesktop API, the
@@ -226,12 +249,19 @@ writes a reproducible archive of these ten files, attached to each release.
     under; each says so, and a paste lands once it is over;
   - the overview's search and Alt+F2 take a paste, and the companion still types
     with the app's own menu open;
+  - Super+X pressed just after a paste's Insert, 32 times over 8 ms, toggles
+    each time and costs at most two of the pastes;
+  - a press of the shortcut toggles with VOCO's menu, the calendar, quick
+    settings, the overview or the screenshot tool open, only stops in a dialog or
+    Alt+F2, and does nothing on the lock screen, and a click on the pill stops with
+    VOCO's menu or the calendar open;
   - a modifier request reports the compositor's held modifiers;
   - after the menu was opened with the pointer, an item chosen and VOCO's state
-    changed, the Shell's keyboard focus is on the stage and a paste lands.
+    changed, the Shell's keyboard focus is on the stage and a paste lands;
+  - Super+X, Shift+Super+X and Alt+D still toggle where the focused field's
+    layout is Russian, and type nothing.
 
-  Set `VOCO_PANEL_EVIDENCE_DIR` to a new directory
-  and, for the nested mode, `VOCO_NATIVE_DEPS` to a root with `bin/Xvfb`.
+  Set `VOCO_PANEL_EVIDENCE_DIR` to a new directory.
   `VOCO_PANEL_APP_BINARY` adds a real `voco`, whose shortcut must also reach it
   as soon as its window has loaded again after a crash, and
   `VOCO_PANEL_PACKAGE_ROOT`, an extracted package, adds setup and an upgrade; with either,
@@ -252,5 +282,5 @@ writes a reproducible archive of these ten files, attached to each release.
 - Only the companion can tell that the Shell has the keyboard. Without it, as on
   GNOME 49, a paste sent while a menu or the overview is open reaches no app.
   VOCO then holds back the next words, as where no text field is focused.
-- The tests use a synthetic VOCO service in a nested or headless session, not
+- The tests use a synthetic VOCO service in a headless session, not
   other themes, other panel extensions or physical displays.

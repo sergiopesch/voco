@@ -1,0 +1,77 @@
+{
+ "about": "Where the words land, third round, with the fixes for pastes in. Each fault of round 2 as a check that must now pass where VOCO can tell that an app read its paste, and as a count where its guide says that it can't: an app that hangs for a moment, for half a minute, twice, through Stop and for good; an app that is busy between its own events; a busy web page; a menu open over the text; no text field at all, and one opened midway; things copied while VOCO types; Alt+Tab, also with every processor busy; an app that keeps the X server's keyboard. Then what the fixes could have broken: pace, clipboard managers, held keys, short gaps. New: Debian 13, Sway, Hyprland, Cinnamon on Wayland, GNOME and Xfce on Fedora, apps on XWayland, kitty, Alacritty, Emacs, Java, Visual Studio Code and VOCO's Chromium extension. On the combined fixes b7d6da96.",
+ "defaults": {"minutes": 170},
+ "vms": [
+  {"name": "Debian 13 Sway, Hyprland, then Xfce X11 delivery", "distro": "debian13", "session": "wayland", "desktop": "sway", "scenarios": ["delivery_hang", "delivery_clipboard", "delivery_hands", "delivery_focus", "delivery_pairs", "delivery_pace", "delivery_targets", "delivery_desktops"],
+   "params": {
+    "delivery_hang": {"parts": ["sweep", "stop", "copied", "nowhere", "page"], "hangs": {"0.2": 2, "1.0": 2, "4.5": 1}, "busy": [200, 1200]},
+    "delivery_clipboard": {"parts": ["before", "copying", "managers"]},
+    "delivery_hands": {},
+    "delivery_focus": {"parts": ["switch", "close"], "words": 120, "loaded": true},
+    "delivery_pairs": {"parts": ["scripted"]},
+    "delivery_pace": {"fast": 240, "long": 200, "loaded": 120},
+    "delivery_targets": {"targets": ["raw", "vim", "mousepad", "gtk", "gtk-x11", "xterm", "kitty", "alacritty", "firefox"], "fields": ["textarea", "editable"]},
+    "delivery_desktops": {"steps": [
+     {"desktop": "hyprland", "session": "wayland", "scenarios": ["delivery_hang", "delivery_clipboard", "delivery_hands", "delivery_focus", "delivery_targets"], "params": {
+      "delivery_hang": {"parts": ["sweep", "stop", "copied", "nowhere", "page"], "hangs": {"0.2": 2, "1.0": 2, "4.5": 1}, "busy": [200, 1200]},
+      "delivery_clipboard": {"parts": ["before", "copying", "managers"]},
+      "delivery_hands": {},
+      "delivery_focus": {"parts": ["switch", "close"], "words": 120, "loaded": true},
+      "delivery_targets": {"targets": ["raw", "gtk", "gtk-x11", "xterm", "kitty", "mousepad"]}}},
+     {"desktop": "xfce", "session": "x11", "scenarios": ["delivery_hang", "delivery_clipboard", "delivery_hands", "delivery_focus", "delivery_pace", "delivery_targets", "delivery_extension"], "params": {
+      "delivery_hang": {"parts": ["sweep", "twice", "often", "stop", "short", "copied", "killed", "elsewhere", "menu", "nowhere", "midway", "page", "app"], "longest": 30},
+      "delivery_clipboard": {"parts": ["before", "copying", "managers"]},
+      "delivery_hands": {},
+      "delivery_focus": {"parts": ["switch", "grab", "close", "own"], "words": 120, "loaded": true},
+      "delivery_pace": {"fast": 900, "long": 200, "loaded": 200},
+      "delivery_targets": {"targets": ["raw", "gtk", "xterm", "kitty", "emacs", "java", "code", "mousepad", "firefox", "calc"], "fields": ["textarea", "editable"]},
+      "delivery_extension": {}}}]}
+   }},
+  {"name": "Fedora 44 GNOME Wayland, KDE Wayland, then Xfce X11 delivery", "distro": "fedora44", "session": "wayland", "scenarios": ["delivery_hang", "delivery_clipboard", "delivery_hands", "delivery_focus", "delivery_pairs", "delivery_pace", "delivery_targets", "delivery_helpers", "delivery_desktops"],
+   "params": {
+    "delivery_hang": {"parts": ["sweep", "stop", "copied", "nowhere", "page"], "hangs": {"0.2": 2, "1.0": 2, "4.5": 1}, "busy": [200, 1200]},
+    "delivery_clipboard": {"parts": ["before", "copying", "managers"]},
+    "delivery_hands": {},
+    "delivery_focus": {"parts": ["switch", "close", "own"], "words": 120, "loaded": true},
+    "delivery_pairs": {"parts": ["scripted"]},
+    "delivery_pace": {"fast": 240, "long": 200, "loaded": 120},
+    "delivery_targets": {"targets": ["raw", "bash", "gtk", "gtk-entry", "gtk-password", "gnome-text-editor", "gedit", "gtk-x11", "xterm", "kitty", "alacritty", "code", "calc", "firefox"], "fields": ["textarea", "editable"]},
+    "delivery_helpers": {"parts": ["mask", "unit"]},
+    "delivery_desktops": {"steps": [
+     {"desktop": "kde", "session": "wayland", "scenarios": ["delivery_hang", "delivery_clipboard", "delivery_hands", "delivery_focus", "delivery_targets"], "params": {
+      "delivery_hang": {"parts": ["sweep", "stop", "nowhere", "page"], "hangs": {"0.2": 2, "1.0": 2, "4.5": 1}, "busy": [200, 1200]},
+      "delivery_clipboard": {"parts": ["copying", "managers"], "managers": ["klipper"]},
+      "delivery_hands": {},
+      "delivery_focus": {"parts": ["switch", "close", "own"], "words": 120, "loaded": true},
+      "delivery_targets": {"targets": ["kate", "kwrite", "gtk-x11", "xterm", "emacs", "java", "code", "calc", "firefox"], "fields": ["textarea", "editable"]}}},
+     {"desktop": "xfce", "session": "x11", "scenarios": ["delivery_hang", "delivery_clipboard", "delivery_hands", "delivery_focus", "delivery_pace"], "params": {
+      "delivery_hang": {"parts": ["sweep", "stop", "nowhere"], "hangs": {"0.2": 2, "1.0": 2, "4.5": 1}},
+      "delivery_clipboard": {"parts": ["copying", "managers"], "managers": ["clipman"]},
+      "delivery_hands": {"parts": ["typing", "stop"]},
+      "delivery_focus": {"parts": ["switch", "grab"], "words": 120},
+      "delivery_pace": {"fast": 240, "long": 200, "loaded": 120}}}]}
+   }},
+  {"name": "Ubuntu 26.04 GNOME Wayland, then Cinnamon Wayland delivery", "distro": "ubuntu2604", "session": "wayland", "scenarios": ["delivery_hang", "delivery_clipboard", "delivery_hands", "delivery_focus", "delivery_pairs", "delivery_pace", "delivery_targets", "delivery_uinput", "delivery_helpers", "delivery_history", "delivery_desktops"],
+   "params": {
+    "delivery_hang": {"parts": ["sweep", "twice", "often", "stop", "short", "copied", "killed", "elsewhere", "menu", "nowhere", "midway", "page", "app"], "longest": 30},
+    "delivery_clipboard": {"parts": ["before", "copying", "managers"]},
+    "delivery_hands": {},
+    "delivery_focus": {"parts": ["switch", "close", "own"], "words": 120, "loaded": true},
+    "delivery_pairs": {"parts": ["scripted"], "gaps": [0.5, 0.15]},
+    "delivery_pace": {"fast": 900, "long": 200, "loaded": 200},
+    "delivery_targets": {"targets": ["raw", "gtk", "gtk-entry", "gtk-password", "gedit", "gtk-x11", "xterm", "java", "code", "calc", "firefox"], "fields": ["textarea", "editable"]},
+    "delivery_uinput": {},
+    "delivery_helpers": {"parts": ["mask", "unit"]},
+    "delivery_history": {},
+    "delivery_desktops": {"steps": [
+     {"desktop": "cinnamon-wayland", "session": "wayland", "scenarios": ["delivery_hang", "delivery_clipboard", "delivery_hands", "delivery_focus", "delivery_pairs", "delivery_pace", "delivery_targets"], "params": {
+      "delivery_hang": {"parts": ["sweep", "twice", "stop", "short", "copied", "killed", "menu", "nowhere", "page", "app"]},
+      "delivery_clipboard": {"parts": ["before", "copying", "managers"]},
+      "delivery_hands": {},
+      "delivery_focus": {"parts": ["switch", "close", "own"], "words": 120, "loaded": true},
+      "delivery_pairs": {"parts": ["scripted"]},
+      "delivery_pace": {"fast": 240, "long": 200, "loaded": 120},
+      "delivery_targets": {"targets": ["raw", "bash", "vim", "gtk", "gtk-entry", "gedit", "gtk-x11", "xterm", "kitty", "firefox", "writer"], "fields": ["textarea", "editable"]}}}]}
+   }}
+ ]
+}

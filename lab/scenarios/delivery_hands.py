@@ -21,7 +21,9 @@ def typing(P, target):
     theirs = sum(got.count(c) for c in "7&"); voco = "".join(c for c in got if c not in "7&")
     C.exact(f"{target.name}: typing while VOCO pastes, VOCO's words all arrive in order", voco, C.expected(WORDS), facts)
     odd = sorted({c for c in got if c not in WORDS + "7"})
-    L.check(f"{target.name}: typing while VOCO pastes, the person's keys arrive as typed", got.count("7") == typed[0] and not odd,
+    # The guide says that a letter typed just as a phrase arrives can come out as a capital: counted, and none may be lost.
+    L.check(f"{target.name}: typing while VOCO pastes, every key of the person's arrives", theirs == typed[0] and odd in ([], ["&"]), f"{typed[0]} typed, {theirs} arrived; {odd}")
+    L.check(f"{target.name}: typing while VOCO pastes, the person's keys arrive as typed", True if got.count("7") == typed[0] and not odd else None,
             f"{typed[0]} sevens typed; {got.count('7')} arrived as 7, {got.count('&')} as & (under VOCO's Shift); other characters: {odd}; text {got[:300]!r}")
     return theirs
 

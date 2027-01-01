@@ -104,6 +104,20 @@ def press_button(name, seconds=20, avoid=("again",), at=None):
     L.log("no button on the screen:", name); return False
 
 
+LISTED = False   # whether a screen reader finds the snap's controls here: on Debian it does, on Ubuntu AppArmor keeps it out
+
+
+def push(name, seconds=20, avoid=None, at=None):
+    """Presses one of setup's buttons: by its accessible name where this computer lists the window's controls, else by
+    its words on the screen. Round 3: no reading of the screen found Debian's white Continue, so nothing was tested there."""
+    global LISTED
+    if not LISTED: LISTED = "button:" in L.names(); L.log("a screen reader finds the window's buttons here:", LISTED)
+    if LISTED:
+        rc, out = L.me(f"python3 ~/guest/ax.py press voco {shlex.quote(name)} {min(seconds, 20)}", seconds + 20); L.log("press", name, "->", out.strip()[-120:])
+        if rc == 0: return True
+    return L.click_words(name, seconds) if avoid is None else press_button(name, seconds, avoid, at)
+
+
 def eyes(label=None):
     """The words on the screen by two readings: as they are, then VOCO's pink refusals alone, which the plain reading
     misses on VOCO's dark window (round 1 on Ubuntu 26.04)."""
@@ -137,7 +151,8 @@ def dialog(seconds=8):
 def dialog_allow(d=None, switch=True):
     """Answers GNOME's dialog: the switch at the right end of its row (unless switch is False), then Share."""
     d = d or dialog()
-    if not d: L.q.shot("no-dialog"); return False
+    if not d:
+        L.q.shot("no-dialog"); rc, out = L.me("python3 ~/guest/ax.py portal", 45); L.log("GNOME's dialog by its accessible names:", out); time.sleep(3); return rc == 0
     title, cancel, row = d; w = title[0] - cancel[0]
     if switch: L.q.click(title[0] + w * 86 // 100, row[1]); time.sleep(1)
     L.q.shot("dialog-before-share"); L.q.click(cancel[0] + 574, title[1]); time.sleep(4); return True
@@ -180,11 +195,22 @@ def shortcuts():
     return L.me("dconf dump /org/gnome/settings-daemon/plugins/media-keys/")[1]
 
 
+LEFT = 0   # the sessions GNOME itself keeps, one for each of its dialogs that was refused
+
+
+def gnome_keeps():
+    """Counts those with VOCO ended, so that typing_sessions leaves them out from now on. Round 3: three refusals in setup
+    left three, and every ending of VOCO after them was reported as one that left a session behind."""
+    global LEFT
+    LEFT = 0; L.quit_voco(); time.sleep(2); LEFT = max(0, typing_sessions()); L.log("GNOME keeps", LEFT, "sessions of refused dialogs while no VOCO runs"); L.start_voco(); L.ready(90); time.sleep(6)
+
+
 def typing_sessions():
     """How many remote-desktop sessions GNOME holds now: one while VOCO types through the portal, none at rest."""
     out = L.me("gdbus introspect --session --dest org.gnome.Mutter.RemoteDesktop --object-path /org/gnome/Mutter/RemoteDesktop --recurse 2>&1 | grep -c 'node /org/gnome/Mutter/RemoteDesktop/Session/'")[1]
-    try: return int(out.strip().splitlines()[-1])
+    try: n = int(out.strip().splitlines()[-1])
     except (ValueError, IndexError): return -1
+    return n - LEFT if n >= LEFT else n
 
 
 def scope():
@@ -239,21 +265,27 @@ def tap(hold=.06):
 
 def finish_test(start=None):
     """Finish test, whose moving dots hide its words from OCR on Ubuntu 24.04: it stands where Start test stood."""
-    return press_button("Finish test", 12, avoid=(), at=start or (174, 682))
+    return push("Finish test", 12, avoid=(), at=start or (174, 682))
+
+
+START = None   # where the voice test's Start test stood
 
 
 def go_on(seconds=20):
-    """Continue after the voice test: by its words, or, where they aren't read (round 2), by its place beside Test again."""
-    if L.click_words("Continue", seconds): return True
+    """Continue after the voice test: by its words, or, where they aren't read (round 2), by its place beside Test again,
+    or, where those aren't read either (round 3), where Start test stood: while typing isn't allowed yet it is there."""
+    if push("Continue", seconds): return True
     p = L.click_words("Test again", 6, find=True)
-    if p: L.q.click(p[0] - 119, p[1]); L.log("Continue wasn't read, so it is clicked beside Test again", p)
-    return bool(p)
+    if p: L.q.click(p[0] - 119, p[1]); L.log("Continue wasn't read, so it is clicked beside Test again", p); return True
+    if START: L.q.click(*START); L.log("neither button was read, so Continue is clicked where Start test stood", START)
+    return bool(START)
 
 
 def voice_test():
     """The voice test of setup's second screen. Returns whether its next screen came."""
-    places = find_words("Start test"); at = places[-1][:2] if places else None
-    if not press_button("Start test", 30, avoid=("turns", "tums"), at=at): return False
+    global START
+    places = find_words("Start test"); at = START = places[-1][:2] if places else None
+    if not push("Start test", 30, avoid=("turns", "tums"), at=at): return False
     time.sleep(1.2); L.play(L.clip(L.LONGER[0])).wait(); time.sleep(.5); finish_test(at); time.sleep(3)
     return True
 
@@ -262,10 +294,10 @@ def walk_setup(started=True):
     """First-run setup from its first screen to Done, GNOME's dialog allowed: the lab's own walk with this file's eyes.
     Returns whether VOCO's settings say it is complete."""
     if started: L.launch(); time.sleep(8)
-    eyes("walk-1"); ok = L.press("Continue", 40); time.sleep(2.5)
-    if ok and near(eyes("walk-2"), "Allow typing") and press_button("Allow typing", 15): time.sleep(3); dialog_allow(); time.sleep(2)
-    ok = ok and voice_test() and go_on() and L.press("Skip for now", 30); time.sleep(3); last = eyes("walk-last")
-    ok = ok and L.press("Done", 20); time.sleep(3)
+    eyes("walk-1"); ok = push("Continue", 40); time.sleep(2.5)
+    if ok and (near(eyes("walk-2"), "Allow typing") or LISTED and "button: Allow typing" in L.names()) and push("Allow typing", 15, avoid=("again",)): time.sleep(3); dialog_allow(); time.sleep(2)
+    ok = ok and voice_test() and go_on() and push("Skip for now", 30); time.sleep(3); last = eyes("walk-last")
+    ok = ok and push("Done", 20); time.sleep(3)
     done = (L.config() or {}).get("onboardingCompleted") is True and L.me(f"test -s {L.CONFIG_DIR}/remote-desktop-token")[0] == 0
     if not done: L.log("setup didn't complete", ok, last[:400])
     return done

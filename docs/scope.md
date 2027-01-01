@@ -88,9 +88,11 @@ adding its own theme options.
 
 ### VOCO doesn't restore your clipboard
 
-Each phrase goes through the clipboard, and the last one stays there. VOCO never
-puts back what you copied before. Putting it back could overwrite something you
-copied in the meantime.
+Each phrase goes through the clipboard, and the last one stays there, also after
+you quit VOCO. Only if VOCO crashes on Sway, Hyprland or a similar Wayland desktop
+is it gone, unless a clipboard manager kept it. VOCO never puts back what you
+copied before. Putting it back could overwrite something you copied in the
+meantime.
 
 ### VOCO doesn't change your system beyond one rule
 

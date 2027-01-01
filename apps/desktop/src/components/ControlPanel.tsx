@@ -68,6 +68,7 @@ interface ControlPanelProps {
   runtimeDiagnostics: RuntimeDiagnostics | null;
   dictationStatus: DictationStatus;
   captureNotice?: string | null;
+  lateNotices?: string[];
   onPrepareDictation?: () => void;
   onDraftStateChange?: (dirty: boolean) => void;
   onShortcutCaptureChange?: (active: boolean) => void;
@@ -136,17 +137,21 @@ const US_SHIFTED_CODES: Record<string, string> = {
  * accept or reject: another layout's symbol position could bind a different key. */
 function shortcutKey(event: ShortcutKeyEvent): string {
   const { key, code } = event;
+  // A number pad key types what a main key does, or with Num Lock off has its
+  // name, but the desktop tells the two apart: 7 there is Numpad7.
+  if (code.startsWith("Numpad")) return code;
   if (key === " ") return "Space";
   if (key.length !== 1) return key;
   if (PARSER_CHARACTERS.test(key)) return key.toUpperCase();
-  // Turkish ı is on its own key, and its capital would name the i key instead.
-  // Rust refuses it and says so.
-  if (key === "ı") return key;
+  // A layout with é or Turkish ı has its own Latin letters, so the code's can be
+  // on another key: BÉPO types é on KeyW and w elsewhere. Rust refuses these
+  // letters and says so. A digit is on the key of its code, as 2 is on the
+  // French é, except in Hungarian, which types ö on Digit0 and 0 elsewhere.
+  if (/^\p{Script=Latin}$/u.test(key) && (!code.startsWith("Digit") || /ö/i.test(key))) return key;
   // AltGr chose the character; the physical key alone is a different chord.
   // Call it on the event: React's getModifierState reads the event through `this`.
   if (!event.getModifierState("AltGraph")) {
     if (/^(?:Key[A-Z]|Digit[0-9])$/.test(code)) return code.slice(-1);
-    if (code.startsWith("Numpad")) return code;
     // US layouts type these only with Shift. Unshifted, another layout typed it,
     // and the key's name can bind a different key there: Croatian types "+" on
     // Equal, but X11 looks Equal up by "=", which Croatian puts on 0.
@@ -199,6 +204,7 @@ export function ControlPanel({
   runtimeDiagnostics,
   dictationStatus,
   captureNotice,
+  lateNotices,
   onPrepareDictation,
   onDraftStateChange,
   onShortcutCaptureChange,
@@ -292,8 +298,12 @@ export function ControlPanel({
   const spellingConfirmed = useStore(state => state.onboardingSpellingConfirmed);
   const wordsConfirmed = useStore(state => state.onboardingWordsConfirmed);
   const wordsChecked = useStore(state => state.onboardingWordsChecked);
-  // The words step opens from the passed voice test; leaving it confirms it.
-  const [wordsStepOpen, setWordsStepOpen] = useState(false);
+  // The words step opens from the passed voice test; leaving it confirms it. Put
+  // away in it, setup comes back to it, unless a microphone that failed meanwhile,
+  // as at a start from the shortcut, brings back the test.
+  const wordsStep = useStore(state => state.onboardingWordsStep);
+  const [wordsStepOpen, setWordsStepOpen] = useState(() => wordsStep !== null && testPassed
+    && !(nativeMicrophone?.error ?? (testPurpose === "words" ? null : errorMessage)));
   const setupStep = !spellingConfirmed ? 1 : wordsConfirmed ? 4 : wordsStepOpen ? 3 : 2;
   // The choice shows at once; a failed save puts the saved one back.
   const [spelling, setSpelling] = useState(() => englishSpelling(config));
@@ -440,8 +450,14 @@ export function ControlPanel({
 
   useEffect(() => { setSaveFeedback(null); }, [activeSection, surface]);
 
+  // Every page starts at its top, with its heading focused for a screen reader.
+  // The focus itself must not scroll: on X11 a page renders while its window is
+  // still the small hidden one, and grew with Hide to tray scrolled off it.
   useEffect(() => {
-    headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
+    const panel = headingContainerRef.current;
+    const page = panel?.querySelector(".voco-preferences__content");
+    if (page) page.scrollTop = 0;
+    panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }, [surface, activeSection]);
 
   useEffect(() => { setMicrophoneChecked(false); }, [selectedDeviceId]);
@@ -902,7 +918,8 @@ export function ControlPanel({
             <button className="voco-button voco-button--ghost" onClick={keepEditing}>Keep editing</button>
           </div>
         </section> : null}
-          {errorMessage && !isOnboarding && !(testPurpose === "words" && dictationBusy) ? (
+          {/* The popover's notice can name the reason already, where no notification could. */}
+          {errorMessage && !isOnboarding && !(testPurpose === "words" && dictationBusy) && !(isPopover && captureNotice?.includes(errorMessage)) ? (
             <section className="voco-panel__error" aria-live="polite">
               {errorMessage}
             </section>
@@ -911,7 +928,7 @@ export function ControlPanel({
 
         {isPopover ? (
           <section className="voco-popover" data-priority={statusHeading.length > 30 ? "status" : undefined}>
-            {spellingNotice ? <EnglishSpellingNotice answer={spellingAnswer} disabled={saving} onChoose={value => void answerSpellingNotice(value)} /> : <div className="voco-lens">
+            {spellingNotice ? <EnglishSpellingNotice answer={spellingAnswer} disabled={saving} onChoose={value => void answerSpellingNotice(value)} /> : captureNotice || lateNotices?.length ? null : <div className="voco-lens">
               <img src={vocoBrandImage} alt="" />
             </div>}
             {spellingNotice && spellingSaveError ? <p className="voco-inline-note voco-inline-note--error" role="alert">{spellingSaveError}</p> : null}
@@ -922,6 +939,8 @@ export function ControlPanel({
               </div>
               <p>{desktopSetupError ? "Open Help to finish desktop setup." : shortcut.available ? "Click where you want the text, then use your shortcut." : shortcut.unavailable ? "Check shortcut setup in Help." : "Click where you want the text, then start dictation."}</p>
             </div>
+            {/* A late notice is said once, and the last dictation's stays until the next one starts: it may need a scroll. */}
+            {lateNotices?.map(notice => <div key={notice} className="voco-inline-note" role="status">{notice}</div>)}
             {captureNotice ? <div className="voco-inline-note" role="status">{captureNotice}</div> : null}
             <div className="voco-popover__actions">
               <button {...glassPointer} ref={hideToTrayRef} className="voco-button voco-glass voco-glass--primary" disabled={saving}
@@ -940,6 +959,7 @@ export function ControlPanel({
             onChange={value => void chooseSpelling(value)} onContinue={() => void confirmSpelling()} />
         ) : isOnboarding && wordsStepOpen && !wordsConfirmed ? (
           <SetupWords accountName={accountName} words={config.myWords} heard={config.myWordsHeard} saving={saving}
+            left={wordsStep ?? {}} onPutAway={useStore.getState().setOnboardingWordsStep}
             onSave={saveMyWords} onStartCheck={onStartWordsCheck} onStopCheck={onStopWordsCheck}
             onContinue={checked => useStore.getState().confirmOnboardingWords(checked)} />
         ) : isOnboarding ? (

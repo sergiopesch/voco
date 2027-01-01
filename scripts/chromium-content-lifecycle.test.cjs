@@ -34,8 +34,10 @@ function fixture(clock = Date) {
   const add = events => (name, listener) => events.set(name, listener);
   const document = { activeElement: element, hasFocus: () => true, addEventListener: add(documentEvents) };
   const window = { addEventListener: add(windowEvents) };
+  const location = { href: 'http://127.0.0.1/a' };
   const chrome = {
     runtime: {
+      id: 'voco',
       sendMessage(message) { messages.push(message); return Promise.resolve(); },
       onMessage: { addListener(listener) { onMessage = listener; } },
     },
@@ -45,19 +47,23 @@ function fixture(clock = Date) {
     disconnect() { observation.active = false; observation.stops += 1; }
     takeRecords() { return []; }
   }
-  vm.runInNewContext(source, { chrome, crypto: webcrypto, document, window, MutationObserver,
+  vm.runInNewContext(source, { chrome, crypto: webcrypto, document, window, location, MutationObserver,
     Date: clock, HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
-  const hotkey = (key = 'V', code = 'KeyV') => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
-    ctrlKey: false, metaKey: false, key, code, repeat: false,
-    preventDefault() {}, stopImmediatePropagation() {} });
+  const hotkey = (key = 'V', code = 'KeyV') => {
+    let taken = false;
+    documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
+      ctrlKey: false, metaKey: false, key, code, repeat: false,
+      preventDefault() { taken = true; }, stopImmediatePropagation() { taken = true; } });
+    return taken;
+  };
   const receive = message => {
     let response;
     onMessage(message, null, value => { response = value; });
     return response;
   };
-  return { messages, hotkey, documentEvents, windowEvents, observation, receive };
+  return { messages, hotkey, documentEvents, windowEvents, observation, receive, location, element, chrome };
 }
 
 {
@@ -108,7 +114,87 @@ function fixture(clock = Date) {
   assert.notEqual(triggers[1].token, triggers[0].token);
   assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [triggers[0].token]);
 }
+{
+  // A press in another tab before VOCO claims this field takes its place, and VOCO never answers this one.
+  let now = Date.now();
+  const { messages, hotkey, receive } = fixture({ now: () => now });
+  const sent = type => messages.filter(message => message.type === type).map(message => message.token);
+  hotkey();
+  const [first] = sent('trigger');
+  now += 2_000; hotkey();
+  assert.deepEqual(sent('stop'), [first], 'a press stops a start that VOCO can still claim');
+  now += 1; hotkey();
+  assert.equal(sent('trigger').length, 2, 'a press starts a new dictation once the unanswered one can no longer be claimed');
+  const [, second] = sent('trigger');
+  const { documentId } = messages.find(message => message.type === 'trigger');
+  assert.equal(receive({ protocol: 1, type: 'claim', token: second, documentId, sequence: 0, expectedCommittedCharacters: 0,
+    expiresAt: now + 1500 }).outcome, 'applied');
+  now += 60_000; hotkey();
+  assert.deepEqual(sent('stop'), [first, second], 'a press stops a claimed dictation however long it has run');
+  assert.equal(sent('trigger').length, 2);
+}
+{
+  // A reload of the extension leaves this script in the page without it, and the next click injects another.
+  const { messages, hotkey, chrome } = fixture();
+  assert.equal(hotkey(), true, 'a page that is on takes the key');
+  chrome.runtime = undefined;
+  assert.equal(hotkey(), false, 'a script that lost its extension leaves the key to the one after it');
+  assert.deepEqual(messages.map(message => message.type), ['trigger']);
+}
 console.log('Chromium content lifecycle regression passed');
+
+{
+  // background.js sends a ping when the tab reports a new address or a loading frame.
+  const recording = (typed = '') => {
+    const f = fixture();
+    f.element.value = typed; f.element.selectionStart = f.element.selectionEnd = typed.length;
+    f.hotkey();
+    const { token, documentId } = f.messages.find(message => message.type === 'trigger');
+    let sequence = 0, committed = 0;
+    const request = extra => f.receive({ protocol: 1, token, documentId, sequence, expectedCommittedCharacters: committed, expiresAt: Date.now() + 1500, ...extra });
+    assert.equal(request({ type: 'claim' }).outcome, 'applied');
+    sequence = 1;
+    f.say = text => {
+      const { outcome, committedCharacters } = request({ type: 'append', text, final: false });
+      if (outcome === 'applied') { sequence += 1; committed = committedCharacters; }
+      return outcome;
+    };
+    f.ping = () => assert.equal(f.receive({ type: 'ping' }).armed, true, 'the tab stays on');
+    f.sent = () => f.messages.map(message => message.type).slice(1);
+    return f;
+  };
+  for (const typed of ['', 'typed ']) {
+    const f = recording(typed);
+    if (!typed) assert.equal(f.say('one'), 'applied');
+    f.location.href = 'http://127.0.0.1/a?q=one'; f.ping();
+    assert.equal(f.say(' two'), 'applied', 'a field with text keeps taking words when the page changes its address');
+    f.documentEvents.get('focusout')(); f.ping();
+    assert.deepEqual(f.sent(), ['invalidate'], 'an address seen before does not stop the recording after focus loss');
+  }
+  {
+    const f = recording();
+    f.ping();
+    assert.equal(f.say('one'), 'applied', 'a frame that loads changes nothing, even before the first words');
+    assert.deepEqual(f.sent(), []);
+  }
+  {
+    const f = recording();
+    f.location.href = 'http://127.0.0.1/b';
+    assert.equal(f.say('for a'), 'rejected', 'an empty field at a new address may belong to another conversation');
+    assert.equal(f.element.value, '');
+    f.ping();
+    assert.deepEqual(f.sent(), ['invalidate', 'stop']);
+  }
+  {
+    const f = recording();
+    assert.equal(f.say('one'), 'applied');
+    f.documentEvents.get('focusout')();
+    assert.deepEqual(f.sent(), ['invalidate']);
+    f.location.href = 'http://127.0.0.1/b'; f.ping();
+    assert.deepEqual(f.sent(), ['invalidate', 'stop'], 'a link that opens another view of a web app stops the recording');
+  }
+}
+console.log('Chromium address change regressions passed');
 
 {
   const { messages, hotkey, documentEvents, observation, receive } = fixture();

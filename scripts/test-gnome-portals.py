@@ -303,13 +303,13 @@ def paste(field, text):
             'modifierWaitMs': metrics['modifierWaitMs']}
 
 
-def refused(field, text, detail, outcomes=('no-mutation',)):
+def refused(field, text, detail):
     """A paste that must type nothing and say why."""
     field.clear()
     mark = time.monotonic()
     answered = voco.ask('paste', text=text)
     error = answered.get('error') or {}
-    assert error.get('outcome') in outcomes and detail in error.get('message', ''), answered
+    assert error.get('outcome') == 'no-mutation' and detail in error.get('message', ''), answered
     time.sleep(.5)
     assert not field.seen('insert', mark) and field.text() == '', 'a refused paste sent keys'
     return {'outcome': error['outcome'], 'message': error['message'], 'clipboardChanged': error['clipboardChanged']}
@@ -501,10 +501,7 @@ try:
         probe('StopSharing')
         assert wait_for(lambda: voco.counts()['stops'] == stops + 1, 3), 'GNOME\'s Stop did not stop the dictation'
         assert voco.ask('session')['session'] is None
-        # The refusal comes after the copy, which paste_transaction reports as
-        # uncertain whatever the keyboard said; what matters here is that no
-        # key went out.
-        refusal = refused(field, 'afterstopx', CLOSED_BY_GNOME, outcomes=('no-mutation', 'uncertain'))
+        refusal = refused(field, 'afterstopx', CLOSED_BY_GNOME)
         assert not field.seen('insert', mark)
         assert session.rsplit('/', 1)[1] not in typing_sessions()
         voco.ask('end')
@@ -524,6 +521,15 @@ try:
             'an idle session stayed open'
         return {'closedAfterS': round(time.monotonic() - t0, 1)}
     check('idleGuard', idle_guard)
+
+    def priority():
+        # The portal must take the request for what it is. Here it can only
+        # refuse it, for want of RealtimeKit or of the snap's process, which
+        # its test hook leaves out: the grant itself needs a real snap.
+        refusal = voco.ask('raise-priority').get('error', '')
+        assert 'RealtimeKit was not found' in refusal or 'no pidfd provided' in refusal, refusal
+        return refusal
+    check('priority', priority)
 
     def shortcut():
         # Setup adds VOCO's shortcut to GNOME's keyboard shortcuts, which asks
@@ -722,6 +728,31 @@ try:
         end(session)
         return {'calls': presses}
     check('longStop', long_stop)
+
+    def silent_stop():
+        # The same press to stop a dictation with nothing left to type, which
+        # is over before the repeat comes: its session waits for the chord,
+        # which still toggles once, and then closes.
+        presses = []
+        for _ in range(8):
+            time.sleep(.8)
+            session = begin('silent-stop')
+            before = voco.counts()
+            key(SUPER, True); time.sleep(.03)
+            pressed = time.monotonic(); key(X, True)
+            assert toggled(before['toggles'] + 1), 'the press did not toggle'
+            voco.ask('end')
+            assert voco.ask('session')['session'] == session, 'the session closed under the chord that stopped its dictation'
+            time.sleep(max(0, pressed + .512 - time.monotonic()))
+            key(X, False); time.sleep(.03); key(SUPER, False); time.sleep(.6)
+            after = voco.counts()
+            presses.append(after['calls'] - before['calls'])
+            assert after['toggles'] == before['toggles'] + 1, f'a press that ran the command {presses[-1]} times toggled {after["toggles"] - before["toggles"]} times'
+            end(session)
+            if presses[-1] == 2: break
+        assert presses[-1] == 2, f'no press was let go right after its first repeat: {presses}'
+        return {'calls': presses}
+    check('silentStop', silent_stop)
 
     def held_modifier():
         # A modifier held with no shortcut press, as Control under a finger:

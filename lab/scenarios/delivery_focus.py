@@ -2,9 +2,11 @@
 holding Alt for up to two seconds), while the target window is closed, with no window at all, with VOCO's own
 window opened, and while the target app is stopped for a moment (SIGSTOP, as a busy app is). Every word must
 arrive once, in order, in the window that had the keyboard at its time; the stops look for the longest pause of
-an app that VOCO's pastes survive.
+an app that VOCO's pastes survive (delivery_hang.py goes on from there). On X11, also an app that keeps the X server's
+keyboard to itself, as a remote desktop viewer does.
 
-Params: parts (switch, close, none, own, stall, page), stalls ({seconds: times}), words."""
+Params: parts (switch, close, none, own, stall, page, grab), stalls ({seconds: times}), words, loaded (switch once more
+with every processor busy)."""
 import time
 import vmlib as L
 from scenarios import delivery_common as C
@@ -27,12 +29,15 @@ def switch(hold, n):
 
 def switching(P):
     a, b = C.RawTerm("a"), C.GtkLogger("b")
+    if C.tiling(): b.focus = lambda: C.click_window((960, 400))    # side by side: the second window is on the right
     if not C.opened(a): return
     if not C.opened(b): a.close(); return
     both = Both(a, b)
-    if C.TILING: C.click_window((960, 400))
+    if C.tiling(): C.click_window((960, 400))
     try:
-        for hold in ((0,) if C.TILING else (0.08, 0.5, 1.0, 2.2)):
+        holds = [(h, False) for h in P.get("holds", (0,) if C.tiling() else (0.08, 0.5, 1.0, 2.2))]
+        for hold, loaded in holds + ([(h, True) for h, _ in holds[:2]] if P.get("loaded") else []):
+            stop = C.busy() if loaded else None; how = f"Alt held {hold} s{', every processor busy' if loaded else ''}"
             words = C.many(P.get("words", 70)); count = [0]
             def during(t0, seconds):
                 time.sleep(1.5)
@@ -41,10 +46,26 @@ def switching(P):
             before = len(both.parts()); got, facts = C.dictate(words, both, every=2, during=during)
             parts = both.parts()[before:]; to_a = sum(len(p[2]) for p in parts if p[1] == "a"); to_b = sum(len(p[2]) for p in parts if p[1] == "b")
             focus = sum(1 for e in b.events() if "focus" in e)
-            ok = C.exact(f"switching windows {count[0]} times, Alt held {hold} s: every word once, in order", got, C.expected(words), facts)
-            L.note(f"switching, Alt held {hold} s: where the words went", f"{to_a} characters to the terminal, {to_b} to the GTK window; its focus changed {focus} times in all")
+            if stop: L.me(stop)
+            ok = C.exact(f"switching windows {count[0]} times, {how}: every word once, in order", got, C.expected(words), facts)
+            L.note(f"switching, {how}: where the words went", f"{to_a} characters to the terminal, {to_b} to the GTK window; its focus changed {focus} times in all")
             if not ok: L.q.shot(f"switch-{hold}"); L.log("pieces: " + " | ".join(f"{p[1]}:{p[2]}" for p in parts)[:1500])
-    finally: a.close(); b.close()
+    finally: L.me("for i in $(seq 16); do systemctl --user stop lab-busy-$i 2>/dev/null; done; true"); a.close(); b.close()
+
+
+def grabbed(P):
+    """An app that has the X server's keyboard to itself, as a remote desktop viewer or a virtual machine's window has:
+    VOCO's keys reach it all the same, and only the first paste may wait for the keyboard to come free."""
+    if not C.x11(): return
+    t = C.GtkLogger("x", "grab")
+    if not C.opened(t): return
+    try:
+        got_it = [e["grab"] for e in t.events() if "grab" in e]; L.log("the app asked for the keyboard:", got_it[-3:])
+        words = C.many(60); got, facts = C.dictate(words, t, every=2)
+        C.exact("an app that keeps the X server's keyboard to itself: every word once, in order", got, C.expected(words), facts)
+        waits = [round(e.get("modifier_wait_ms", 0)) for e in C.native(facts["perf"]) if e.get("outcome") == "dispatched"]
+        L.check("an app that keeps the X server's keyboard: at most the first paste waits for it", (max(waits[1:], default=0) < 500) if any("SUCCESS" in g for g in got_it) else None, f"the app's grab: {got_it[-1:]}; milliseconds waited before each paste: {waits[:20]}")
+    finally: t.close()
 
 
 def closing(P):
@@ -116,7 +137,7 @@ def stalls(P):
                     def during(t0, total): time.sleep(2.0 + .15 * n); L.me(f"kill -STOP {pids}; sleep {seconds}; kill -CONT {pids}")
                     got, facts = C.dictate(words, target, every=2, during=during, tail=4.0)
                     miss, extra = C.losses(got, C.expected(words))
-                    ok = C.exact(f"{target.name} stopped for {seconds} s mid-dictation (#{n + 1}): every word once, in order", got, C.expected(words), facts)
+                    ok = C.exact(f"{target.name} stopped for {seconds} s mid-dictation (#{n + 1}): every word once, in order", got, C.expected(words), facts, fail=C.tells() or float(seconds) <= .2)
                     if not ok: L.log(f"stall {seconds}: {miss} words missing, {extra} extra")
         finally: target.close()
 
@@ -131,12 +152,12 @@ def busy_page(P):
         for ms in P.get("busy", [200, 600, 1200]):
             L.me(f"echo '{ms} 2500' > /tmp/lab-dweb.busy"); time.sleep(3)
             words = C.many(60); got, facts = C.dictate(words, t, every=2, tail=5.0); miss, extra = C.losses(got, C.expected(words))
-            C.exact(f"{t.browser}, a page whose script is busy {ms} ms in every 2.5 s: every word once, in order", got, C.expected(words), facts)
+            C.exact(f"{t.browser}, a page whose script is busy {ms} ms in every 2.5 s: every word once, in order", got, C.expected(words), facts, fail=C.tells() or ms <= 200)
             L.log(f"busy page {ms} ms: {miss} of 60 words missing, {extra} extra"); L.me("rm -f /tmp/lab-dweb.busy"); time.sleep(3)
     finally: L.me("rm -f /tmp/lab-dweb.busy"); t.close()
 
 
-PARTS = {"switch": switching, "close": closing, "none": nothing, "own": own_window, "stall": stalls, "page": busy_page}
+PARTS = {"switch": switching, "close": closing, "none": nothing, "own": own_window, "stall": stalls, "page": busy_page, "grab": grabbed}
 def run(P):
     if not C.scripted_voco(): C.real_voco(); return
     try:

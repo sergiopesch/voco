@@ -12,7 +12,10 @@ static DELIVERY: Mutex<Delivery> = Mutex::new(Delivery {
     dictation: None,
     app_reads: AppReads::Unseen,
     shell_kept: false,
+    no_app_kept: false,
     keyboard_kept: false,
+    menu_kept: false,
+    readers: Readers::UNKNOWN,
 });
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
 // How long a GNOME paste waits after its keys for the app to read the
@@ -24,18 +27,31 @@ const MUTTER_READ_WAIT: Duration = Duration::from_millis(100);
 // How often GNOME's or Cinnamon's compositor reads each new CLIPBOARD. On X11
 // nothing reads a copy by itself unless a clipboard manager runs.
 const COMPOSITOR_READS: usize = 1;
+// The longest VOCO waits before its keys for the programs that read each copy by
+// themselves, where it holds the copy on Wayland (Readers), and how long it
+// looks for one at a dictation's first paste. They read within a few milliseconds.
+const READERS_WAIT: Duration = Duration::from_millis(100);
+const READERS_LOOK: Duration = Duration::from_millis(50);
 // How long after its keys VOCO waits for an app to read a paste of the same
 // dictation before it copies the next one (hold). A busy app reads a paste only
 // once it gets to the keys, and by then the clipboard must still hold that text.
 const UNREAD_WAIT: Duration = Duration::from_secs(3);
-// How long a paste waits while GNOME Shell itself has the keyboard before VOCO
-// says that it waits (wait_for_shell). A look into a menu needs no notice.
+// How long a paste waits while GNOME Shell itself has the keyboard, or no app
+// has it, before VOCO says that it waits (wait_for_shell, wait_for_app). A look
+// into a menu needs no notice, nor does a window that closes before the next.
 const SHELL_WAIT: Duration = Duration::from_secs(3);
 // How often one paste copies its text: again after another program took a
 // selection between the copy and the keys. A program that takes over every
 // copy, as some clipboard managers do, holds the same text, so after the second
 // copy the keys go out all the same.
 const COPIES: u32 = 2;
+// The longest an X11 paste waits before its keys for the X server to have both
+// selections' new owners, which it says itself.
+const X11_OWNER_WAIT: Duration = Duration::from_millis(500);
+// How long after its keys VOCO waits for the app's read on X11 before it wakes the
+// app to take the text (wake_reader). A busy app is woken later (hold).
+const WAKE_WAIT: Duration = Duration::from_millis(60);
+const NO_APP: &str = "No app you can see has the keyboard, so VOCO sent no words.";
 const HELPER_TIMEOUT: Duration = Duration::from_secs(5);
 const MODIFIER_RELEASE_TIMEOUT: Duration = Duration::from_millis(1500);
 const TEXT_MIME: &str = "text/plain;charset=utf-8";
@@ -97,7 +113,14 @@ pub fn correlated_desktop_paste(
     correlation: Option<&PasteCorrelation>,
 ) -> Result<InsertionResult, InsertionError> {
     let started = Instant::now();
-    let result = paste(text, correlation.map(|paste| paste.session.as_str()));
+    let dictation = correlation.map(|paste| paste.session.as_str());
+    let result = paste(text, dictation).map_err(|error| {
+        log_failed_paste(crate::confinement::is_snap(), dictation, &error.message);
+        InsertionError {
+            updated: crate::confinement::replaced(),
+            ..error
+        }
+    });
     if let Some(correlation) = correlation.filter(|_| crate::performance::enabled()) {
         let mut record = serde_json::json!({"event":"native_dispatch", "session":correlation.session,
             "dictation_session_id":correlation.dictation_session_id,
@@ -132,6 +155,25 @@ pub fn correlated_desktop_paste(
     result
 }
 
+/// The dictation whose failed paste the log last named, and the reason.
+static LOGGED_FAILURE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
+
+/// A paste that fails with nothing typed is tried again in silence, and what a
+/// snap may do can change under it. So the snap's log names the reason, which
+/// never holds dictated words: once for each dictation, or as the reason changes.
+fn log_failed_paste(confined: bool, dictation: Option<&str>, reason: &str) -> bool {
+    let failure = (dictation.unwrap_or_default().to_owned(), reason.to_owned());
+    let mut logged = LOGGED_FAILURE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !confined || *logged == failure {
+        return false;
+    }
+    log::warn!("A paste failed: {reason}");
+    *logged = failure;
+    true
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeliveryOutcome {
@@ -150,19 +192,25 @@ pub struct InsertionError {
     /// pending, as after a wait for a modifier.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held_back: Option<HeldBack>,
+    /// snapd updated the snap under this process (confinement::replaced): no
+    /// later paste is likely to work either.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub updated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HeldBack {
-    /// The keyboard sent no Insert, as when a modifier went down under its Shift.
-    Keyboard,
     /// Another program took a selection after VOCO's copy.
     Replaced,
     /// No app has read the paste before, and a busy one still may.
     Unread,
     /// GNOME Shell has the keyboard itself, for a menu, a dialog or the overview.
     Shell,
+    /// On X11 no app's window has the keyboard, as with none open.
+    NoApp,
+    /// On X11 an open menu of an app, a panel or the window manager gets the keys.
+    Menu,
 }
 
 impl InsertionError {
@@ -172,6 +220,7 @@ impl InsertionError {
             message: message.into(),
             clipboard_changed: false,
             held_back: None,
+            updated: false,
         }
     }
 
@@ -181,6 +230,7 @@ impl InsertionError {
             message: message.into(),
             clipboard_changed: false,
             held_back: None,
+            updated: false,
         }
     }
 
@@ -190,6 +240,7 @@ impl InsertionError {
             message: message.into(),
             clipboard_changed: false,
             held_back: None,
+            updated: false,
         }
     }
 }
@@ -350,8 +401,54 @@ struct Delivery {
     app_reads: AppReads,
     /// GNOME Shell kept the keyboard for as long as VOCO waits for it.
     shell_kept: bool,
+    /// The same for a wait for an app (wait_for_app).
+    no_app_kept: bool,
     /// On X11, a program kept the keyboard for as long as VOCO waits for it.
     keyboard_kept: bool,
+    /// On X11, a menu that did nothing with a paste stayed open for as long.
+    menu_kept: bool,
+    /// The programs that read copies by themselves, where VOCO holds them.
+    readers: Readers,
+}
+
+/// The programs that read each new copy by themselves, where VOCO holds it on
+/// Wayland (wayland_selection.rs): clipboard managers, and an app that
+/// looks at each copy or passes it on. VOCO gives them time before its keys, as it
+/// gives Mutter's clipboard manager on GNOME, so the next read is the app's.
+#[derive(Debug, Clone, Copy)]
+struct Readers {
+    /// How often KDE Plasma's Klipper reads a copy, where it runs. It runs
+    /// whatever the person does, as Mutter's clipboard manager does on GNOME.
+    desktop: usize,
+    /// The most reads a copy of this dictation had before its keys, or `None`
+    /// before its first copy.
+    early: Option<usize>,
+}
+
+impl Readers {
+    const UNKNOWN: Self = Self {
+        desktop: 0,
+        early: None,
+    };
+
+    /// Waits until each has read a new copy. A dictation's first copy shows how
+    /// often they read: all that READERS_LOOK sees, as one may read more than once.
+    fn wait(&self, copied: &SelectionOwners) {
+        let copied_at = Instant::now();
+        if self.early.is_none() {
+            std::thread::sleep(READERS_LOOK);
+        }
+        copied.wait_reads(
+            self.early.unwrap_or(self.desktop),
+            READERS_WAIT.saturating_sub(copied_at.elapsed()),
+        );
+    }
+
+    /// Takes in how often a paste's copy was read before its keys.
+    fn learn(&mut self, paste: &Held) {
+        let early = paste.owners.reads_by(paste.keys);
+        self.early = self.early.max(Some(early));
+    }
 }
 
 /// Whether the app a dictation goes to reads its pastes besides a program that
@@ -416,13 +513,36 @@ fn late_read_settle(after: Duration) -> Duration {
     }
 }
 
+/// On X11, once an app has read a paste: makes sure it sees the text
+/// (x11_keyboard::wake_apps), twice, as the answer can still be on its way.
+fn wake_reader() {
+    #[cfg(target_os = "linux")]
+    for _ in 0..2 {
+        std::thread::sleep(crate::virtual_keyboard::KEY_GAP);
+        crate::x11_keyboard::wake_apps();
+    }
+}
+
 impl Held {
     /// The first read of the text by `timeout` after its keys, once a late
     /// reader has had time for all of it.
     fn read_since_keys(&self, timeout: Duration) -> Option<SelectionRead> {
         let read = self.owners.read_after(self.keys, timeout)?;
-        std::thread::sleep(late_read_settle(read.after).saturating_sub(self.keys.elapsed()));
+        let settle = late_read_settle(read.after);
+        if self.keys.elapsed() < settle {
+            wake_reader();
+        }
+        std::thread::sleep(settle.saturating_sub(self.keys.elapsed()));
         Some(read)
+    }
+
+    /// Whether somebody may have the text since its keys: a program asked for it,
+    /// or for its formats where the helpers can't tell those apart, or
+    /// another one took a selection before an app that isn't busy had read it.
+    /// For text that goes out again if not, so unlike above, doubt counts.
+    fn maybe_taken(&self) -> bool {
+        let replaced = self.owners.lost().is_some_and(|lost| lost < self.due);
+        replaced || self.owners.asked_since(self.keys)
     }
 
     /// Who has read the text by `timeout` after its keys. A read since the keys
@@ -431,6 +551,8 @@ impl Held {
         // In steps, since a lost selection alone doesn't end read_after's wait.
         const STEP: Duration = Duration::from_millis(50);
         loop {
+            #[cfg(target_os = "linux")]
+            crate::x11_keyboard::wake_apps();
             let until = (self.keys.elapsed() + STEP).min(timeout);
             if let Some(read) = self.read_since_keys(until) {
                 let again = read.earlier > self.own_reads;
@@ -453,6 +575,22 @@ impl Held {
                 };
             }
         }
+    }
+
+    /// Copies `text`, which has this paste's in front, while nobody has read it
+    /// and a busy app may still have its keys to come. foot and kitty then paste
+    /// from the copy those keys came with, and nothing once another has taken its
+    /// place. So a copy that VOCO holds itself stays and gives out `text` from
+    /// now on. The commands copy it to the selections that somebody else has
+    /// taken, and to both where helpers hold them: an app asks X11 and GNOME for
+    /// whatever is there by then.
+    fn copy_over(
+        &self,
+        text: &str,
+        (mut clipboard, mut primary): (Command, Command),
+    ) -> Result<(), InsertionError> {
+        let kept = self.owners.change_text(text);
+        copy_selections_besides(&kept, text, &mut clipboard, &mut primary)
     }
 }
 
@@ -518,6 +656,7 @@ impl Delivery {
         if self.dictation.as_deref() != dictation {
             self.dictation = dictation.map(str::to_owned);
             self.app_reads = AppReads::Unseen;
+            self.readers = Readers::UNKNOWN;
         }
         let Some(held) = self.last_of(dictation) else {
             return Ok(());
@@ -546,10 +685,10 @@ impl Delivery {
         Ok(())
     }
 
-    /// The text of the last paste of `dictation`, while nobody has read it.
-    fn unread(&self, dictation: Option<&str>) -> Option<&str> {
-        let held = self.last_of(dictation)?;
-        (held.read_within(Duration::ZERO) == TextRead::Never).then_some(held.text.as_str())
+    /// The last paste of `dictation`, while nobody has read its text.
+    fn unread(&self, dictation: Option<&str>) -> Option<&Held> {
+        self.last_of(dictation)
+            .filter(|held| held.read_within(Duration::ZERO) == TextRead::Never)
     }
 }
 
@@ -604,7 +743,12 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
     settle(delivery.last.as_ref());
     delivery.hold(dictation, UNREAD_WAIT)?;
     let settle_ms = elapsed_ms(settled);
-    let shell_wait_ms = wait_for_shell(SHELL_WAIT, shell_has_keyboard, &mut delivery.shell_kept)?;
+    let shell_wait_ms = wait_for_shell(SHELL_WAIT, shell_has_keyboard, &mut delivery.shell_kept)?
+        + wait_for_app(
+            SHELL_WAIT,
+            || no_app_has_keyboard(wayland),
+            &mut delivery.no_app_kept,
+        )?;
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
     // until the shortcut is released, and VOCO's Shift would turn a shortcut
@@ -620,8 +764,10 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         x11_keys_held
     };
     let mut modifier_wait_ms = 0;
-    let keyboard_kept = &mut delivery.keyboard_kept;
-    let keys_free = || {
+    let mut menu = false;
+    let (keyboard_kept, menu_kept) = (&mut delivery.keyboard_kept, &mut delivery.menu_kept);
+    let shell_kept = &mut delivery.shell_kept;
+    let keys_free = |copied| {
         let left = |waited| MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
         let mut went_down = false;
         modifier_wait_ms += wait_for_modifier_release(left(modifier_wait_ms), || {
@@ -630,21 +776,52 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         if !wayland {
             modifier_wait_ms +=
                 wait_for_keyboard(left(modifier_wait_ms), x11_keyboard_taken, keyboard_kept);
+            if *keyboard_kept {
+                // A menu of GNOME's can have opened since the look before the copy.
+                wait_for_shell(Duration::ZERO, shell_has_keyboard, shell_kept)?;
+            }
+            menu = x11_menu_shows(*keyboard_kept) == Some(true);
+            if !menu {
+                *menu_kept = false;
+            } else if *menu_kept {
+                return Err(menu_has_keyboard(true));
+            } else if copied {
+                // A clipboard manager reads each copy by itself: by now it has,
+                // and a read after the keys is a text field's.
+                std::thread::sleep(PASTE_SETTLE);
+            }
         }
         // Behind a locked screen keys would reach the lock screen, not the app,
         // and on Wayland they reach whichever login owns the seat. Checked
         // after the waits, just before the copy, and again before keys, on
         // every route.
-        check_session(wayland).map(|()| went_down)
+        check_session(wayland)?;
+        check_app(wayland)?;
+        Ok(went_down)
     };
-    let reads = reads_for(preflight.session, helper);
+    let reads = reads_for(preflight.session, helper, vocos_copy_available);
+    if reads == Reads::Own && delivery.readers.early.is_none() {
+        delivery.readers.desktop = desktop_reads();
+    }
+    let readers = delivery.readers;
     let result = copied_again(reads, keys_free, |before_keys, again| match reads {
         Reads::Told => observed_transaction(helper, payload, before_keys, |owners| {
             send_paste_keys(keys, Some(owners), again)
         }),
-        Reads::Seen => seen_transaction(helper, payload, before_keys, |owners| {
-            send_paste_keys(keys, Some(owners), again)
-        }),
+        Reads::Seen => seen_transaction(
+            payload,
+            0,
+            || xclip_copy(helper, payload, x11_selection_owners),
+            before_keys,
+            |owners| send_paste_keys(keys, Some(owners), again),
+        ),
+        Reads::Own => seen_transaction(
+            payload,
+            readers.desktop,
+            || vocos_copy(payload).inspect(|owners| readers.wait(owners)),
+            before_keys,
+            |owners| send_paste_keys(keys, Some(owners), again),
+        ),
         Reads::Unseen => {
             let (mut clipboard, mut primary) = copy_commands();
             clipboard_transaction(payload, &mut clipboard, &mut primary, before_keys, || {
@@ -666,10 +843,24 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
             return Err(error);
         }
     };
+    if let (true, Some(held)) = (menu, &held) {
+        let wait = SHELL_WAIT.saturating_sub(Duration::from_millis(modifier_wait_ms));
+        let (taken, kept) = (delivery.keyboard_kept, &mut delivery.menu_kept);
+        if !taken_from_menu(held, wait, || x11_menu_shows(taken), kept) {
+            delivery.last = None;
+            return Err(InsertionError {
+                clipboard_changed: true,
+                ..menu_has_keyboard(delivery.menu_kept)
+            });
+        }
+    }
     if matches!(read, PasteRead::Read(read) if read.earlier > COMPOSITOR_READS)
         && delivery.app_reads == AppReads::Unseen
     {
         delivery.app_reads = AppReads::Seen;
+    }
+    if let (Reads::Own, Some(held)) = (reads, &held) {
+        delivery.readers.learn(held);
     }
     delivery.last = settle_from(Some(read), held, cinnamon).map(|last| Unread {
         dictation: dictation.map(str::to_owned),
@@ -765,15 +956,102 @@ enum Reads {
     /// X11: xclip reports the same, but another program's read can't be told
     /// from the app's.
     Seen,
+    /// KDE Plasma, Sway, Hyprland and the other Wayland compositors that let a
+    /// program set the selections without a window: VOCO holds the copy itself
+    /// (wayland_selection.rs), and sees as much as xclip does on X11.
+    Own,
     /// wl-copy reports nothing.
     Unseen,
 }
 
-fn reads_for(session: SessionKind, helper: &str) -> Reads {
+fn reads_for(
+    session: SessionKind,
+    helper: &str,
+    vocos_copy_available: impl FnOnce() -> bool,
+) -> Reads {
     match (session, helper) {
         (SessionKind::Wayland, "xclip") => Reads::Told,
         (SessionKind::X11OrOther, "xclip") => Reads::Seen,
+        (SessionKind::Wayland, _) if vocos_copy_available() => Reads::Own,
         _ => Reads::Unseen,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn vocos_copy_available() -> bool {
+    crate::wayland_selection::available()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn vocos_copy_available() -> bool {
+    false
+}
+
+/// A copy VOCO holds itself. Where the compositor took none, wl-copy makes it,
+/// which tells of no read, as where VOCO can't copy itself at all.
+fn vocos_copy(text: &str) -> Result<SelectionOwners, InsertionError> {
+    #[cfg(target_os = "linux")]
+    match crate::wayland_selection::own(text, HELPER_TIMEOUT) {
+        Ok(owners) => return Ok(owners),
+        Err(error) => left_to_helpers(&error)?,
+    }
+    let (mut clipboard, mut primary) = copy_commands();
+    copy_selections(text, &mut clipboard, &mut primary)?;
+    Ok(SelectionOwners::new())
+}
+
+/// Whether wl-copy may make the copy that VOCO couldn't: not where the
+/// compositor may still take VOCO's, as when wl-copy doesn't end in time.
+#[cfg(target_os = "linux")]
+fn left_to_helpers(error: &std::io::Error) -> Result<(), InsertionError> {
+    if !crate::wayland_selection::may_still_take(error) {
+        log::warn!("VOCO couldn't hold its copy itself, so wl-copy does: {error}");
+        return Ok(());
+    }
+    log::warn!("The compositor didn't take VOCO's copy in time: {error}");
+    Err(InsertionError {
+        clipboard_changed: true,
+        ..InsertionError::uncertain(
+            "The desktop didn't take VOCO's copy in time. Automatic typing stopped.",
+        )
+    })
+}
+
+/// How often the desktop's own clipboard manager reads each new CLIPBOARD:
+/// Klipper, part of KDE Plasma's panel, does once.
+#[cfg(target_os = "linux")]
+fn desktop_reads() -> usize {
+    usize::from(crate::session_bus_name_owned("org.kde.klipper") == Some(true))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn desktop_reads() -> usize {
+    0
+}
+
+/// As VOCO ends, gives the copy it still holds to wl-copy, which keeps it on the
+/// clipboard as it does where VOCO can't copy itself. The xclip helpers outlive
+/// VOCO anyway.
+#[cfg(target_os = "linux")]
+pub(crate) fn hand_over_copy() {
+    // A compositor that no longer answers mustn't keep VOCO from ending.
+    const TIMEOUT: Duration = Duration::from_millis(500);
+    let Some((text, held)) = crate::wayland_selection::end() else {
+        return;
+    };
+    let (clipboard, primary) = copy_commands();
+    for (selection, mut command) in [
+        (Selection::Clipboard, clipboard),
+        (Selection::Primary, primary),
+    ] {
+        if held.contains(&selection) {
+            if let Err(error) = run_helper(&mut command, Some(text.as_bytes()), TIMEOUT) {
+                log::warn!(
+                    "VOCO's last words left the {} selection: {error}",
+                    selection.as_str()
+                );
+            }
+        }
     }
 }
 
@@ -797,17 +1075,21 @@ pub fn copy_desktop_text(text: &str, dictation: Option<&str>) -> Result<bool, In
     }
     let mut delivery = delivery_slot();
     settle(delivery.last.as_ref());
-    let unread = delivery.unread(dictation).map(str::to_owned);
-    let text = unread.clone().unwrap_or_default() + &paste_text(text);
+    let text = paste_text(text);
     let (mut clipboard, mut primary) = copy_commands();
-    copy_selections(&text, &mut clipboard, &mut primary)?;
+    let unread = delivery.unread(dictation);
+    let in_front = unread.is_some();
+    match unread {
+        Some(held) => held.copy_over(&(held.text.clone() + &text), (clipboard, primary))?,
+        None => copy_selections(&text, &mut clipboard, &mut primary)?,
+    }
     delivery.last = None;
-    Ok(unread.is_some())
+    Ok(in_front)
 }
 
 /// Whether nobody has read the last paste of `dictation`, once VOCO has waited
 /// for a busy app as it does before more words (hold): the text is in no app,
-/// only on the clipboard, where VOCO puts it back if somebody copied something
+/// only on the clipboard. VOCO puts it back there if somebody copied something
 /// else since. False where the helpers can't tell.
 pub fn desktop_paste_unread(dictation: &str) -> bool {
     let mut delivery = delivery_slot();
@@ -816,11 +1098,9 @@ pub fn desktop_paste_unread(dictation: &str) -> bool {
     }
     let replaced = delivery
         .last_of(Some(dictation))
-        .filter(|held| held.owners.lost_a_selection())
-        .map(|held| held.text.clone());
-    if let Some(text) = replaced {
-        let (mut clipboard, mut primary) = copy_commands();
-        if let Err(error) = copy_selections(&text, &mut clipboard, &mut primary) {
+        .filter(|held| held.owners.lost_a_selection());
+    if let Some(held) = replaced {
+        if let Err(error) = held.copy_over(&held.text, copy_commands()) {
             log::warn!("Could not copy the last words again: {error}");
             return false;
         }
@@ -921,6 +1201,18 @@ fn x11_modifiers_held() -> Option<bool> {
     None
 }
 
+/// The windows the X server has as the owners of CLIPBOARD and PRIMARY, from
+/// the same connection.
+#[cfg(target_os = "linux")]
+fn x11_selection_owners() -> Option<[u32; 2]> {
+    crate::x11_keyboard::selection_owners()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_selection_owners() -> Option<[u32; 2]> {
+    None
+}
+
 fn wait_for_modifier_release(
     timeout: Duration,
     mut held: impl FnMut() -> Option<bool>,
@@ -961,6 +1253,43 @@ fn wait_for_keyboard(
     elapsed_ms(started)
 }
 
+/// On X11 an open menu gets the keys too, and most do nothing with a paste: its
+/// words were lost, without a word where a clipboard manager had read them. Some
+/// have a text field, as a start menu's search, so the first paste goes out.
+/// Where nobody takes it, its words stay pending, and so do the next ones until
+/// the menu has closed: `told` is whether VOCO says that it waits.
+fn menu_has_keyboard(told: bool) -> InsertionError {
+    InsertionError {
+        held_back: told.then_some(HeldBack::Menu),
+        ..InsertionError::no_mutation("An open menu has the keyboard, and it takes no words.")
+    }
+}
+
+/// Whether somebody may have taken a paste that went out with a menu on the
+/// screen. An app that isn't busy has by `due`, a field's whose menu has closed
+/// meanwhile too. After that VOCO waits for as long as the menu shows, at most
+/// `timeout` from the keys, and says so only then (`kept`): a look into a menu
+/// needs no notice.
+fn taken_from_menu(
+    held: &Held,
+    timeout: Duration,
+    mut menu_shows: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+) -> bool {
+    while !held.maybe_taken() && Instant::now() < held.due {
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    let untaken = || {
+        // A look at the screen asks about each of its windows.
+        std::thread::sleep(Duration::from_millis(32));
+        Some(!held.maybe_taken() && menu_shows() == Some(true))
+    };
+    wait_for_keyboard(timeout.saturating_sub(held.keys.elapsed()), untaken, kept);
+    let taken = held.maybe_taken();
+    *kept &= !taken;
+    taken
+}
+
 /// While a menu, a dialog or the overview of GNOME is open, the Shell takes
 /// every key itself: a paste's keys reach no app, and its words were lost. So a
 /// paste waits, before its copy, until the Shell gives the keyboard back. After
@@ -973,13 +1302,39 @@ fn wait_for_shell(
     has_keyboard: impl FnMut() -> Option<bool>,
     kept: &mut bool,
 ) -> Result<u64, InsertionError> {
-    let waited = wait_for_keyboard(timeout, has_keyboard, kept);
+    hold_back_until(
+        timeout,
+        has_keyboard,
+        kept,
+        HeldBack::Shell,
+        "A menu, dialog or overview of GNOME's has the keyboard, so VOCO sent no words.",
+    )
+}
+
+/// The same while no app has the keyboard on X11: at VOCO's own hidden window,
+/// which stays mapped there and gets it from a window manager, as from Mutter
+/// when the window in front closes, or at no app's window, with none open
+/// (window_focus.rs). The paste would be lost and count as typed.
+fn wait_for_app(
+    timeout: Duration,
+    nobody: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+) -> Result<u64, InsertionError> {
+    hold_back_until(timeout, nobody, kept, HeldBack::NoApp, NO_APP)
+}
+
+fn hold_back_until(
+    timeout: Duration,
+    taken: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+    held_back: HeldBack,
+    message: &str,
+) -> Result<u64, InsertionError> {
+    let waited = wait_for_keyboard(timeout, taken, kept);
     if *kept {
         return Err(InsertionError {
-            held_back: Some(HeldBack::Shell),
-            ..InsertionError::no_mutation(
-                "A menu, dialog or overview of GNOME's has the keyboard, so VOCO sent no words.",
-            )
+            held_back: Some(held_back),
+            ..InsertionError::no_mutation(message)
         });
     }
     Ok(waited)
@@ -1002,6 +1357,16 @@ fn x11_keyboard_taken() -> Option<bool> {
 
 #[cfg(not(target_os = "linux"))]
 fn x11_keyboard_taken() -> Option<bool> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn x11_menu_shows(taken: bool) -> Option<bool> {
+    crate::x11_keyboard::menu_shows(taken)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_menu_shows(_taken: bool) -> Option<bool> {
     None
 }
 
@@ -1097,6 +1462,26 @@ fn check_session(wayland: bool) -> Result<(), InsertionError> {
     #[cfg(not(target_os = "linux"))]
     let _ = wayland;
     Ok(())
+}
+
+/// The check beside check_session's, for where the keyboard went since
+/// wait_for_app. The next try waits for an app again.
+fn check_app(wayland: bool) -> Result<(), InsertionError> {
+    if no_app_has_keyboard(wayland) == Some(true) {
+        return Err(InsertionError::no_mutation(NO_APP));
+    }
+    Ok(())
+}
+
+/// Only the X server says where the keyboard is.
+#[cfg(target_os = "linux")]
+fn no_app_has_keyboard(wayland: bool) -> Option<bool> {
+    (!wayland).then(crate::window_focus::nobody_would_see_a_paste)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn no_app_has_keyboard(_wayland: bool) -> Option<bool> {
+    None
 }
 
 /// Which keyboard sends a paste's Shift+Insert.
@@ -1202,15 +1587,13 @@ fn companion_asks_for_voco() -> Option<bool> {
 
 /// A companion that sent no Insert held the paste back: it refused, before its
 /// gesture or under its Shift, for a modifier or because the Shell had taken the
-/// keyboard, or it never took the request.
-/// The text goes again, as after the portal's keyboard holds one back.
+/// keyboard, or it never took the request. The text goes again.
 #[cfg(target_os = "linux")]
 fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionError {
     match failure {
-        crate::panel::CompanionPasteError::NoMutation(message) => InsertionError {
-            held_back: Some(HeldBack::Keyboard),
-            ..InsertionError::no_mutation(message)
-        },
+        crate::panel::CompanionPasteError::NoMutation(message) => {
+            InsertionError::no_mutation(message)
+        }
         crate::panel::CompanionPasteError::Uncertain(message) => InsertionError::uncertain(message),
     }
 }
@@ -1220,21 +1603,21 @@ fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionErr
 #[cfg(target_os = "linux")]
 fn hyprland_failure(failure: crate::hyprland_keys::PasteError) -> InsertionError {
     match failure {
-        crate::hyprland_keys::PasteError::NoMutation(message) => InsertionError {
-            held_back: Some(HeldBack::Keyboard),
-            ..InsertionError::no_mutation(message)
-        },
+        crate::hyprland_keys::PasteError::NoMutation(message) => {
+            InsertionError::no_mutation(message)
+        }
         crate::hyprland_keys::PasteError::Uncertain(message) => InsertionError::uncertain(message),
     }
 }
 
 /// Runs a paste's copy and keys, and again for as long as another program took a
 /// selection in between, at most COPIES times. `keys_free` waits until keys may
-/// go out and says whether a modifier was down meanwhile. `paste` gets what to do
-/// between the copy and the keys, and whether another run may follow.
+/// go out and says whether a modifier was down meanwhile; it gets whether the copy
+/// is made. `paste` gets what to do between the copy and the keys, and whether
+/// another run may follow.
 fn copied_again<T>(
     reads: Reads,
-    mut keys_free: impl FnMut() -> Result<bool, InsertionError>,
+    mut keys_free: impl FnMut(bool) -> Result<bool, InsertionError>,
     mut paste: impl FnMut(BeforeKeys, bool) -> Result<T, InsertionError>,
 ) -> Result<T, InsertionError> {
     let mut copies = 1;
@@ -1242,11 +1625,11 @@ fn copied_again<T>(
         let again = copies < COPIES;
         // Before the copy too: while Control is down, the copy the person is
         // making would replace VOCO's, and the keys would paste theirs.
-        keys_free()?;
+        keys_free(false)?;
         let mut before_keys = || {
             // wl-copy doesn't tell VOCO of a newer copy, but one made with the
             // keyboard takes a modifier.
-            let maybe_replaced = keys_free()? && reads == Reads::Unseen;
+            let maybe_replaced = keys_free(true)? && reads == Reads::Unseen;
             if maybe_replaced && again {
                 return Err(replaced());
             }
@@ -1290,11 +1673,9 @@ fn send_paste_keys(
     // selections with them.
     let held_back = |message| {
         if taken() {
-            return replaced();
-        }
-        InsertionError {
-            held_back: Some(HeldBack::Keyboard),
-            ..InsertionError::no_mutation(message)
+            replaced()
+        } else {
+            InsertionError::no_mutation(message)
         }
     };
     match keys {
@@ -1358,7 +1739,13 @@ fn send_paste_keys(
         // just before Insert.
         PasteKeys::Xtest => {
             crate::x11_keyboard::paste(|| any_held(Some(taken()), x11_shortcut_held()))
-                .map(Some)
+                .map(|sent| {
+                    if let Some(copied) = copied {
+                        copied.read_after(sent, WAKE_WAIT);
+                    }
+                    wake_reader();
+                    Some(sent)
+                })
                 .map_err(|failure| match failure {
                     crate::x11_keyboard::PasteError::NoMutation(message) => {
                         InsertionError::no_mutation(message)
@@ -1654,11 +2041,27 @@ fn copy_selections(
     clipboard: &mut Command,
     primary: &mut Command,
 ) -> Result<(), InsertionError> {
-    run_helper(clipboard, Some(text.as_bytes()), Duration::from_secs(5)).map_err(|mut error| {
+    copy_selections_besides(&[], text, clipboard, primary)
+}
+
+/// As copy_selections, but leaves the `kept` selections as they are.
+fn copy_selections_besides(
+    kept: &[Selection],
+    text: &str,
+    clipboard: &mut Command,
+    primary: &mut Command,
+) -> Result<(), InsertionError> {
+    let copy = |selection, command: &mut Command| {
+        if kept.contains(&selection) {
+            return Ok(());
+        }
+        run_helper(command, Some(text.as_bytes()), Duration::from_secs(5))
+    };
+    copy(Selection::Clipboard, clipboard).map_err(|mut error| {
         error.clipboard_changed = error.outcome == DeliveryOutcome::Uncertain;
         error
     })?;
-    if let Err(error) = run_helper(primary, Some(text.as_bytes()), Duration::from_secs(5)) {
+    if let Err(error) = copy(Selection::Primary, primary) {
         log::warn!("Could not update the primary selection: {error}");
     }
     Ok(())
@@ -1704,10 +2107,10 @@ fn paste_transaction<T>(
     let keys_started = Instant::now();
     let inserted = send_keys(&copied).map_err(|mut error| {
         error.clipboard_changed = true;
-        // A keyboard that says it sent no Insert, as one that saw a modifier
-        // go down under its Shift does, typed nothing: the text goes again
-        // once the modifier is up, as after the wait above.
-        if error.held_back.is_some() {
+        // A keyboard that says it sent no Insert typed nothing, whether it
+        // can't type now or saw a modifier go down under its Shift: the text
+        // goes again, as after the wait above.
+        if error.outcome == DeliveryOutcome::NoMutation {
             return error;
         }
         // Otherwise the clipboard changed and some key may have gone out. No
@@ -1800,45 +2203,57 @@ fn observed_transaction(
     ))
 }
 
-/// The X11 paste: xclip helpers that keep both selections and report what they
-/// answer, CLIPBOARD first and PRIMARY best effort as with forked helpers, then
-/// the keys. It returns the helpers with the time the keys were started; the
-/// next copy waits for a read after it (settle, hold): a read before the keys
-/// were started can't be the app's paste.
-fn seen_transaction(
+/// An X11 copy: xclip helpers that keep both selections and report what they
+/// answer, CLIPBOARD first and PRIMARY best effort as with forked helpers. It
+/// ends once `owners_now`, the server's owners of the two, shows that it has the
+/// new ones.
+fn xclip_copy(
     program: &str,
     text: &str,
+    owners_now: impl Fn() -> Option<[u32; 2]>,
+) -> Result<SelectionOwners, InsertionError> {
+    let before = owners_now();
+    let mut owners = SelectionOwners::new();
+    owners
+        .own(
+            program,
+            Selection::Clipboard,
+            text.as_bytes(),
+            HELPER_TIMEOUT,
+        )
+        .map_err(|error| owner_error(error, false))?;
+    if let Err(error) = owners.own(program, Selection::Primary, text.as_bytes(), HELPER_TIMEOUT) {
+        log::warn!("Could not update the primary selection: {error}");
+    }
+    // A helper reports owning its selection just before its request leaves for
+    // the X server, and a busy computer can stop it there. Until the server has
+    // the new owner an app pastes the previous copy, and VOCO would count these
+    // words as typed.
+    if let Some(before) = before {
+        owners.wait_switched(before, owners_now, X11_OWNER_WAIT);
+    }
+    Ok(owners)
+}
+
+/// The paste on X11, and on Wayland where VOCO holds its copy itself: `copy`, then
+/// the keys. It returns the copy's owners with the time the keys were started; the
+/// next copy waits for a read after it (settle, hold): a read before the keys
+/// were started can't be the app's paste. `own_reads` is Held's.
+fn seen_transaction(
+    text: &str,
+    own_reads: usize,
+    copy: impl FnOnce() -> Result<SelectionOwners, InsertionError>,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
     send_keys: impl FnOnce(&SelectionOwners) -> Result<Option<Instant>, InsertionError>,
 ) -> Result<Observed, InsertionError> {
-    let transaction = paste_transaction(
-        || {
-            let mut owners = SelectionOwners::new();
-            owners
-                .own(
-                    program,
-                    Selection::Clipboard,
-                    text.as_bytes(),
-                    HELPER_TIMEOUT,
-                )
-                .map_err(|error| owner_error(error, false))?;
-            if let Err(error) =
-                owners.own(program, Selection::Primary, text.as_bytes(), HELPER_TIMEOUT)
-            {
-                log::warn!("Could not update the primary selection: {error}");
-            }
-            Ok(owners)
-        },
-        before_paste,
-        send_keys,
-    )?;
+    let transaction = paste_transaction(copy, before_paste, send_keys)?;
     let keys = transaction.keys_started;
     let held = Held {
         text: text.to_owned(),
         owners: transaction.copied,
         keys,
         due: transaction.inserted.unwrap_or(keys) + READ_TIMEOUT,
-        own_reads: 0,
+        own_reads,
     };
     Ok((
         transaction.clipboard_ms,
@@ -1870,6 +2285,7 @@ fn owner_error(error: OwnerError, primary_changed: bool) -> InsertionError {
             ),
             clipboard_changed: true,
             held_back: None,
+            updated: false,
         },
     }
 }
@@ -2227,6 +2643,21 @@ mod tests {
     }
 
     #[test]
+    fn the_snaps_log_names_why_a_paste_failed_once_for_each_dictation() {
+        let logged = |dictation, reason| log_failed_paste(true, Some(dictation), reason);
+        assert!(logged("first", "Release the keyboard modifiers."));
+        assert!(!logged("first", "Release the keyboard modifiers."));
+        assert!(logged("first", "Pasting on Wayland requires: xclip."));
+        assert!(!logged("first", "Pasting on Wayland requires: xclip."));
+        assert!(logged("second", "Pasting on Wayland requires: xclip."));
+        assert!(!log_failed_paste(
+            false,
+            None,
+            "A package's log is as it was."
+        ));
+    }
+
+    #[test]
     fn structured_outcome_serialization_is_stable() {
         assert_eq!(
             serde_json::to_value(InsertionError {
@@ -2397,7 +2828,6 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
         assert!(error.clipboard_changed);
-        assert_eq!(error.held_back, Some(HeldBack::Keyboard));
         assert_eq!(
             error.message,
             "Keyboard modifiers are held; no paste keys were sent."
@@ -2433,7 +2863,6 @@ mod tests {
         ));
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
         assert!(error.clipboard_changed);
-        assert_eq!(error.held_back, Some(HeldBack::Keyboard));
         assert_eq!(error.message, "VOCO's own keyboard types from now on.");
         // Asked and silent, Hyprland may have sent the keys: never again.
         let error = paste(PasteError::Uncertain("Hyprland didn't say.".into()));
@@ -2441,50 +2870,26 @@ mod tests {
     }
 
     #[test]
-    fn keys_held_back_after_the_copy_keep_the_text_pending() {
+    fn only_keys_that_may_have_gone_out_end_the_typing() {
+        let paste = |failure: InsertionError| {
+            paste_transaction(|| Ok(()), || Ok(()), |_| Err(failure))
+                .map(|_| ())
+                .unwrap_err()
+        };
         // A keyboard that saw a modifier go down under its Shift sent no
-        // Insert: nothing typed, the clipboard changed, and no "uncertain".
-        let error = paste_transaction(
-            || Ok(()),
-            || Ok(()),
-            |_| {
-                Err(InsertionError {
-                    held_back: Some(HeldBack::Keyboard),
-                    ..InsertionError::no_mutation("A modifier key went down.")
-                })
-            },
-        )
-        .map(|_| ())
-        .unwrap_err();
-        assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
-        assert!(error.clipboard_changed);
-        assert_eq!(error.message, "A modifier key went down.");
-        // Any other failure at the keys stays uncertain, whatever it claims.
-        let error = paste_transaction(
-            || Ok(()),
-            || Ok(()),
-            |_| Err(InsertionError::no_mutation("The keyboard refused.")),
-        )
-        .map(|_| ())
-        .unwrap_err();
-        assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
-    }
-
-    #[test]
-    fn failed_paste_after_copy_is_uncertain_even_if_paste_never_spawned() {
-        let mut clipboard = process_runner::command("/bin/cat");
-        let mut primary = process_runner::command("/bin/cat");
-        let mut paste = process_runner::command("/definitely-missing-voco-test-helper");
-        let error = clipboard_transaction(
-            "transcript",
-            &mut clipboard,
-            &mut primary,
-            || Ok(()),
-            || run_helper(&mut paste, None, Duration::from_secs(5)),
-        )
-        .unwrap_err();
+        // Insert, and one that says it can't type sent no key: nothing typed,
+        // though the clipboard changed.
+        for message in ["A modifier key went down.", "There is no X server."] {
+            let error = paste(InsertionError::no_mutation(message));
+            assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+            assert!(error.clipboard_changed);
+            assert_eq!(error.message, message);
+        }
+        // A key that may have gone out is never followed by the same text.
+        let error = paste(InsertionError::uncertain("The keyboard stopped."));
         assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
         assert!(error.clipboard_changed);
+        assert!(error.message.contains("to avoid duplicates"));
     }
 
     #[test]
@@ -2522,7 +2927,8 @@ mod tests {
         assert_eq!(diagnostics.session_type, "no-desktop");
     }
 
-    use crate::selection_owner::tests::{fake_xclip, later_xclip, signal};
+    use crate::selection_owner::tests::{fake_xclip, fedoras_xclip, later_xclip, signal};
+    use crate::selection_owner::SelectionNotes;
 
     fn served_once(program: &Path) {
         // Stands in for Mutter's clipboard manager, which reads each new CLIPBOARD once.
@@ -2661,7 +3067,7 @@ mod tests {
 
     #[test]
     fn a_gnome_paste_through_an_xclip_that_counts_format_queries_keeps_the_settle() {
-        // Fedora's xclip: it never names request 1 and counts TARGETS queries.
+        // It never names request 1, and has no option to tell the two apart.
         let program = later_xclip("later-xclip-paste");
         let _folder = Folder::of(&program);
         let started = Instant::now();
@@ -2693,6 +3099,39 @@ mod tests {
         let started = Instant::now();
         settle(settle_from(Some(read), None, false).as_ref());
         assert!(started.elapsed() >= PASTE_SETTLE - Duration::from_millis(5));
+        release(&program);
+    }
+
+    #[test]
+    fn a_gnome_paste_through_fedoras_xclip_ends_when_the_app_reads_it() {
+        let program = fedoras_xclip("fedora-paste");
+        let _folder = Folder::of(&program);
+        let (_, _, read, _) = observed_transaction(
+            program.to_str().unwrap(),
+            "Synthetic phrase.",
+            || {
+                // Mutter asks for the formats, then reads.
+                signal(&program, Selection::Clipboard, "query");
+                served_once(&program);
+                Ok(())
+            },
+            |_| {
+                let inserted = Instant::now();
+                let app = program.clone();
+                std::thread::spawn(move || {
+                    signal(&app, Selection::Clipboard, "query");
+                    std::thread::sleep(Duration::from_millis(40));
+                    signal(&app, Selection::Clipboard, "serve");
+                });
+                Ok(Some(inserted))
+            },
+        )
+        .unwrap();
+        let PasteRead::Read(read) = read else {
+            panic!("expected the app's read, got {read:?}")
+        };
+        // Its query for the formats, 40 ms earlier, wasn't taken for the read.
+        assert!(read.after >= Duration::from_millis(40), "{read:?}");
         release(&program);
     }
 
@@ -2898,16 +3337,43 @@ mod tests {
 
     #[test]
     fn xclip_tells_the_apps_read_on_gnome_and_only_shows_reads_on_x11() {
-        assert_eq!(reads_for(SessionKind::Wayland, "xclip"), Reads::Told);
-        assert_eq!(reads_for(SessionKind::Wayland, "wl-copy"), Reads::Unseen);
-        assert_eq!(reads_for(SessionKind::X11OrOther, "xclip"), Reads::Seen);
+        let offered = |session, helper, offers| reads_for(session, helper, || offers);
+        for offers in [false, true] {
+            assert_eq!(offered(SessionKind::Wayland, "xclip", offers), Reads::Told);
+            assert_eq!(
+                offered(SessionKind::X11OrOther, "xclip", offers),
+                Reads::Seen
+            );
+        }
+        // KDE Plasma, Sway and Hyprland let VOCO hold its copy itself.
+        assert_eq!(offered(SessionKind::Wayland, "wl-copy", true), Reads::Own);
+        assert_eq!(
+            offered(SessionKind::Wayland, "wl-copy", false),
+            Reads::Unseen
+        );
         assert_eq!(PasteRead::Unobserved.label(), "unobserved");
         assert_eq!(PasteRead::None.after_ms(), None);
     }
 
+    /// seen_transaction with the xclip stand-in `program`, as on X11.
+    fn x11_transaction(
+        program: &str,
+        text: &str,
+        before_paste: impl FnOnce() -> Result<(), InsertionError>,
+        send_keys: impl FnOnce(&SelectionOwners) -> Result<Option<Instant>, InsertionError>,
+    ) -> Result<Observed, InsertionError> {
+        seen_transaction(
+            text,
+            0,
+            || xclip_copy(program, text, || None),
+            before_paste,
+            send_keys,
+        )
+    }
+
     /// An X11 paste of `text` through the stand-in, whose keys do `keys`.
     fn x11_paste(program: &Path, keys: impl FnOnce()) -> Option<Unread> {
-        let (_, _, read, held) = seen_transaction(
+        let (_, _, read, held) = x11_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || Ok(()),
@@ -2989,7 +3455,7 @@ mod tests {
         let _folder = Folder::of(&program);
         // A clipboard manager's read before the keys isn't the app's paste.
         let unread = {
-            let (_, _, read, held) = seen_transaction(
+            let (_, _, read, held) = x11_transaction(
                 program.to_str().unwrap(),
                 "text",
                 || {
@@ -3035,7 +3501,10 @@ mod tests {
             dictation: Some("this".into()),
             app_reads,
             shell_kept: false,
+            no_app_kept: false,
             keyboard_kept: false,
+            menu_kept: false,
+            readers: Readers::UNKNOWN,
         }
     }
 
@@ -3051,7 +3520,7 @@ mod tests {
 
     /// A paste whose copy a clipboard manager read before the keys.
     fn managed_paste(program: &Path) -> Option<Unread> {
-        let (_, _, read, held) = seen_transaction(
+        let (_, _, read, held) = x11_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || {
@@ -3083,12 +3552,163 @@ mod tests {
         }
         // Stop copies that text in front of the words held back, or says that
         // it is still on the clipboard.
-        assert_eq!(delivery.unread(Some("this")), Some("Synthetic phrase."));
+        let unread = delivery.unread(Some("this")).unwrap();
+        assert_eq!(unread.text, "Synthetic phrase.");
         // The busy app gets to the keys: it has the text once, so more may go.
         served_once(&program);
         assert_eq!(held_back(delivery.hold(Some("this"), TEST_WAIT)), None);
-        assert_eq!(delivery.unread(Some("this")), None);
+        assert!(delivery.unread(Some("this")).is_none());
         release(&program);
+    }
+
+    #[test]
+    fn fedoras_xclip_holds_the_next_words_back_until_an_app_reads_the_last_ones() {
+        let program = fedoras_xclip("held-fedora");
+        let _folder = Folder::of(&program);
+        // The app asks for the formats and then hangs.
+        let paste = x11_paste(&program, || signal(&program, Selection::Clipboard, "query"));
+        let mut delivery = after(paste, AppReads::Unseen);
+        assert_eq!(
+            held_back(delivery.hold(Some("this"), TEST_WAIT)),
+            Some(HeldBack::Unread)
+        );
+        served_once(&program);
+        assert_eq!(held_back(delivery.hold(Some("this"), TEST_WAIT)), None);
+        release(&program);
+    }
+
+    /// A paste whose copy VOCO holds itself, read `early` times before its keys
+    /// by programs that read every copy, one of them the desktop's own if
+    /// `own_reads` is 1. The notes stand in for the copy's readers after that.
+    fn vocos_paste(own_reads: usize, early: usize) -> (Held, SelectionNotes) {
+        let (owners, notes) = SelectionOwners::voco(
+            [Selection::Clipboard, Selection::Primary],
+            "Synthetic phrase.",
+        );
+        let (_, _, read, held) = seen_transaction(
+            "Synthetic phrase.",
+            own_reads,
+            || Ok(owners),
+            || {
+                (0..early).for_each(|_| notes.served(0));
+                Ok(())
+            },
+            |_| Ok(Some(Instant::now())),
+        )
+        .unwrap();
+        assert_eq!(read, PasteRead::Unobserved);
+        (held.unwrap(), notes)
+    }
+
+    #[test]
+    fn on_wayland_an_apps_read_is_told_from_the_desktops_own_clipboard_managers() {
+        for (own_reads, early, refused) in [
+            // Sway or Hyprland alone, KDE Plasma with Klipper's read, and
+            // Plasma before that read.
+            (0, 0, Some(HeldBack::Unread)),
+            (1, 1, Some(HeldBack::Unread)),
+            (1, 0, Some(HeldBack::Unread)),
+            // Another manager read it too: the app may have it from there.
+            (0, 1, None),
+            (1, 2, None),
+        ] {
+            let case = format!("{own_reads} {early}");
+            let (held, notes) = vocos_paste(own_reads, early);
+            let unread = settle_from(Some(PasteRead::Unobserved), Some(held), false);
+            let mut delivery = after(unread, AppReads::Unseen);
+            let held = held_back(delivery.hold(Some("this"), TEST_WAIT));
+            assert_eq!(held, refused, "{case}");
+            // The app takes it, PRIMARY as a terminal does.
+            notes.served(1);
+            let held = held_back(delivery.hold(Some("this"), TEST_WAIT));
+            assert_eq!(held, None, "{case}");
+        }
+    }
+
+    #[test]
+    fn stop_leaves_vocos_own_copy_where_a_busy_app_got_it_and_gives_it_more_text() {
+        let directory = scratch_directory("copy-over");
+        let _folder = Folder(directory.clone());
+        // What the helpers were given for CLIPBOARD and for PRIMARY.
+        let copies = |paste: &Held, text: &str| {
+            let paths = ["clipboard", "primary"].map(|name| directory.join(name));
+            paste
+                .copy_over(text, (copy_to(&paths[0]), copy_to(&paths[1])))
+                .unwrap();
+            paths.map(|path| {
+                let copied = std::fs::read_to_string(&path).ok();
+                let _ = std::fs::remove_file(path);
+                copied
+            })
+        };
+        let all = "Synthetic phrase. And the words held back.";
+        let (paste, notes) = vocos_paste(0, 0);
+        assert_eq!(copies(&paste, all), [None, None]);
+        assert_eq!(&*notes.text(), all);
+        // Somebody copied something else: only that selection needs the words
+        // again, as a terminal may still paste them from the other.
+        notes.lost(0);
+        assert_eq!(copies(&paste, all), [Some(all.into()), None]);
+        notes.lost(1);
+        assert_eq!(copies(&paste, all), [Some(all.into()), Some(all.into())]);
+
+        // A helper's text can't change, so others copy the new one.
+        let program = fake_xclip("copy-over");
+        let _program = Folder::of(&program);
+        let paste = x11_paste(&program, || {}).unwrap().held.unwrap();
+        assert_eq!(copies(&paste, all), [Some(all.into()), Some(all.into())]);
+        release(&program);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn helpers_copy_for_voco_unless_the_compositor_may_still_take_its_own() {
+        use std::io::{Error, ErrorKind};
+        let refused = Error::from(ErrorKind::PermissionDenied);
+        assert!(left_to_helpers(&refused).is_ok());
+        let late = left_to_helpers(&Error::from(ErrorKind::TimedOut)).unwrap_err();
+        assert_eq!(late.outcome, DeliveryOutcome::Uncertain);
+        assert!(late.clipboard_changed);
+    }
+
+    #[test]
+    fn the_keys_wait_for_the_programs_that_read_every_copy_on_wayland() {
+        // Each read comes that many milliseconds after the one before.
+        let wait = |readers: &Readers, reads: &[u64]| {
+            let (owners, notes) = SelectionOwners::voco(
+                [Selection::Clipboard, Selection::Primary],
+                "Synthetic phrase.",
+            );
+            let started = Instant::now();
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    for (index, after) in reads.iter().enumerate() {
+                        std::thread::sleep(Duration::from_millis(*after));
+                        notes.served(index % 2);
+                    }
+                });
+                readers.wait(&owners);
+                started.elapsed()
+            })
+        };
+        // A dictation's first copy shows how often they read: one may read
+        // more than once, so VOCO looks for a while whatever it sees.
+        let mut readers = Readers::UNKNOWN;
+        assert!(wait(&readers, &[1]) >= READERS_LOOK);
+        // With none, the next copies lose no time; with more, they wait for all.
+        readers.learn(&vocos_paste(0, 0).0);
+        assert!(wait(&readers, &[]) < READERS_LOOK);
+        readers.learn(&vocos_paste(0, 2).0);
+        readers.learn(&vocos_paste(0, 1).0);
+        let two = wait(&readers, &[1, 20]);
+        assert!(two >= Duration::from_millis(21) && two < READERS_WAIT);
+        assert!(wait(&readers, &[1]) >= READERS_WAIT);
+        // Klipper is known to read before the first copy, and may be slow.
+        let plasma = Readers {
+            desktop: 1,
+            ..Readers::UNKNOWN
+        };
+        assert!(wait(&plasma, &[70]) >= Duration::from_millis(70));
     }
 
     #[test]
@@ -3144,7 +3764,7 @@ mod tests {
             assert_eq!(elapsed >= Duration::from_millis(200), waits, "{elapsed:?}");
             let now = if waits { AppReads::Stopped } else { app_reads };
             assert_eq!(delivery.app_reads, now);
-            assert_eq!(delivery.unread(Some("this")), None);
+            assert!(delivery.unread(Some("this")).is_none());
             release(&program);
         }
     }
@@ -3194,7 +3814,7 @@ mod tests {
             let mut delivery = after(paste, AppReads::Seen);
             let started = Instant::now();
             assert_eq!(held_back(delivery.hold(dictation, UNREAD_WAIT)), None);
-            assert_eq!(delivery.unread(dictation), None);
+            assert!(delivery.unread(dictation).is_none());
             let elapsed = started.elapsed();
             assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
         }
@@ -3221,7 +3841,54 @@ mod tests {
             let elapsed = started.elapsed();
             assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
         }
-        assert_eq!(delivery.unread(Some("this")), Some("Synthetic phrase."));
+        let unread = delivery.unread(Some("this")).unwrap();
+        assert_eq!(unread.text, "Synthetic phrase.");
+    }
+
+    #[test]
+    fn a_paste_into_an_open_menu_goes_again_only_where_nobody_can_have_it() {
+        // Whether `after` the keys somebody may have it, and whether VOCO then
+        // says that it waits.
+        type Xclip = fn(&str) -> std::path::PathBuf;
+        let paste = |xclip: Xclip, menu: bool, after: u64, what: Option<&str>| {
+            let program = xclip(&format!("menu-{menu}-{after}"));
+            let _folder = Folder::of(&program);
+            let held = x11_paste(&program, || {}).unwrap().held.unwrap();
+            let mut kept = false;
+            let taken = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(after));
+                    for selection in [Selection::Clipboard, Selection::Primary] {
+                        what.inspect(|what| signal(&program, selection, what));
+                    }
+                });
+                taken_from_menu(&held, TEST_WAIT, || Some(menu), &mut kept)
+            });
+            assert!(taken || held.keys.elapsed() >= READ_TIMEOUT);
+            release(&program);
+            (taken, kept)
+        };
+        for xclip in [fake_xclip, later_xclip, fedoras_xclip] {
+            // A plain menu takes nothing, and has closed or stays open.
+            assert_eq!(paste(xclip, false, 0, None), (false, false));
+            assert_eq!(paste(xclip, true, 0, None), (false, true));
+            // A start menu's search field does, a busy one late.
+            assert_eq!(paste(xclip, true, 20, Some("serve")), (true, false));
+            assert_eq!(paste(xclip, true, 400, Some("serve")), (true, false));
+            // Somebody copies something else: at once, and the field may have got
+            // that, or the words from there; or later, from the menu.
+            assert_eq!(paste(xclip, true, 20, Some("clear")), (true, false));
+            assert_eq!(paste(xclip, true, 400, Some("clear")), (false, true));
+        }
+        // A question for the formats takes nothing, where xclip can tell it apart.
+        for (xclip, doubt) in [
+            (fake_xclip as Xclip, false),
+            (later_xclip, true),
+            (fedoras_xclip, false),
+        ] {
+            let asked = paste(xclip, true, 30, Some("query"));
+            assert_eq!(asked, (doubt, !doubt));
+        }
     }
 
     /// The runs of a paste whose selections another program takes before the
@@ -3230,10 +3897,10 @@ mod tests {
         let program = fake_xclip(name);
         let _folder = Folder::of(&program);
         let runs = Cell::new(0);
-        let keys_free = || Ok(false);
+        let keys_free = |_| Ok(false);
         let error = copied_again(Reads::Seen, keys_free, |before_keys, again| {
             runs.set(runs.get() + 1);
-            seen_transaction(
+            x11_transaction(
                 program.to_str().unwrap(),
                 "Synthetic phrase.",
                 || {
@@ -3273,7 +3940,7 @@ mod tests {
         let (runs, held_back, copies) = runs_while_taken("persons-copy", false);
         assert_eq!(runs, 2);
         // The second run got as far as the keys, with both selections VOCO's.
-        assert_eq!(held_back, Some(HeldBack::Keyboard));
+        assert_eq!(held_back, None);
         assert_eq!(copies, "clipboard\nprimary\nclipboard\nprimary\n");
     }
 
@@ -3281,7 +3948,7 @@ mod tests {
     fn a_program_that_takes_every_copy_over_never_stops_a_paste() {
         let (runs, held_back, copies) = runs_while_taken("taken-over", true);
         assert_eq!(runs, COPIES);
-        assert_eq!(held_back, Some(HeldBack::Keyboard));
+        assert_eq!(held_back, None);
         assert_eq!(copies, "clipboard\nprimary\nclipboard\nprimary\n");
     }
 
@@ -3290,7 +3957,7 @@ mod tests {
     fn steps(reads: Reads, down: &[usize]) -> Vec<&'static str> {
         let steps = RefCell::new(Vec::new());
         let (mut waits, step) = (0, |step| steps.borrow_mut().push(step));
-        let keys_free = || {
+        let keys_free = |_| {
             step("wait");
             waits += 1;
             Ok(down.contains(&waits))
@@ -3382,14 +4049,29 @@ mod tests {
                 serde_json::json!("shell")
             );
         }
+        let menu = |told| serde_json::to_value(menu_has_keyboard(told)).unwrap();
+        assert_eq!(menu(true)["heldBack"], "menu");
+        assert!(menu(false)["heldBack"].is_null(), "VOCO says nothing yet");
         // Once the menu has closed, the words go out, and another one is waited for.
         wait_for_shell(SHELL_WAIT, states(vec![Some(false)]), &mut kept).unwrap();
         assert!(!kept);
+        // The same where no app's window has the keyboard, which the renderer
+        // words its own way. Wayland doesn't say who has it.
+        let between = states(vec![Some(true), Some(true), Some(false)]);
+        let waited = wait_for_app(SHELL_WAIT, between, &mut kept).unwrap();
+        assert!((16..1000).contains(&waited), "{waited}");
+        let error = wait_for_app(Duration::from_millis(40), || Some(true), &mut kept).unwrap_err();
+        assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+        assert_eq!(
+            serde_json::to_value(&error).unwrap()["heldBack"],
+            serde_json::json!("no-app")
+        );
+        assert_eq!(no_app_has_keyboard(true), None);
     }
 
     #[test]
     fn an_x11_clipboard_helper_that_never_starts_is_no_mutation() {
-        let error = seen_transaction(
+        let error = x11_transaction(
             "/nonexistent/voco-test-xclip",
             "text",
             || panic!("no checks run after a failed copy"),
@@ -3421,6 +4103,11 @@ mod tests {
                 !Path::new("/dev/input").exists(),
                 "Run only in a private desktop namespace"
             );
+            Self::stop_alone()
+        }
+
+        /// For a test that reaches no desktop but its own.
+        fn stop_alone() -> Self {
             let app = std::env::var("VOCO_FIXTURE_BUSY_APP").expect("the app's process");
             let app = Self(app.parse().unwrap());
             // SAFETY: kill only signals the fixture's process.
@@ -3482,6 +4169,149 @@ mod tests {
         assert!(desktop_paste_unread("this"));
         let copied = xclip(&["-selection", "clipboard", "-o"], "");
         assert_eq!(copied, "All in one phrase.");
+    }
+
+    /// Against the Sway `SWAYSOCK` names, run by scripts/test-sway-keyboard.sh. Its
+    /// foot, the process VOCO_FIXTURE_BUSY_APP, has the focus and writes what it
+    /// gets to VOCO_FIXTURE_TYPED. It pastes from the copy that was there when
+    /// the keys came, and nothing once another has its place. The script then
+    /// reads what this process leaves on the clipboard.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "Needs a headless Sway and VOCO_FIXTURE_BUSY_APP in it"]
+    fn a_terminal_that_hangs_past_stop_gets_every_word_and_the_last_outlive_voco() {
+        let _persons = crate::wayland_keyboard::another_keyboard();
+        assert!(crate::wayland_keyboard::available(), "Run only in Sway");
+        // A Klipper on the script's own session bus, which has none.
+        assert_eq!(desktop_reads(), 0);
+        let _klipper = own_session_bus_name("org.kde.klipper");
+        assert_eq!(desktop_reads(), 1);
+
+        let paste = |text: &str| {
+            let (_, _, read, held) = seen_transaction(
+                text,
+                0,
+                || vocos_copy(text),
+                || Ok(()),
+                |owners| send_paste_keys(PasteKeys::Sway, Some(owners), true),
+            )
+            .unwrap();
+            let mut delivery = delivery_slot();
+            delivery.dictation = Some("this".into());
+            delivery.last = settle_from(Some(read), held, false).map(|last| Unread {
+                dictation: Some("this".into()),
+                ..last
+            });
+        };
+        let typed = std::env::var("VOCO_FIXTURE_TYPED").expect("the app's text");
+        let arrives = |text: &str| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while std::fs::read_to_string(&typed).unwrap() != text {
+                assert!(Instant::now() < deadline, "{text:?} never arrived");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        paste("One");
+        arrives("One");
+        // Every word had gone out by Stop.
+        let busy = BusyApp::stop_alone();
+        paste(" two");
+        assert!(desktop_paste_unread("this"));
+        drop(busy);
+        arrives("One two");
+        // Some were held back.
+        let busy = BusyApp::stop_alone();
+        paste(" three");
+        assert!(copy_desktop_text(" and four", Some("this")).unwrap());
+        drop(busy);
+        arrives("One two three and four");
+        hand_over_copy();
+    }
+
+    /// Has `name` on the session bus for as long as the connection is kept.
+    #[cfg(target_os = "linux")]
+    fn own_session_bus_name(name: &str) -> webkit2gtk::gio::DBusConnection {
+        use glib::variant::ToVariant;
+        use webkit2gtk::gio;
+        let none = gio::Cancellable::NONE;
+        let bus = gio::bus_get_sync(gio::BusType::Session, none).unwrap();
+        bus.call_sync(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "RequestName",
+            Some(&(name, 0u32).to_variant()),
+            None,
+            gio::DBusCallFlags::NONE,
+            500,
+            none,
+        )
+        .unwrap();
+        bus
+    }
+
+    /// How long an X11 copy took until its keys, and how often it had asked for
+    /// the X server's owners by then: `owners` says who they are each time,
+    /// first before the copy.
+    fn x11_keys_after(program: &Path, owners: impl Fn(u32) -> [u32; 2]) -> (Duration, u32) {
+        let asked = std::cell::Cell::new(0);
+        let started = Instant::now();
+        let mut at_keys = None;
+        let owners_now = || Some(owners(asked.replace(asked.get() + 1)));
+        seen_transaction(
+            "text",
+            0,
+            || xclip_copy(program.to_str().unwrap(), "text", owners_now),
+            || Ok(()),
+            |_| {
+                at_keys = Some((started.elapsed(), asked.get()));
+                Ok(None)
+            },
+        )
+        .unwrap();
+        at_keys.unwrap()
+    }
+
+    #[test]
+    fn x11_keys_wait_until_the_server_has_both_new_owners() {
+        let program = fake_xclip("x11-late-owner");
+        let _folder = Folder::of(&program);
+        // Both helpers have reported by the second answer, but the server gets
+        // CLIPBOARD's request by the fourth and PRIMARY's by the seventh.
+        let (_, asked) = x11_keys_after(&program, |answer| match answer {
+            0..=2 => [1, 2],
+            3..=5 => [3, 2],
+            _ => [3, 4],
+        });
+        assert_eq!(asked, 7, "the keys went before the server had the copy");
+        release(&program);
+    }
+
+    #[test]
+    fn x11_keys_go_after_a_bounded_wait_for_an_owner_that_never_changes() {
+        let program = fake_xclip("x11-same-owner");
+        let _folder = Folder::of(&program);
+        let (elapsed, _) = x11_keys_after(&program, |_| [1, 2]);
+        assert!(elapsed >= X11_OWNER_WAIT, "{elapsed:?}");
+        assert!(elapsed < X11_OWNER_WAIT * 4, "{elapsed:?}");
+        release(&program);
+    }
+
+    #[test]
+    fn a_clipboard_manager_that_takes_the_copy_back_costs_x11_keys_no_wait() {
+        let program = fake_xclip("x11-manager");
+        let _folder = Folder::of(&program);
+        // It owned both before the copy and does again: it read PRIMARY, and
+        // CLIPBOARD's helper has lost its selection and is gone.
+        let (elapsed, _) = x11_keys_after(&program, |answer| {
+            if answer == 1 {
+                signal(&program, Selection::Clipboard, "clear");
+                signal(&program, Selection::Primary, "serve");
+            }
+            [1, 2]
+        });
+        assert!(elapsed < X11_OWNER_WAIT, "{elapsed:?}");
+        release(&program);
     }
 
     /// Application-delivery fixtures run this production paste against real

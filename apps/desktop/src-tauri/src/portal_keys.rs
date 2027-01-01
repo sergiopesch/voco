@@ -3,8 +3,8 @@
 //!
 //! GNOME asks once, from setup's or Settings' button; the restore token it
 //! returns lets every later session start without a dialog. A session exists
-//! only while a desktop dictation runs, because GNOME shows its remote-access
-//! icon for as long as one does.
+//! only while a desktop dictation runs, and the chord that stopped it is still
+//! down, because GNOME shows its remote-access icon for as long as one does.
 //!
 //! Where GNOME also holds the shortcut through its portal (GNOME 48 and
 //! later), the session asks for GNOME's own keyboard connection
@@ -77,6 +77,9 @@ struct Typing {
     generation: u64,
     /// GNOME closed the session (the remote-access Stop), not VOCO.
     closed_by_gnome: bool,
+    /// Its dictation ended, and it stays until then at most for the chord
+    /// that stopped it (`end_after_the_chord`).
+    closing: Option<Instant>,
 }
 
 static TYPING: Mutex<Typing> = Mutex::new(Typing {
@@ -85,6 +88,7 @@ static TYPING: Mutex<Typing> = Mutex::new(Typing {
     opening: None,
     generation: 0,
     closed_by_gnome: false,
+    closing: None,
 });
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 /// The stops GNOME's Stop asked for. The portal suite (portal_fixture.rs)
@@ -97,12 +101,17 @@ static DICTATING: AtomicBool = AtomicBool::new(false);
 /// GNOME's keyboard connection failed or reported no modifiers once, so this
 /// process stops asking.
 static NO_KEYBOARD: AtomicBool = AtomicBool::new(false);
+/// The portal hasn't answered this session's last Shift release, so it may
+/// still wait there (key_calls).
+static RELEASE_WAITS: AtomicBool = AtomicBool::new(false);
 /// The portal suite has GNOME 50's connection count as one that reports no
 /// modifiers, as an earlier GNOME's would.
 #[cfg(test)]
 static SILENT_KEYBOARD: AtomicBool = AtomicBool::new(false);
 /// How often an open session checks that a dictation still needs it.
 const IDLE_CHECK: Duration = Duration::from_secs(3);
+/// How often one that waits for a chord looks whether it came up.
+const CHORD_CHECK: Duration = Duration::from_millis(10);
 
 fn typing() -> MutexGuard<'static, Typing> {
     TYPING
@@ -434,8 +443,46 @@ fn unwatch(connection: &gio::DBusConnection) {
 /// `begin`, before the renderer reports the dictation starting.
 pub fn note_dictating(dictating: bool) {
     if DICTATING.swap(dictating, Ordering::SeqCst) && !dictating {
-        end();
+        end_after_the_chord();
     }
+}
+
+/// A dictation with nothing left to type ends within the keyboard's repeat
+/// delay of the press that stopped it. Only the session says that a chord
+/// still held then is no second press when its first repeat comes, which
+/// would start another dictation (gnome_shortcut.rs). So it stays while GNOME
+/// reports the chord down, until that repeat's time is over.
+fn end_after_the_chord() {
+    let Some(until) = crate::gnome_shortcut::first_repeat_over() else {
+        return end();
+    };
+    typing().closing = Some(until);
+    if !close_once_up(until) {
+        std::thread::spawn(move || {
+            while !close_once_up(until) {
+                std::thread::sleep(CHORD_CHECK);
+            }
+        });
+    }
+}
+
+/// Closes the session that stayed for a chord once that is up or `until` has
+/// passed. False while it still waits; a new dictation that took the session
+/// over, or another end, leaves nothing to wait for.
+fn close_once_up(until: Instant) -> bool {
+    let state = typing();
+    if state.closing != Some(until) {
+        return true;
+    }
+    let held = state
+        .keyboard
+        .as_ref()
+        .and_then(|keyboard| keyboard.modifiers_held());
+    if held == Some(true) && Instant::now() < until {
+        return false;
+    }
+    close(state);
+    true
 }
 
 /// The renderer was replaced (AGENTS.md, Delivery): the dictation it ran
@@ -481,11 +528,13 @@ pub fn begin() {
     };
     let generation = {
         let mut state = typing();
+        state.closing = None;
         if state.session.is_some() || state.opening.is_some() {
             return;
         }
         state.generation += 1;
         state.closed_by_gnome = false;
+        RELEASE_WAITS.store(false, Ordering::SeqCst);
         state.opening = Some(state.generation);
         state.generation
     };
@@ -522,14 +571,17 @@ pub fn begin() {
 /// The dictation ended, or the screen locked, or VOCO quits: close the
 /// session, so GNOME's remote-access icon goes.
 pub fn end() {
-    let session = {
-        let mut state = typing();
-        state.generation += 1;
-        state.opening = None;
-        // Dropped here: the connection closes with its session.
-        state.keyboard = None;
-        state.session.take()
-    };
+    close(typing());
+}
+
+fn close(mut state: MutexGuard<'_, Typing>) {
+    state.generation += 1;
+    state.opening = None;
+    state.closing = None;
+    // Dropped here: the connection closes with its session.
+    state.keyboard = None;
+    let session = state.session.take();
+    drop(state);
     if let Some(session) = session {
         portal::spawn(move |connection| {
             unwatch(connection);
@@ -628,6 +680,19 @@ pub(crate) fn has_keyboard() -> bool {
     typing().keyboard.is_some()
 }
 
+/// A dictation's session whose keyboard connection is `keyboard`, for the
+/// tests of what its reports decide. It never reaches GNOME, and the next end
+/// drops it.
+#[cfg(test)]
+pub(crate) fn dictate_with_for_test(keyboard: Arc<Eis>) {
+    DICTATING.store(true, Ordering::SeqCst);
+    typing().keyboard = Some(keyboard);
+}
+
+/// The tests that hold a typing session run one at a time.
+#[cfg(test)]
+pub(crate) static TYPING_IN_USE: Mutex<()> = Mutex::new(());
+
 /// The portal suite runs GNOME 50 three ways: with the keyboard connection,
 /// as a GNOME that offers none, and as one whose connection reports no
 /// modifiers.
@@ -646,22 +711,57 @@ pub fn paste() -> Result<Instant, PortalPasteError> {
     }
     let connection = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
         .map_err(|error| PortalPasteError::NoMutation(error.to_string()))?;
-    key(&connection, &session, KEY_LEFTSHIFT, true).map_err(|error| {
+    key_calls(KEY_LEFTSHIFT, &RELEASE_WAITS, |code, pressed| {
+        key(&connection, &session, code, pressed)
+    })
+}
+
+/// That gesture through `key`, one of the portal's own calls for each key.
+fn key_calls(
+    shift: i32,
+    release_waits: &AtomicBool,
+    key: impl Fn(i32, bool) -> Result<(), String>,
+) -> Result<Instant, PortalPasteError> {
+    let refused = |error: String| {
         PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
+    };
+    let release = || {
+        let released = key(shift, false);
+        release_waits.store(released.is_err(), Ordering::SeqCst);
+        released
+    };
+    if release_waits.load(Ordering::SeqCst) {
+        // An earlier paste's release can still wait at the portal, which might
+        // take it after this paste's press: Insert would go without Shift, and
+        // the words would count as typed. Once this one is answered, that one
+        // is done too.
+        release().map_err(refused)?;
+        std::thread::sleep(KEY_GAP);
+    }
+    key(shift, true).map_err(|error| {
+        // A press the portal didn't answer in time still goes out once the
+        // portal runs again, so Shift is released here too. The portal takes
+        // calls that waited together in any order: once it answers, the
+        // release goes again, and is then sure to come after the press.
+        if release().is_ok() {
+            std::thread::sleep(KEY_GAP);
+            let _ = release();
+        }
+        refused(error)
     })?;
     let uncertain = |error: String| {
-        let _ = key(&connection, &session, KEY_LEFTSHIFT, false);
+        let _ = release();
         PortalPasteError::Uncertain(format!(
             "VOCO's paste keys may not have reached the app: {error}. Automatic typing stopped."
         ))
     };
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, KEY_INSERT, true).map_err(uncertain)?;
+    key(KEY_INSERT, true).map_err(uncertain)?;
     let inserted = Instant::now();
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, KEY_INSERT, false).map_err(uncertain)?;
+    key(KEY_INSERT, false).map_err(uncertain)?;
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, KEY_LEFTSHIFT, false).map_err(uncertain)?;
+    key(shift, false).map_err(uncertain)?;
     Ok(inserted)
 }
 
@@ -703,6 +803,9 @@ mod tests {
 
     #[test]
     fn a_replaced_renderer_ends_the_dictation_and_its_session() {
+        let _in_use = TYPING_IN_USE
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
         note_dictating(true);
         let before = typing().generation;
         renderer_replaced();
@@ -712,6 +815,83 @@ mod tests {
             "a session opening now is closed"
         );
         assert!(typing().session.is_none());
+    }
+
+    #[test]
+    fn a_shift_press_the_portal_answers_too_late_is_released_after_it() {
+        const SHIFT: i32 = KEY_LEFTSHIFT;
+        // The portal's calls that get no answer in time, the calls made, and
+        // whether a release may still wait there: the release goes twice, but
+        // not to a portal that still answers none.
+        for (unanswered, expected, waits) in [
+            (
+                &[1][..],
+                &[(SHIFT, true), (SHIFT, false), (SHIFT, false)][..],
+                false,
+            ),
+            (&[1, 2], &[(SHIFT, true), (SHIFT, false)], true),
+            (
+                &[1, 3],
+                &[(SHIFT, true), (SHIFT, false), (SHIFT, false)],
+                true,
+            ),
+        ] {
+            let release_waits = AtomicBool::new(false);
+            let calls = std::cell::RefCell::new(Vec::new());
+            let failure = key_calls(SHIFT, &release_waits, |code, pressed| {
+                calls.borrow_mut().push((code, pressed));
+                if unanswered.contains(&calls.borrow().len()) {
+                    return Err("Timeout was reached".into());
+                }
+                Ok(())
+            })
+            .unwrap_err();
+            // Without an Insert nothing was typed, so the text can go again.
+            assert!(
+                matches!(failure, PortalPasteError::NoMutation(_)),
+                "{failure:?}"
+            );
+            assert_eq!(calls.into_inner(), expected);
+            assert_eq!(release_waits.into_inner(), waits);
+        }
+    }
+
+    #[test]
+    fn a_paste_waits_for_the_shift_release_that_got_no_answer() {
+        const SHIFT: i32 = KEY_LEFTSHIFT;
+        const INSERT: i32 = KEY_INSERT;
+        let release_waits = AtomicBool::new(false);
+        let paste = |answered: bool| {
+            let calls = std::cell::RefCell::new(Vec::new());
+            let pasted = key_calls(SHIFT, &release_waits, |code, pressed| {
+                calls.borrow_mut().push((code, pressed));
+                answered
+                    .then_some(())
+                    .ok_or_else(|| "Timeout was reached".into())
+            });
+            if !answered {
+                assert!(
+                    matches!(pasted, Err(PortalPasteError::NoMutation(_))),
+                    "{pasted:?}"
+                );
+            } else {
+                pasted.unwrap();
+            }
+            calls.into_inner()
+        };
+        let gesture = [
+            (SHIFT, true),
+            (INSERT, true),
+            (INSERT, false),
+            (SHIFT, false),
+        ];
+        // The portal answers neither the press nor its release.
+        assert_eq!(paste(false), [(SHIFT, true), (SHIFT, false)]);
+        // That release can still wait there, and would let up a new press
+        // before Insert, so no press goes out until one is answered.
+        assert_eq!(paste(false), [(SHIFT, false)]);
+        assert_eq!(paste(true), [&[(SHIFT, false)][..], &gesture].concat());
+        assert_eq!(paste(true), gesture);
     }
 
     #[test]

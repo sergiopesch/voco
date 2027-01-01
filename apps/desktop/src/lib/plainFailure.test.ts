@@ -9,7 +9,9 @@ const reasons = [...recorder.matchAll(/\bfail\(\w+, ?"([^"]+)"/g)].map((match) =
 const generic = microphoneFailure("a reason nobody has met");
 
 it("never shows a person the recorder's own name for a failure", () => {
-  expect(reasons).toContain("source-removed");
+  // One written in another way would pass unseen.
+  expect(reasons).toHaveLength([...recorder.matchAll(/\bfail\(\w+,/g)].length);
+  for (const reason of ["source-removed", "stream-failed", "computer-slept"]) expect(reasons).toContain(reason);
   expect(reasons.filter((reason) => microphoneFailure(reason) === reason)).toEqual([
     "VOCO couldn't verify the selected microphone. Choose it again in Settings.",
     "The sound server couldn't provide the required audio format (16-bit stereo at 44,100 Hz). Try another input in Settings.",

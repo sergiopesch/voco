@@ -113,7 +113,7 @@ pub(crate) fn url_for_this_installation(desktop: &str, session: &str) -> String 
     let install = Install::of(
         crate::confinement::is_snap(),
         executable.as_deref(),
-        crate::update_install::package_kind(),
+        crate::update_verify::PackageKind::of_this_system(),
     );
     url(env!("CARGO_PKG_VERSION"), install, desktop, session)
 }

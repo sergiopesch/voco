@@ -23,6 +23,7 @@ LOOKS = {
     "1024x768": (None, None, "1024x768", 1),
     "1024x600": (None, None, "1024x600", 1),
     "800x600": (None, None, "800x600", 1),
+    "1366x768": (None, None, "1366x768", 1),
     "1920x1080-200": (None, None, "1920x1080", 2),
 }
 DEFAULT = ["large-text-125", "large-text-150", "high-contrast", "no-animations", "1024x768", "800x600", "1920x1080-200"] + (["1024x600"] if L.SESSION == "x11" else []) + (["dark"] if GNOME else [])
@@ -32,10 +33,15 @@ def fits(label, nodes):
     """Is the whole window on the screen, and does any control reach past the window's sides?"""
     f = C.frame(nodes); w = C.voco_window(C.state()) if L.SESSION == "x11" else None
     if not f: return L.check(f"{label}: the window is known to assistive technology", False, C.surface(nodes))
-    size = (f[2] * C.SCALE, f[3] * C.SCALE)
+    # On GNOME X11 the frame assistive technology tells of is a title bar higher than the window, so there the X server is asked.
+    size = (w["w"], w["h"]) if w else (f[2] * C.SCALE, f[3] * C.SCALE)
     if w: place = (w["x"], w["y"], w["w"], w["h"]); on = w["x"] >= 0 and w["y"] >= 0 and w["x"] + w["w"] <= C.W and w["y"] + w["h"] <= C.H
     else: place = None; on = size[0] <= C.W and size[1] <= C.H - 30 * C.SCALE
-    L.check(f"{label}: the whole window is on the screen", on, f"window {f[2]}x{f[3]} at scale {C.SCALE} ({size[0]}x{size[1]} pixels{', at ' + str(place) if place else ''}) on a {C.W}x{C.H} screen")
+    L.check(f"{label}: the whole window is on the screen", on, f"window {size[0]}x{size[1]} pixels at scale {C.SCALE}{', at ' + str(place) if place else ''} on a {C.W}x{C.H} screen")
+    if C.surface(nodes) == "settings":
+        # Never squeezed: its own 1040x760, or as much of it as the screen has beside a panel.
+        want = (min(C.PANEL[0] * C.SCALE, C.W) - 4, min(C.PANEL[1] * C.SCALE, C.H - 100 * C.SCALE) - 4); L.check(f"{label}: it has the size it asks for, or the screen's", size[0] >= want[0] and size[1] >= want[1], f"{size} where at least {want} fits")
+        if C.SCALE == 1 and "large-text" not in label: L.check(f"{label}: the page shows its top", C.at_top(nodes) is True, C.at_top(nodes))
     wide = [(n["role"], n["name"][:30], n["in"]) for n in C.controls(nodes) if n.get("in") and n["in"][2] > 0 and (n["in"][0] < 0 or n["in"][0] + n["in"][2] > f[2] + 1)]
     L.check(f"{label}: no control reaches past the window's sides", not wide, wide[:8])
     low = [(n["name"][:30], n["in"]) for n in C.controls(nodes) if n.get("in") and n["in"][3] > 0 and n["in"][1] + n["in"][3] > f[3] + 1]

@@ -180,6 +180,8 @@ impl Eis {
         };
         device.start_emulating(link.connection.serial(), sequence);
         key(KEY_LEFTSHIFT, ei::keyboard::KeyState::Press).map_err(|error| {
+            // A press the socket had no room for goes out with the next keys.
+            let _ = key(KEY_LEFTSHIFT, ei::keyboard::KeyState::Released);
             PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
         })?;
         let uncertain = |error: String| {
@@ -222,6 +224,14 @@ impl Eis {
         // Every key is out and released; a failure here loses nothing.
         let _ = link.connection.flush();
         Ok(inserted)
+    }
+}
+
+#[cfg(test)]
+impl Eis {
+    /// GNOME's next report of the modifiers that are down, without a GNOME.
+    pub(crate) fn report_for_test(&self, depressed: u32) {
+        note_modifiers(&mut self.shared.state(), depressed, Instant::now());
     }
 }
 

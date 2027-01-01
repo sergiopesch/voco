@@ -221,12 +221,13 @@ def together(times=4):
     stub(True)
     try:
         # Two helpers at once: the second clears the staging folder the first one's package manager is reading from.
-        gone = 0; both = ""
+        gone = refused = 0; both = ""
         for i in range(times):
             L.sh("echo 6 > /root/stub.sleep; : > /root/stub.log; rm -f /root/h?.out")
             L.sh(f"(cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h1.out 2>&1; echo status=$? >> /root/h1.out) & for i in $(seq 120); do grep -q installing /root/h1.out && break; sleep .25; done; sleep 1; (cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h2.out 2>&1; echo status=$? >> /root/h2.out) & wait", timeout=300)
-            both = L.sh("cat /root/stub.log; echo --; tail -3 /root/h1.out; echo --; tail -3 /root/h2.out")[1]; gone += "GONE" in both; L.log(f"two helpers at once, {i + 1} of {times}:", both[-400:])
+            both = L.sh("cat /root/stub.log; echo --; tail -3 /root/h1.out; echo --; tail -3 /root/h2.out")[1]; gone += "GONE" in both; refused += "another VOCO update is still running" in both.split("--")[-1] and "status=10" in both.split("--")[-1]; L.log(f"two helpers at once, {i + 1} of {times}:", both[-400:])
         L.check(f"two helpers at once, {times} times: neither takes the other's staged package away", not gone, f"taken away {gone} of {times} times; the last: {both[-600:]}")
+        L.check(f"two helpers at once, {times} times: the second is refused, and says that another update is still running", refused == times, f"{refused} of {times}; the last: {both[-500:]}")
         # A helper killed while the package manager works leaves its copy of the package behind.
         L.sh("echo 20 > /root/stub.sleep; rm -f /root/h3.out")
         L.sh(f"(cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h3.out 2>&1 &) ; for i in $(seq 60); do grep -q installing /root/h3.out && break; sleep .5; done; sleep 1; pkill -KILL -f '^{HELPER} '; pkill -f '[s]leep 20'; sleep 1", timeout=120)
@@ -256,22 +257,37 @@ print("parent leaves; helper", p.pid, flush=True); os._exit(0)
 '''
 
 
+HOOK = "/etc/apt/apt.conf.d/98lab-hook"
+
+
 def parent_dies(delays):
+    """The guide: "If you quit VOCO after giving the password, the installation still finishes." APT's hooks count too, such as
+    apt-listchanges of Debian's standard system: APT gives them back the signal that ends a program whose output nobody reads."""
     L.sh("cat > /root/parent.py", stdin=PARENT)
-    for delay in delays:
-        if not C.installed(OLD) and not put_earlier(): return
-        rc, out = L.sh(f"python3 /root/parent.py {HELPER} {GOOD} {V} {UID[0]} {delay}", timeout=300)
-        for i in range(90):
-            if L.sh(f"pgrep -x 'apt-get|dpkg|dnf|dnf5|rpm' >/dev/null || pgrep -f '^{HELPER} ' >/dev/null")[0] != 0: break
-            time.sleep(2)
-        now = C.state(); audit = L.sh("dpkg --audit 2>&1 | head -6; ls /var/lib/dpkg/updates 2>/dev/null | head -3" if C.APT else "rpm -q voco 2>&1; dnf check 2>&1 | tail -4", timeout=300)[1]
-        fine = C.installed(V) or C.installed(OLD)
-        L.check(f"the program that asked for the update dies {delay}s into the installation: VOCO is left installed, old or new, and the package manager in order", fine and C.health(f"parent gone after {delay}s"),
-                f"VOCO: {now!r}; staging {staged()!r}; still running: {L.sh('pgrep -a -x apt-get; pgrep -a -x dpkg; pgrep -a -x dnf5')[1]!r}\n{audit[-500:]}")
-        L.note(f"parent gone after {delay}s: what a person finds", f"VOCO {now!r}; voco --version: {L.me('voco --version 2>&1')[1][-80:]!r}; staging {staged()!r}")
-        if not fine or not C.health("mend"):
-            L.sh("dpkg --configure -a 2>&1 | tail -3; apt-get install -f -y 2>&1 | tail -3" if C.APT else "dnf remove -y --duplicates 2>&1 | tail -3; dnf reinstall -y voco 2>&1 | tail -3", quiet=False, timeout=900)
-        L.sh(f"rm -rf {STAGING}")
+    if C.APT: L.note("the APT hooks of this computer", L.sh("apt-config dump | grep -iE 'Pre-Install-Pkgs|(Pre|Post)-Invoke' | head -20")[1])
+    try:
+        for delay in delays: one_parent(delay, "")
+        if C.APT:
+            L.sh(f"printf '#!/bin/sh\\nfor i in 1 2 3 4 5; do echo Reading changelogs; sleep .2; done\\n' > /root/hook.sh; chmod 755 /root/hook.sh; cat > {HOOK}", stdin='DPkg::Pre-Install-Pkgs { "/root/hook.sh || test $? -lt 10"; };\n')
+            for delay in (.3, 1): one_parent(delay, ", with an APT hook that prints")
+    finally: L.sh(f"rm -f {HOOK}")
+
+
+def one_parent(delay, how):
+    if not C.installed(OLD) and not put_earlier(): return
+    rc, out = L.sh(f"python3 /root/parent.py {HELPER} {GOOD} {V} {UID[0]} {delay}", timeout=300)
+    for i in range(90):
+        if L.sh(f"pgrep -x 'apt-get|dpkg|dnf|dnf5|rpm' >/dev/null || pgrep -f '^{HELPER} ' >/dev/null")[0] != 0: break
+        time.sleep(2)
+    now = C.state(); audit = L.sh("dpkg --audit 2>&1 | head -6; ls /var/lib/dpkg/updates 2>/dev/null | head -3" if C.APT else "rpm -q voco 2>&1; dnf check 2>&1 | tail -4", timeout=300)[1]
+    fine = C.installed(V) or C.installed(OLD)
+    L.check(f"the program that asked for the update dies {delay}s into the installation{how}: VOCO is left installed, old or new, and the package manager in order", fine and C.health(f"parent gone after {delay}s"),
+            f"VOCO: {now!r}; staging {staged()!r}; still running: {L.sh('pgrep -a -x apt-get; pgrep -a -x dpkg; pgrep -a -x dnf5')[1]!r}\n{audit[-500:]}")
+    L.check(f"the program that asked for the update dies {delay}s into the installation{how}: the update finishes all the same", C.installed(V), f"VOCO: {now!r}\n" + (L.sh("tail -8 /var/log/apt/history.log")[1] if C.APT else ""))
+    L.note(f"parent gone after {delay}s{how}: what a person finds", f"VOCO {now!r}; voco --version: {L.me('voco --version 2>&1')[1][-80:]!r}; staging {staged()!r}")
+    if not fine or not C.health("mend"):
+        L.sh("dpkg --configure -a 2>&1 | tail -3; apt-get install -f -y 2>&1 | tail -3" if C.APT else "dnf remove -y --duplicates 2>&1 | tail -3; dnf reinstall -y voco 2>&1 | tail -3", quiet=False, timeout=900)
+    L.sh(f"rm -rf {STAGING}")
 
 
 def locked():

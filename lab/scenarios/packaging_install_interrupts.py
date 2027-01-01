@@ -2,7 +2,7 @@
 moments spread across the package's installation, each time over 2026.0.81. After each one the installer is simply run
 again, as a person would, and must finish the job with no other command. What each one leaves of the 670 MB download in
 /tmp is counted. Any package will do: it puts 2026.0.81 in place itself."""
-import time
+import re, time
 import vmlib as L
 from scenarios import packaging_common as C
 from scenarios.packaging_install_faults import UNPACKING
@@ -11,11 +11,12 @@ AFTER = False
 # What happens, how many seconds into the package's setup, and whether the terminal is a dumb one, where APT prints for itself.
 PLAN = (("hangup", 1, False), ("ctrl_c", .3, True), ("hangup", 4, False), ("term", 2, False), ("hangup", 6, False), ("ctrl_c", 3.5, False),
         ("hangup", 2.5, True), ("term", 5, True), ("hangup", 3, False), ("ctrl_c", 6, True), ("hangup", 8, False), ("term", .1, False))
+CODES = {"ctrl_c": 130, "term": 143}
 BUSY = "pgrep -x 'apt-get|dpkg|dnf|dnf5|rpm'"
 
 
 def run(P):
-    C.setup(); C.mend(); path = C.fetch_release(C.EARLIER); n = int(P.get("times", 6)); finished = tried = 0; rows = []; kept = {}
+    C.setup(); C.mend(); path = C.fetch_release(C.EARLIER); n = int(P.get("times", 6)); finished = tried = 0; rows = []; kept = {}; codes, lies = [], []
     for i, (kind, delay, plain) in enumerate(PLAN[:n]):
         L.log(f"── interruption {i + 1} of {n}: {kind} {delay}s into the package's setup")
         L.quit_voco(); L.me("pkill -9 -f stream_worker.py; true"); rc, out = C.pm(path)
@@ -31,6 +32,9 @@ def run(P):
         again = C.installer(f"the installer again after {kind} at {delay}s", timeout=700, quiet=True)
         ok = again.status == 0 and C.installed()
         finished += ok; rows.append(f"{kind} at {delay}s{' plain' if plain else ''}: landed={landed} status={r.status} left {state!r} {broken[:80]!r}, megabytes in /tmp: {left or 'none'} -> again status={again.status} {C.state()!r}")
+        whole = state == f"ii {C.RELEASED}" + ("" if C.APT else "-1"); said = re.search(r"Installation failed|could not install", r.text) is not None
+        if kind != "hangup" and (r.status != CODES[kind] and not (r.status == 0 and whole)): codes.append(f"{kind} at {delay}s{' plain' if plain else ''}: status {r.status}, VOCO {state!r}")
+        if kind != "hangup" and whole and said: lies.append(f"{kind} at {delay}s{' plain' if plain else ''}: VOCO {state!r}, and it said {r.tail(260)!r}")
         L.log(rows[-1])
         if not ok:
             L.check(f"after {kind} {delay}s into the package's setup, running the installer again finishes the job", False, f"first run: status={r.status}, left {state!r} {broken[-200:]}\nsecond run: status={again.status}, {C.state()!r}\n{again.tail(900)}")
@@ -38,6 +42,9 @@ def run(P):
     L.check(f"{n} interruptions of the installation: running the installer again finished the job every time", finished == n, f"{finished} of {n}\n" + "\n".join(rows))
     left = {k: f"{sum(x != 'nothing' for x in v)} of {len(v)}: {v}" for k, v in kept.items()}
     L.check(f"{tried} interruptions of the installation: none leaves its 670 MB download in /tmp", not any(x != "nothing" for v in kept.values() for x in v), str(left))
+    asked = sum(k != "hangup" for k, *_ in PLAN[:n])
+    L.check(f"{asked} times Ctrl+C or TERM: the status is the page's 130 or 143, or 0 where the package manager went on and VOCO is installed", not codes, "\n".join(codes) or "every time")
+    L.check(f"{asked} times Ctrl+C or TERM: it never says that VOCO couldn't be installed when it was", not lies, "\n".join(lies) or "never")
     L.note("the interruptions, one by one", "\n".join(rows))
     C.health("after the interruptions")
     if not C.installed(): C.pm(C.fetch_release(C.RELEASED))

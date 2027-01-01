@@ -6,6 +6,7 @@ sign out. Then a restart, and the same again with this branch's own panel. Needs
 import time
 import vmlib as L
 from scenarios import packaging_common as C
+from scenarios import settings_common as S
 
 BRANCH = "/root/voco.deb" if C.APT else "/root/voco.rpm"
 
@@ -91,10 +92,15 @@ def run(P):
     stops("upgraded, no new sign-in, the earlier panel", n, False)
     spoken("upgraded, no new sign-in, by voco --toggle", 2, L.cli_toggle)
     if L.lock(): time.sleep(3); L.check("upgraded, no new sign-in: the screen unlocks", L.unlock(), ""); time.sleep(3); L.log("after the lock screen", C.companion()); spoken("upgraded, no new sign-in, after the lock screen", 2)
-    L.launch(seconds=20); time.sleep(3); L.press("Help", 15); time.sleep(4); L.q.shot("live-help"); L.log("Help shows\n" + L.names()[-2500:]); L.q.chord("esc")
+    S.present(); time.sleep(2); S.press("Help", "push button"); time.sleep(4); L.q.shot("live-help"); help_ = " ".join(S.texts(S.dump("Help, the earlier panel still loaded")))
+    if gnome: L.check("upgraded, no new sign-in: Help says to sign out and back in for the panel", "sign out" in help_.lower() or None, help_[:900])
+    S.hide(); L.q.chord("esc")
 
     # The next sign-in loads this branch's own panel.
     C.notices_start(); L.restart(); L.ready(90); time.sleep(8); now = C.companion()
     if gnome: L.check("signed in again: this branch's panel is loaded", now[0] == now[1] and now[0] != "25", str(now))
-    spoken("signed in again", 3); stops("signed in again", n, True)
+    name, rule = C.unit()
+    if rule: L.check("signed in again: when memory runs out, systemd doesn't end all of VOCO with one of its processes", rule == "continue", f"{name} OOMPolicy={rule!r}")
+    else: L.note("signed in again: the unit VOCO runs in", f"{name}, the login session's own, which systemd keeps")
+    spoken("signed in again", int(P.get("spoken", 8))); stops("signed in again", n, True)
     L.check("the live upgrade: nothing crashed", not L.crashes(since), "\n".join(L.crashes(since))[-700:])

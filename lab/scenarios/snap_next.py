@@ -8,7 +8,7 @@ press after a start. The desktops are installed and signed in to by desktops_nex
 Params: steps, a list of {"desktop", "session", "parts", and the parts' own}."""
 import time
 import vmlib as L
-from scenarios import desktops_next as N, snap_lib as S, toggle_lib as T, snap_click, snap_elsewhere, snap_end, snap_first, snap_lock, snap_many, snap_plugs, snap_rude, snap_stall
+from scenarios import desktops_next as N, snap_lib as S, toggle_lib as T, snap_click, snap_elsewhere, snap_end, snap_first, snap_lock, snap_many, snap_plugs, snap_refresh, snap_rude, snap_stall
 
 AFTER = False   # each part asks the questions after it itself
 
@@ -46,6 +46,26 @@ def changed():
     L.close_terminal()
 
 
+HOLD = """import ctypes, sys, time
+# Another program's hold on Super+X in an X11 session, as a desktop's own shortcut or a launcher has it, for so many seconds.
+x = ctypes.CDLL("libX11.so.6"); x.XOpenDisplay.restype = ctypes.c_void_p; x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]; x.XDefaultRootWindow.restype = ctypes.c_ulong
+x.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]; x.XGrabKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_int]; x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+d = x.XOpenDisplay(None); root = x.XDefaultRootWindow(d); key = x.XKeysymToKeycode(d, 0x78)
+for extra in (0, 2, 16, 18): x.XGrabKey(d, key, 64 | extra, root, 0, 1, 1)   # with Caps Lock and Num Lock in any state
+x.XSync(d, 0); print("held", flush=True); time.sleep(float(sys.argv[1]))
+"""
+
+
+def taken():
+    """Another program holds Super+X when the snap starts, and lets go of it later: VOCO must take it then by itself."""
+    if L.DE == "gnome": return L.note("Super+X held by another program", "on GNOME its own entry for VOCO holds the keys too, so this is asked elsewhere")
+    if not L.open_terminal(): return
+    L.quit_voco(); time.sleep(1.5); L.me("cat > ~/lab-hold.py", stdin=HOLD); L.app("python3 /home/tester/lab-hold.py 75", "lab-hold"); time.sleep(2); held = L.me("systemctl --user is-active lab-hold")[1].strip(); t, began = S.clock(), time.monotonic()
+    S.start_traced(); L.q.click(640, 420); time.sleep(.5); L.toggle(); time.sleep(2); early = L.recording(); S.rest(); told = S.notes(t); L.log("while the other program holds the keys:", held, L.voco_log(6), told)
+    time.sleep(max(0, 82 - (time.monotonic() - began))); got, ref, live = L.dictate(L.terminal_text, L.SHORT)
+    L.check("Super+X held by another program as VOCO started: VOCO takes it within seconds of its release", held == "active" and live and L.good(ref, got), f"the other program ran={held} while it held them a press dictated={early} told={told}; after: live={live} got={got!r}\n{L.voco_log(8)}"); S.rest(); L.close_terminal()
+
+
 def after_sleep():
     if not L.open_terminal(): return
     snap_rude.sleep(); L.close_terminal()
@@ -75,7 +95,7 @@ def there(step):
     if not pid: L.start_voco()
     L.ready(90); time.sleep(8); S.on_path(); S.notes_start(); S.start_traced()
     L.me("voco --check-desktop-input; echo check-desktop-input=$?; pactl info | grep 'Server Name'", quiet=False)
-    parts = {"dictates": lambda: None, "presses": lambda: presses(12), "changed": changed, "plugs": lambda: snap_plugs.run({"lock": False}), "lock": lambda: snap_lock.run({"without": step.get("locks", 3)}),
+    parts = {"dictates": lambda: None, "presses": lambda: presses(12), "changed": changed, "taken": taken, "refresh": lambda: snap_refresh.run(step.get("refresh", {"held": False, "rest": 1, "middle": 2})), "plugs": lambda: snap_plugs.run({"lock": False}), "lock": lambda: snap_lock.run({"without": step.get("locks", 3)}),
              "snapd": lambda: snap_stall.run({"frozen": [], "gone": False, "restarts": 1}), "end": lambda: snap_end.run(step.get("end", {})), "rude": lambda: endings(2), "sleep": after_sleep,
              "first": lambda: snap_first.run({"times": 1}), "many": lambda: snap_many.run({"quick": 40, "spoken": 10}), "click": lambda: snap_click.run({"running": 4, "cold": 2})}
     for name in step.get("parts", ["dictates", "presses", "end"]):

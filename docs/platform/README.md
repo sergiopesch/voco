@@ -65,7 +65,7 @@ system and GNOME version it ran on.
 | --- | --- | --- |
 | Source and package checks | Unit tests; the package scripts' tests; the installer's APT and DNF steps against stand-in package managers; the package verifiers | Hosted CI on Ubuntu 24.04, for every change. For each release, both verifiers run on the signing computer, the RPM's against the Debian package. |
 | Dependencies and speech runtime | VOCO's package dependencies, installed by the system's own package names, then the speech runtime, IBus and worker protocol tests and the Nemotron accuracy baseline on that system's Python | Hosted CI, in Debian 13 and Fedora 44 containers, for every change. No package is built or installed there. |
-| Isolated desktop sessions | The app, the GNOME companion and real apps in private Xvfb, headless Weston and GNOME Shell sessions, with synthetic audio | Hosted CI, for every change: nested GNOME 46 on Ubuntu 24.04, the companion on headless GNOME 50 on Ubuntu 26.04 and GNOME 51 in a Fedora 45 container, and the snap's portal code on GNOME 50. The companion's harness also runs GNOME 48 nested on a computer that has it. |
+| Isolated desktop sessions | The app, the GNOME companion and real apps in private Xvfb, headless Weston and GNOME Shell sessions, with synthetic audio | Hosted CI, for every change: the desktop suites on nested GNOME 46 on Ubuntu 24.04, the companion on headless GNOME 46, on GNOME 50 on Ubuntu 26.04 and on GNOME 51 in a Fedora 45 container, and the snap's portal code on GNOME 50. The companion's harness also runs GNOME 48 on a computer that has it. |
 | Native installation | Installing the package with APT or DNF, then `voco --check-desktop-input`. On Fedora 44 also the speech worker and removal, with SELinux enforcing; none of these steps raises a denial. | For each release, the Debian package on the signing computer and the RPM on Fedora 44 |
 | Physical audio and real sessions | The [manual acceptance](../testing/README.md#manual-acceptance) check: a physical microphone, dictation into real apps, the tray or the panel | A Linux desktop, before each release |
 
@@ -103,7 +103,7 @@ it never touches a service that someone else set up.
 | | Wayland | X11 |
 | --- | --- | --- |
 | Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
-| Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME and Cinnamon | `xclip` |
+| Clipboard | VOCO itself on KDE Plasma, Sway and Hyprland, with `wl-copy` for what you copy and where the compositor has no data-control protocol; `xclip` through XWayland on GNOME and Cinnamon | `xclip` |
 | Paste keys | The GNOME companion while it's attached (version 17 and later); on Hyprland, Hyprland itself; in Sway, a keyboard VOCO makes in Sway; otherwise VOCO's virtual keyboard through `/dev/uinput`. The snap uses GNOME's RemoteDesktop portal | VOCO's own connection to the X server, through XTEST |
 | Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
 
@@ -118,12 +118,15 @@ On Wayland, VOCO sends the keys through its
 [virtual keyboard](#wayland-paste-keys), except where the GNOME companion,
 Hyprland or Sway sends them for it. On X11 it sends them through the
 X server's XTEST extension, on its own connection, and reads the held
-modifiers once more just before Insert. Where your layout gives the left Shift
+modifiers once more just before them. Where your layout gives the left Shift
 another job, such as switching layouts, it uses the right one.
 
 On GNOME and Cinnamon under Wayland with `DISPLAY` set, the clipboard goes
 through `xclip` and XWayland, because they lack the data-control protocol and
-`wl-copy` would need a temporary window that takes focus.
+`wl-copy` would need a temporary window that takes focus. On KDE Plasma, Sway
+and Hyprland VOCO holds the clipboard itself while it runs, which shows it
+whether an app has taken your words, and gives it to `wl-copy` when you quit
+VOCO.
 
 Desktop dictation starts only when [desktop input](#check-desktop-input) is
 ready. Otherwise VOCO notifies "Dictation setup incomplete" with the reason, the
@@ -247,6 +250,13 @@ never changed. A grab that takes only an Alt chord's letter, as the companion's
 and GNOME's keyboard shortcuts do, leaves the focused app seeing Alt pressed and
 released alone, so Firefox, Thunderbird, LibreOffice and VS Code open their menu
 bar and it takes the pastes that follow. A lone Super opens nothing in an app.
+
+GNOME 46 shows each key to the input method before its own shortcuts. Under a
+layout without Latin letters, such as Russian or Greek, that types Super+X into
+the focused field instead of running GNOME's shortcut. The companion shows the
+input method a Latin X there, which it leaves alone. Without it, as in the snap on Ubuntu
+24.04, a Super shortcut with a letter does nothing while a field has the keyboard
+in such a layout; Alt+D does. GNOME 48 and later have no such fault.
 
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |
@@ -400,8 +410,9 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   interface that allows it. With a screen reader install the `.deb`, which isn't
   confined and gives it every control.
 - On GNOME, apps that inhibit system shortcuts, such as virtual machines and
-  remote desktops, receive the companion's chord. In Shell menus and dialogs it
-  does nothing.
+  remote desktops, receive the companion's chord. In the Shell's own dialogs the
+  chord only stops a dictation, and without the companion the shortcut that the
+  snap keeps in GNOME's settings does nothing in the Shell's menus and dialogs.
 - The companion supports GNOME 46, 48, 50 and 51, and `voco --check-panel` reports
   other versions as unsupported. Elsewhere VOCO uses the tray, which on GNOME
   needs an AppIndicator extension. Debian 13 and Fedora 44 don't turn one on.

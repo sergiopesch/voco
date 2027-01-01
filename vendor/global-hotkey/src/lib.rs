@@ -132,6 +132,14 @@ impl GlobalHotKeyEvent {
     }
 }
 
+/// VOCO: whether a hotkey also counts while another X11 client has the keyboard
+/// to itself, as an open menu does. That client gets the key too. The server
+/// tells the actor of every key meanwhile, so ask only for as long as needed.
+#[cfg(target_os = "linux")]
+pub fn hear_through_grabs(hear: bool) {
+    platform_impl::hear_through_grabs(hear);
+}
+
 pub struct GlobalHotKeyManager {
     platform_impl: platform_impl::GlobalHotKeyManager,
 }

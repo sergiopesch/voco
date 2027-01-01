@@ -13,11 +13,12 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `main.rs` — Command-line entry point; see [Command line](#command-line).
 - `speech_stream.rs` — The speech worker process and the `speech_stream` command: NDJSON requests, deadlines, size limits and restarting a dead idle worker.
 - `worker_threads.rs` — Whether the speech worker starts with its usual threads or one, from how much of the processors `/proc/stat` shows free.
-- `worker_priority.rs` — Asks RealtimeKit for a higher priority for the speech worker's threads, so recognition keeps up beside busy programs. The snap never asks.
+- `worker_priority.rs` — Asks RealtimeKit for a higher priority for the speech worker's threads, so recognition keeps up beside busy programs, and where each app has a processor share, as on Fedora, the user's systemd for a larger one of its own. The snap asks for the priority through the desktop portal.
 - `processor.rs` — Whether the processor has the AVX2, FMA and F16C the speech runtime needs, read once from `/proc/cpuinfo`, and the message that names what's missing.
 - `worker_sandbox.rs` — Confines the speech worker before its Python starts: only the variables it reads, close-on-exec descriptors, no-new-privileges and a seccomp filter that refuses network sockets and io_uring.
 - `insertion.rs` — Desktop paste and copy: the paste checks, the clipboard transaction, which keyboard sends Shift+Insert (`PasteKeys`: the companion, VOCO's uinput device, Hyprland, VOCO's keyboard in Sway, GNOME's portal or XTEST), the modifier waits, the paste no app has read yet, which holds back the next, and the three failure outcomes.
-- `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced.
+- `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced; and what is known of a copy's reads, by xclip or by `wayland_selection.rs`.
+- `wayland_selection.rs` — The copies VOCO holds itself on KDE Plasma, Sway and Hyprland, through `ext_data_control_v1` or `zwlr_data_control_v1`: each has a connection and a thread, which hands out the text and notes each read and the loss of a selection.
 - `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock: logind's `LockedHint` and `Active` and, outside the snap, logind's `Lock` signal, the Xfce, Cinnamon and MATE screensavers on the session bus and the lockers known by their process; bounded logind discovery supports user-manager app launches.
 - `locker_processes.rs` — The screen lockers that report to nobody, by the names of their processes, and the look through `/proc` for one that runs in this login.
 - `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift and Insert, 12 ms between key events, and on Cinnamon Shift held until the app has read the paste, the right one where the layout calls for it.
@@ -26,9 +27,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `paste_keymap.rs` — Which Shift key makes Shift+Insert in a keymap, if either does, asked of libxkbcommon, and which lock keys are on, from the keyboards' lights.
 - `kwin_keystate.rs` — The modifiers KWin says are held, from one object of `org_kde_kwin_keystate` and a thread that keeps its last state.
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.
-- `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the XTEST keyboard's keymap, for a Shift key that only holds Shift, and the held modifiers, once more just before Insert, and whether another program has the keyboard. The server keeps XTEST keys down after their program ends, so VOCO's exits let a paste finish, and its start releases what a killed VOCO left down.
-- `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
-- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. The window asks for no keyboard as it is first mapped there, at startup. Hidden and still mapped there, the window gives the keyboard back each time it gets it, after a dictation if one runs: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone.
+- `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the XTEST keyboard's keymap, for a Shift key that only holds Shift, and the held modifiers, once more just before the keys, which go out in one write, and who has the keyboard: another program alone, VOCO's own window, no app's window or an app's. It also says whether anything shows X11 tray icons. The server keeps XTEST keys down after their program ends, so VOCO's exits let a paste finish, and its start releases what a killed VOCO left down.
+- `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window. Hidden on X11, a bounding shape leaves one pixel of the window on the screen, where no compositor blends it or a window manager has it in a frame.
+- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. The window asks for no keyboard as it is first mapped there, at startup. Hidden and still mapped there, the window gives the keyboard back each time it gets it, or once the dictation ends if the window itself records: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone, after one more look a little later. It also says when a paste would be lost: in the hidden window, or while no app's window has the keyboard.
 - `window_data.rs` — The folder for the window's data and cache: Tauri's usual one, or one in VOCO's private runtime folder when that can't be made.
 - `graphics.rs` — Turns off WebKit's OpenGL before GTK starts on a computer without a graphics card, where the first picture of each window came seconds late.
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
@@ -37,7 +38,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete. It also says where the entry starts nothing, in Sway and Hyprland, so Settings and setup give the line to add to their configuration.
 - `update_install.rs` — Install update's commands: where it's offered, the download, verification, `pkexec` helper run and restart, reported as `voco:update-install` events.
 - `update_download.rs` — Install update's download: release asset addresses, the redirect allowlist, size limits and cancelling, with libsoup.
-- `update_verify.rs` — Checks shared with the root helper: the release key's signature, the signed manifest, SHA-256 and package identity.
+- `update_verify.rs` — Shared with the root helper: which package this installation takes, and the checks of the release key's signature, the signed manifest, SHA-256 and package identity.
 - `bin/voco-update-helper.rs` — The root helper `pkexec` runs: copies the download out of the user's reach, verifies it again, installs it with APT or DNF and checks the result.
 - `core_dumps.rs` — Keeps a crash of VOCO, its worker, its window or its browser host from writing a core dump, which would hold dictated words and keep the dead process's microphone open.
 - `crash_recovery.rs` — Text-only crash journal and the Review store.
@@ -197,7 +198,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `updateInstall.test.ts` — Stages, progress and where a failure stopped.
 - `windowRemap.ts` — Shows interactive windows on Wayland without treating the remap as a blur.
 - `windowRemap.test.ts` — Window remap.
-- `popoverPlacement.ts` — Places the popover inside the work area, centred, because the tray never reports where its icon is.
+- `popoverPlacement.ts` — Places the popover inside the work area, centred, because the tray never reports where its icon is; and Settings, with a minimum size that fits the screen.
 - `popoverPlacement.test.ts` — Placement.
 - `animationFrameLease.ts` — Shared animation-frame scheduling.
 - `animationFrameLease.test.ts` — Frame scheduling.
@@ -233,7 +234,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `src-tauri/tests/start_without_desktop.rs` — Runs `voco` where there is no desktop: the sentence it prints and its exit status, the hand-over to a VOCO that runs on the desktop, X11 before a Wayland desktop beside it, and an orderly exit while GTK starts.
 - `src-tauri/tests/glib_variant_iter.rs` — Regression test for the glib variant iterator fix.
 - `src-tauri/tests/core_dumps.rs` — VOCO and its browser host, crashed, leave no core dump.
-- `src-tauri/tests/desktop_notifications/mod.rs` — Notification tests on a private bus.
+- `src-tauri/tests/desktop_notifications/mod.rs`, `bus.conf` — Notification tests on a private bus that starts no installed program.
 - `src-tauri/examples/browser_broker_fixture.rs` — Test-only broker driver, never packaged.
 - `src-tauri/icons/*` — Application icons.
 
@@ -384,7 +385,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-chromium-exact-field.mjs`, `chromium-background.test.cjs`, `chromium-content-lifecycle.test.cjs` — Extension scripts.
 - `test-native-desktop.py`, `test-native-desktop.sh`, `test-native-full-app.py`, `test-native-atspi.py`, `test-native-recovery-controls.py` — GTK and WebKit fields in a private X11 session.
 - `test-native-wayland.py`, `test-native-wayland.sh` — Wayland toolkit and lifecycle checks.
-- `test-sway-keyboard.sh` — VOCO's keyboard in a real headless Sway: Super held on another keyboard, and Shift+Insert received under Shift alone. CI's Rust job runs it.
+- `test-sway-keyboard.sh` — VOCO's keyboard and copies in a real headless Sway: Super held on another keyboard, and Shift+Insert received under Shift alone; all of a long copy read from both selections, and its loss to another copy; every word in a terminal that hangs past Stop, and the last copy still there once VOCO is gone. CI's Rust job runs it.
 - `test-native-gnome.py`, `test-native-gnome.sh`, `test_native_crash_review.py`, `test_native_cursor_capture.py`, `test_native_onboarding_capture.py` — The packaged app in a private GNOME session.
 - `native_tray_app.py` — The tray app helpers the GNOME, KDE and Wayland suites share: readiness, the registered tray item and its menu.
 - `test-native-kde.py`, `test-native-kde.sh`, `test-native-kde-identity.py` — KWin and Plasma in a private session.
@@ -396,9 +397,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-snap-package.py` — The snap's payload, store listing, recipe and build command, and each of its checks against deliberate mistakes.
 - `test-snap-dbus-probe.py` — What a strict snap's `dbus` slot allows, with the probe snap in `fixtures/snap-dbus-probe`: an unconfined caller's pending call answered, the snap's own calls to it refused.
 - `test-model-tokenizer.py` — The tokenizer graft adds one metadata entry, keeps every tensor byte, fetches one bounded range and replaces a model only with the pinned result.
-- `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py` — Installer.
+- `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py`, `test-install-recovery.py` — Installer.
 - `test-install-update-app.sh`, `test-install-update-app.py` — Install update in the real app, from a build one version below a published release to that release, on a disposable machine.
-- `test-glib-variant.py`, `test-debian-maintainer.py`, `test-check-shell-syntax.py`, `test-report-dictation-quality-events.py`, `test-report-performance.py`, `test-report-speech-timing.py`, `test-typesafe-evaluation.py` — Other checks.
+- `test-glib-variant.py`, `test-shortcut-actor.py`, `test-debian-maintainer.py`, `test-check-shell-syntax.py`, `test-report-dictation-quality-events.py`, `test-report-performance.py`, `test-report-speech-timing.py`, `test-typesafe-evaluation.py` — Other checks.
 - `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, a fake logind whose session the full-application suite locks, asks to lock and takes out of the foreground, and a stand-in for the Xfce screensaver that it activates. None is installed.
 
 ### Brand

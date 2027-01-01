@@ -41,3 +41,5 @@ def run(P):
     L.close_terminal()
     if P.get("panel"):   # what follows is about the snap alone again
         L.me("gnome-extensions disable voco-panel@sergiopesch.com; gnome-extensions uninstall voco-panel@sergiopesch.com; true", quiet=False); time.sleep(3)
+        # The same through GNOME's typing session, which GNOME itself ends at the lock: VOCO must still say why it stopped.
+        if P.get("plain"): run({"without": int(P["plain"])})

@@ -61,9 +61,16 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
   goes to the new window.
 - In a spreadsheet, open the cell for editing first, with F2 or a double-click.
   In a cell that is only selected, each phrase replaces the one before it.
-- You can use the keyboard while VOCO types, but a letter you type just as a
-  phrase arrives can come out as a capital, because VOCO holds Shift for that
-  moment.
+- You can use the keyboard while VOCO types, but on Wayland a letter you type
+  just as a phrase arrives can come out as a capital, because VOCO holds Shift
+  for that moment.
+- In an X11 session your words wait while no app has the keyboard, as before the
+  first window opens or after the last one closes. After about 3 seconds VOCO
+  shows **VOCO is waiting to type**. The words go to the next window that gets the
+  keyboard. If you stop first, or your microphone fails, VOCO copies what still
+  waits. The desktop counts as no app, also a text box on it, such as a note or a
+  file's new name: stop, then press Shift+Insert or Ctrl+V there. With no window
+  open, a launcher such as rofi or dmenu gets no words either.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep
@@ -88,8 +95,8 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
 
 ### If a paste fails
 
-VOCO shows **VOCO stopped typing** and keeps listening. When you stop, it
-copies the words it didn't type to the clipboard and shows
+VOCO shows **VOCO stopped typing** and keeps listening. When you stop, or your
+microphone fails, it copies the words it didn't type to the clipboard and shows
 **Dictation copied to clipboard**. Some words may already be in the field, so
 check it first, then press Shift+Insert or Ctrl+V. If the copy also fails,
 VOCO saves the text in [Review](#review) and shows **Dictation saved in Review**.
@@ -99,8 +106,9 @@ about 3 seconds, VOCO shows **VOCO is waiting to type** and holds back your next
 words until an app takes that phrase. What to do depends on why:
 
 - **The app hangs:** wait. The phrase appears once the app responds, and VOCO
-  types the rest after it. If you paste the phrase there yourself, it appears
-  twice.
+  types the rest after it. If you paste the phrase while the app hangs, it
+  appears twice. Paste it only if the app responds without it, as the foot and
+  kitty terminals can on KDE Plasma if you switch to another window meanwhile.
 - **You weren't in a text field:** click in one and press Shift+Insert or Ctrl+V.
   VOCO types the rest after the phrase. Clicking alone isn't enough, because
   VOCO never types a phrase again by itself.
@@ -109,20 +117,33 @@ If you stop first, or your microphone fails, VOCO copies the phrase and all the
 words after it to the clipboard and shows **Dictation copied to clipboard**. The
 same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
+Until you paste them they are only on the clipboard, so copying something else
+after you stop, or dictating again, replaces them, even if the app was only busy.
+Quitting VOCO leaves them there, but if VOCO crashes on KDE Plasma, Sway,
+Hyprland or a similar desktop, they may be gone.
 
 On GNOME, a menu of the top bar, a dialog of GNOME's own or the overview takes
 the keyboard while it's open. With [VOCO's panel](install.md#gnome-panel) turned
 on, your words wait and go into your text field once you close it. After about 3
-seconds VOCO shows **VOCO is waiting to type** and says what to close. To stop,
-close a menu or dialog first: while it's open, neither your shortcut nor a click
-on the panel stops VOCO. If you stop while the overview is open, VOCO copies the
-words to the clipboard instead. Without the panel, words said then can be lost,
-so close the menu before you go on.
+seconds VOCO shows **VOCO is waiting to type** and says what to close. Your
+shortcut still stops VOCO while one of them is open, and so does a click on the
+panel, except in a dialog; VOCO then copies the words to the clipboard instead.
+On Wayland you can start with a menu open too, but not in a dialog, which may ask
+for a password. Without the panel, words said then can be lost, so close the menu
+before you go on.
 
-On KDE Plasma, Sway, Hyprland and Fedora, and beside some clipboard managers,
-VOCO can't tell whether an app took a phrase, so it goes on typing and shows
-nothing. An app that hangs can miss words there, and so can a dictation with no
-text field in use, so check that your words appear as you speak.
+In an X11 session, such as Xfce's or MATE's, an open menu of an app, a panel or a
+window gets what VOCO types too. Your words wait for it in the same way, and your
+shortcut still stops VOCO, but with most menus it starts nothing until you close
+them. VOCO can't see Cinnamon's own menus, those of apps built with GTK 4, or a
+menu that an app draws inside its window: close them before you go on, or the
+words you say can be lost.
+
+With a clipboard manager running, and on a few less common Wayland desktops,
+VOCO often can't tell whether an app took a phrase. It may then go on typing and
+show nothing, so an app that hangs can miss words, and so can a dictation with
+no text field in use. Check that your words appear as you speak. Klipper, which
+comes with KDE Plasma, doesn't get in the way.
 
 ## Controls
 
@@ -174,8 +195,9 @@ from. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` there.
 
 VOCO has no volume control, so set the input level in your system's sound
 settings. If the microphone disconnects or stops sending audio while you
-dictate, VOCO stops and tells you. A muted microphone only sends silence, so
-VOCO keeps listening and says **VOCO heard nothing** once you stop.
+dictate, VOCO stops, copies the words it hadn't typed yet to the clipboard and
+tells you. A muted microphone only sends silence, so VOCO keeps listening and
+says **VOCO heard nothing** once you stop.
 
 Where VOCO's window records, on X11 with PulseAudio itself, VOCO can miss a
 microphone that disconnects or a sound server that stops: your system may go on
@@ -245,7 +267,7 @@ one, after the voice test; you can change it, add more, or skip it.
   list, "this is a test" keeps its "is a", and with WeWork, "we work from home"
   stays too. Other everyday words that spell an entry are written as listed,
   even when you mean the words: with OneNote on your list, "one note" becomes
-  OneNote.
+  OneNote, and with MyChart, "my chart" becomes MyChart.
 - Type an ordinary word in lower case, like "router", so it keeps its usual
   capitals. VOCO still capitalises it at the start of a sentence.
 - A word that sounds exactly like another, such as Stephen and Steven, can still
@@ -292,11 +314,16 @@ To type a shortcut instead, press Esc, type it and choose **Apply shortcut**;
 **Record keys** records again.
 Recording names the key you press rather than the symbol it types, so
 Ctrl+Shift+1 records as `Ctrl+Shift+1`, and a letter on a non-Latin layout as
-its Latin key. On a Turkish keyboard, `I` is the i key, and the ı key can't be
-part of a shortcut. Keys your desktop already uses for something else, such as
-Super+L, don't reach VOCO, so they can't be recorded. In an X11 session VOCO
-says when your desktop or another program holds the shortcut you typed, and
-keeps your earlier one.
+its Latin key. Accented letters such as Ü, and the Turkish ı and İ, can't be
+part of a shortcut, but one on a number key, such as the French é, records as
+the number. Some symbols record as the letter a US keyboard has on their key:
+French Ctrl+Shift+? becomes `Ctrl+Shift+M`, which is then your own M key, so
+choose another key instead. A number pad key records as itself, such as
+`Ctrl+Numpad7`, with Num Lock on or off; the snap on GNOME Wayland can't use one,
+and says so. Keys your desktop already uses for something else, such as Super+L,
+don't reach VOCO, so they can't be recorded. In an X11 session VOCO says when your
+desktop or another program holds the shortcut you typed, and keeps your earlier
+one.
 If your saved shortcut isn't valid, VOCO sets it back to `Super+X` and shows
 **Shortcut reset**. VOCO never changes a valid shortcut you saved.
 
@@ -320,7 +347,7 @@ their menu bar, which takes the pastes that follow. If you chose `Alt+D` or
 
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |
-| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. If none of your layouts has the letter, it is that letter's key on a US keyboard. |
+| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. If none of your layouts has the letter, it is that letter's key on a US keyboard. On a Turkish keyboard, `Ctrl+Alt+I` is the i key, and `Ctrl+Shift+I` the ı key, which types I with Shift. |
 | GNOME 46, 48, 50 or 51 on Wayland | The [VOCO panel](install.md#gnome-panel) handles a `Super+X`, `Alt+D` or `Alt+Shift+D` shortcut and keeps it from the app you are typing in. |
 | Other Wayland desktops | Bind a key to `voco --toggle`, as described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts). |
 
@@ -358,7 +385,9 @@ Review keeps text that didn't reach your app: a dictation that was running when
 VOCO closed, or one VOCO could neither paste nor copy. VOCO can close during a
 dictation because it crashed, or because you quit it, signed out or shut down
 before you stopped dictating. The next time it starts, it shows **Dictation
-saved in Review**.
+saved in Review**. If an update of the snap goes in while you dictate and VOCO
+can't type any more, it stops listening, keeps what you said there and shows
+**VOCO was updated**: quit it and open it again.
 
 While something waits there, VOCO's own window offers **Review** at the top. On
 every desktop, opening VOCO from your app menu shows that window, and so does
@@ -383,7 +412,9 @@ until you discard them.
 
 The snap keeps the same files in its own folder, `~/snap/voco`: for example,
 its settings are in `~/snap/voco/current/.config/voco/config.json` and its logs
-in `~/snap/voco/current/.local/state/voco/`. Beside its settings it keeps
+in `~/snap/voco/current/.local/state/voco/`. Your words and Review are in
+`~/snap/voco/common/voco/crash-recovery/`, which an update of the snap leaves
+alone. Beside its settings it keeps
 GNOME's answer, `remote-desktop-token`, which lets it type without asking
 GNOME again, and `gnome-shortcut`, which notes that it added its shortcut to
 GNOME's keyboard shortcuts, where the shortcut itself lives. It never reads

@@ -1,5 +1,5 @@
 {
- "about": "Audio round 2: round 1's checks that failed for the lab's own reasons, corrected (virtual microphones and echo cancelling, a second sound card really plugged in and pulled out, a microphone chosen in Settings), whether VOCO forgets the chosen microphone when the sound service restarts, PipeWire's clock changed mid-dictation, the sound server's edges, PulseAudio itself, and two systems this domain hasn't seen.",
+ "about": "Audio round 2: round 1's checks that failed for the lab's own reasons, corrected (virtual microphones and echo cancelling, a second sound card really plugged in and pulled out, a microphone chosen in Settings), whether VOCO forgets the chosen microphone when the sound service restarts, PipeWire's clock changed mid-dictation, the sound server's edges, PulseAudio itself, and two systems this domain hasn't seen. Again on the combined fixes of two stress runs (9a257c64).",
  "defaults": {"minutes": 125},
  "vms": [
   {"name": "Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland",

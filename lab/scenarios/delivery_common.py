@@ -6,10 +6,20 @@ import vmlib as L
 WORKER = "/home/tester/guest/delivery_stream_worker.py"
 PLAN, WLOG = "/home/tester/lab-delivery-plan.json", "/tmp/lab-delivery-worker.jsonl"
 PERF = f"$(find {L.STATE_DIR} -name performance.jsonl 2>/dev/null | head -1)"
-TILING = L.DE in ("sway", "hyprland")
-X11 = L.SESSION == "x11"
-# How the lab itself reads and sets the selections, as another program of the person's would.
-XCLIP = X11 or L.DE in ("gnome", "cinnamon-wayland")
+# Asked each time, since delivery_desktops.py goes on to other desktops on the same computer.
+def tiling(): return L.DE in ("sway", "hyprland")
+def x11(): return L.SESSION == "x11"
+def xclip():
+    """How VOCO copies here, and how the lab itself reads and sets the selections, as another program of the person's would."""
+    return x11() or L.DE in ("gnome", "cinnamon-wayland")
+SEEN = {}      # desktops where VOCO's own log named a read of its paste
+def tells():
+    """Whether VOCO can tell that an app has read a paste. Its guide: not with wl-copy (KDE Plasma, Sway, Hyprland) nor with
+    Fedora's xclip. Where it can, a busy app must lose no word; elsewhere that is a documented limit, which is measured. A
+    later VOCO that learned it is found out by its log or by how it starts xclip (Fedora's tells of reads with -debug)."""
+    here = (L.DE, L.SESSION)
+    if here not in SEEN and L.FAMILY == "fedora" and L.me("pgrep -af '[x]clip .*-debug'")[0] == 0: SEEN[here] = True
+    return SEEN.get(here, xclip() and L.FAMILY != "fedora")
 
 PLAIN = ("It's a quiet morning, and the kettle's on. Dr. O'Neil said we'd meet at 9:30, wouldn't we? "
          "Twenty-five people came; three left early! The total was $1,250.75, about 40% more than last year's. "
@@ -50,7 +60,7 @@ def end_voco():
 def begin_voco(env):
     """Starts VOCO with these environment settings, each time in a unit of its own that ends with VOCO alone."""
     STARTS[0] += 1
-    if TILING:
+    if tiling():
         L.me("cat > ~/start-voco-scripted; chmod +x ~/start-voco-scripted", stdin=f"#!/bin/bash\nexport VOCO_PERFORMANCE_LOG=1 RUST_LOG={L.LOGLEVEL} {env}\nvoco >> ~/voco.log 2>&1\n")
         L.me("swaymsg exec /home/tester/start-voco-scripted" if L.DE == "sway" else "hyprctl dispatch exec /home/tester/start-voco-scripted", quiet=False); return
     settings = " ".join(f"-E {x}" for x in ("VOCO_PERFORMANCE_LOG=1 " + env).split())
@@ -99,16 +109,25 @@ def worker_log(): return [json.loads(l) for l in L.me(f"cat {WLOG} 2>/dev/null")
 def worker_count(op): return int(L.me(f"grep -c {shlex.quote(op)} {WLOG} 2>/dev/null")[1].strip() or 0)
 
 
-def perf_mark(): return int(L.me(f'f={PERF}; [ -n "$f" ] && wc -l < "$f" || echo 0')[1].strip() or 0)
+def perf_mark():
+    """Where VOCO's own timing log ends now: (the file's number, its bytes). VOCO renames a full one to performance.previous.jsonl."""
+    out = L.me(f'f={PERF}; [ -n "$f" ] && stat -c "%i %s" "$f" || echo 0 0')[1].split()
+    return (out[0], int(out[1])) if len(out) == 2 and out[1].isdigit() else ("0", 0)
 def perf_since(mark, pattern="native_dispatch|delivery_failed|\"terminal\"|dictation_desktop|recording_|interrupt|notif"):
     """What VOCO's own timing log says since a mark, its frequent progress lines left out."""
     dull = shlex.quote('_(requested|completed|dispatched|started)"')
-    out = L.me(f'f={PERF}; [ -n "$f" ] && tail -n +{mark + 1} "$f" | grep -E {shlex.quote(pattern)} | grep -vE {dull} | cut -c1-1200', 40)[1]
+    node, size = mark
+    out = L.me(f"""f={PERF}; p="${{f%/*}}/performance.previous.jsonl"
+{{ if [ "$(stat -c %i "$f" 2>/dev/null)" = {node} ]; then tail -c +{size + 1} "$f"; elif [ "$(stat -c %i "$p" 2>/dev/null)" = {node} ]; then tail -c +{size + 1} "$p"; cat "$f"; else cat "$f"; fi; }} | grep -E {shlex.quote(pattern)} | grep -vE {dull} | cut -c1-1200""", 40)[1]
     events = []
     for l in out.splitlines():
         try: events.append(json.loads(l))
         except ValueError: pass
     return events
+def learn(perf):
+    """Remembers that VOCO names reads on this desktop. On X11 its log never does, though it uses them."""
+    if (L.DE, L.SESSION) not in SEEN and any(e.get("selection_read") in ("clipboard", "primary", "none") for e in perf): SEEN[L.DE, L.SESSION] = True; L.log("VOCO tells reads on this desktop")
+    return perf
 def native(perf): return [e for e in perf if e.get("stage") == "native_dispatch"]
 USUAL = {"dictation_desktop_phrase_queued", "dictation_recording_duration", "dictation_recording_stopped", "recording_state_active", "dictation_recording_started"}
 def names_of(perf): return [str(e.get("name") or e.get("stage") or e.get("event")) for e in perf if e.get("stage") != "native_dispatch"]
@@ -132,8 +151,11 @@ def pastes(perf):
 def dispatched_bytes(perf): return sum(e.get("payload_utf8_bytes", 0) for e in native(perf) if e.get("outcome") == "dispatched")
 
 
+def press(key):
+    """key: True is the person's shortcut, a function presses something else, otherwise voco --toggle."""
+    (key if callable(key) else L.toggle if key else L.cli_toggle)()
 def start_dictation(key=False):
-    (L.toggle if key else L.cli_toggle)()
+    press(key)
     live = L.wait("the microphone", L.recording, 8, .25)
     began = L.wait("the worker's session", lambda: worker_count('"op": "start"') > 0, 8, .25)
     if not (live and began): L.log("dictation didn't start: live", live, "session", began, "|", L.voco_log(12))
@@ -141,7 +163,7 @@ def start_dictation(key=False):
 
 
 def stop_dictation(key=False, wait_finish=10):
-    (L.toggle if key else L.cli_toggle)()
+    press(key)
     closed = L.wait("the microphone to close", lambda: not L.recording(), 12, .3)
     L.wait("the worker's finish", lambda: worker_count('"op": "finish"') + worker_count('"op": "cancel"') > 0, wait_finish, .3)
     return bool(closed)
@@ -163,7 +185,7 @@ def dictate(text, target, key=False, linger=1.3, tail=3.0, during=None, **plan):
     if target.passive: after = L.settle(target.read, before, 15, max(1.5, tail - 1))
     else: time.sleep(tail); after = target.read()
     got = after[len(before):] if after.startswith(before) else after
-    perf = perf_since(mark)
+    perf = learn(perf_since(mark))
     return got, {"live": live, "said": bool(said), "closed": closed, "perf": perf, "summary": pastes(perf), "before": before, "kept": after.startswith(before)}
 
 
@@ -211,13 +233,13 @@ def losses(got, want):
 # ── The person's own clipboard ───────────────────────────────────────────
 def get_clip(primary=False):
     """What a program that asks now would paste, or a note in <> when nothing owns the selection."""
-    tool = f"xclip -selection {'primary' if primary else 'clipboard'} -o" if XCLIP else f"wl-paste -n {'-p' if primary else ''}"
+    tool = f"xclip -selection {'primary' if primary else 'clipboard'} -o" if xclip() else f"wl-paste -n {'-p' if primary else ''}"
     out = L.me(f"printf '<<<'; timeout 5 {tool} 2>/dev/null; rc=$?; printf '>>>%s' $rc", 20)[1]
     if "<<<" not in out or ">>>" not in out: return f"<unreadable: {out[:80]}>"
     text, status = out.split("<<<", 1)[1].rsplit(">>>", 1)
     return text if status.strip() == "0" else f"<nothing, status {status.strip()}: {text[:80]}>"
 def set_clip(text, primary=False):
-    if XCLIP: L.me(f"printf %s {shlex.quote(text)} | xclip -selection {'primary' if primary else 'clipboard'} -in >/dev/null 2>&1")
+    if xclip(): L.me(f"printf %s {shlex.quote(text)} | xclip -selection {'primary' if primary else 'clipboard'} -in >/dev/null 2>&1")
     else: L.me(f"wl-copy {'-p' if primary else ''} {shlex.quote(text)} >/dev/null 2>&1 </dev/null")
 
 
@@ -247,13 +269,14 @@ def in_terminal(program, tag):
     u = unit(tag); L.app(run, u); return t, u
 def click_window(where=None):
     x, y = where or (640, 420); L.q.click(x, y); time.sleep(.6)
-TERMINALS = "gnome-terminal-|kgx|ptyxis|xfce4-terminal|mate-terminal|konsole|foot"
+TERMINALS = "gnome-terminal-|kgx|ptyxis|xfce4-terminal|mate-terminal|konsole|foot|xterm|kitty|alacritty"
 def terminal_pids(): return L.me(f"pgrep -x '{TERMINALS}'")[1].split()
 
 
 class Target:
     passive = True     # reading it sends no keys and takes no focus
     typed_check = True  # opened() types a z into it to prove it has the keyboard
+    drops_end = False   # saving takes the space after the last sentence away, as Kate does
     name = "target"
     def focus(s): click_window()
     def close(s): pass
@@ -261,13 +284,18 @@ class Target:
 
 class RawTerm(Target):
     """The desktop's terminal on a program that logs every byte it is given (PRIMARY, pasted by Shift+Insert)."""
-    def __init__(s, tag="a", bracketed=False, tmux=False):
-        s.tag, s.bracketed, s.tmux, s.log = tag, bracketed, tmux, f"/tmp/lab-dterm-{tag}.jsonl"; s.name = f"raw terminal {tag}"
+    # Other terminals a person may have installed, by the way each is told what to run.
+    OTHERS = {"xterm": "xterm -maximized -e {}", "kitty": "kitty --start-as=maximized {}", "alacritty": "alacritty -o 'window.startup_mode=\"Maximized\"' -e {}"}
+    def __init__(s, tag="a", bracketed=False, tmux=False, program=None):
+        s.tag, s.bracketed, s.tmux, s.program, s.log = tag, bracketed, tmux, program, f"/tmp/lab-dterm-{tag}.jsonl"; s.name = program or f"raw terminal {tag}"
     def open(s):
         L.me(f"rm -f {s.log}; tmux kill-server 2>/dev/null; true")
         prog = f"python3 /home/tester/guest/delivery_term.py {s.log}" + (" --bracketed" if s.bracketed else "")
         if s.tmux: prog = script(f"tmux-{s.tag}", f"exec tmux new-session {shlex.quote(prog)}")
-        got = in_terminal(prog, f"term-{s.tag}")
+        if s.program:
+            if not install(s.program, s.program): return False
+            got = s.program, unit(f"term-{s.tag}"); L.app(s.OTHERS[s.program].format(prog), got[1])
+        else: got = in_terminal(prog, f"term-{s.tag}")
         if not got: return False
         s.term, s.unit = got; s.name = f"{s.term}{' in tmux' if s.tmux else ''}{' (bracketed paste)' if s.bracketed else ''}"
         ok = L.wait("the terminal's program", lambda: L.me(f"test -s {s.log}")[0] == 0, 30, .5); time.sleep(2.5); s.focus(); return bool(ok)
@@ -277,16 +305,17 @@ class RawTerm(Target):
 
 
 class GtkLogger(Target):
-    """A GTK 3 text widget that logs each insertion (CLIPBOARD, pasted by Shift+Insert)."""
-    def __init__(s, tag="g", kind="textview"):
-        s.tag, s.kind, s.log = tag, kind, f"/tmp/lab-dgtk-{tag}.jsonl"; s.name = f"GTK 3 {kind} {tag}"
+    """A GTK 3 text widget that logs each insertion (CLIPBOARD, pasted by Shift+Insert); on XWayland with xwayland=True."""
+    def __init__(s, tag="g", kind="textview", xwayland=False):
+        s.tag, s.kind, s.xwayland, s.log = tag, kind, xwayland, f"/tmp/lab-dgtk-{tag}.jsonl"; s.name = f"GTK 3 {kind} {tag}{' on XWayland' if xwayland else ''}"
     def open(s):
-        L.me(f"rm -f {s.log} {s.log}.txt"); s.unit = unit(f"gtk-{s.tag}")
-        L.app(f"python3 /home/tester/guest/delivery_gtk.py {s.log} {s.kind} lab-gtk-{s.tag}", s.unit)
+        L.me(f"rm -f {s.log} {s.log}.txt {s.log}.busy"); s.unit = unit(f"gtk-{s.tag}")
+        L.app(f"python3 /home/tester/guest/delivery_gtk.py {s.log} {s.kind} lab-gtk-{s.tag}", s.unit, env="-E GDK_BACKEND=x11" if s.xwayland else "")
         ok = L.wait("the GTK window", lambda: L.me(f"grep -q ready {s.log}")[0] == 0, 30, .5); time.sleep(2); s.focus()
         if not ok: L.log(L.me(f"journalctl --user -u {s.unit} --no-pager | tail -8")[1])
         return bool(ok)
     def events(s): return [json.loads(l) for l in L.me(f"cat {s.log} 2>/dev/null")[1].splitlines() if l.startswith("{")]
+    def busy(s, ms=0, every=0): L.me(f"echo '{ms} {every}' > {s.log}.busy" if ms else f"rm -f {s.log}.busy")
     def pid(s): return next((str(e["ready"]) for e in s.events() if "ready" in e), "")
     def read(s): return _cat(f"{s.log}.txt")
     def close(s): L.me(f"systemctl --user stop {s.unit} 2>/dev/null; true"); kill(f"delivery_gtk.py {s.log}"); time.sleep(1)
@@ -367,7 +396,7 @@ EDITORS = {  # program: (Debian-family package, Fedora package, command line for
 class Editor(Target):
     """A real text editor on a file; Ctrl+S saves what it holds."""
     passive = False
-    def __init__(s, program): s.program = program; s.name = program; s.file = f"/tmp/lab-ddoc-{program}.txt"
+    def __init__(s, program): s.program = program; s.name = program; s.file = f"/tmp/lab-ddoc-{program}.txt"; s.drops_end = program in ("kate", "kwrite")
     def open(s):
         deb, rpm, line = EDITORS[s.program]
         if not install(s.program, deb, rpm): return False
@@ -382,7 +411,7 @@ class Web(Target):
     """A page in Firefox or Chromium with an input, a password field, a search field, a textarea and a
     contenteditable; focus(field) puts the caret in one, read() says what it holds."""
     typed_check = False   # done for each field
-    def __init__(s, browser): s.browser = browser; s.name = browser; s.field = "textarea"
+    def __init__(s, browser, flags=""): s.browser = browser; s.name = browser; s.field = "textarea"; s.flags = flags
     def open(s):
         L.me("rm -f /tmp/lab-dweb.*; echo textarea > /tmp/lab-dweb.focus"); s.server = unit("web"); L.app("python3 /home/tester/guest/delivery_web.py", s.server); time.sleep(1)
         if s.browser == "firefox":
@@ -397,7 +426,7 @@ class Web(Target):
                 else: install("chromium", "chromium", "chromium")
                 exe = L.me("command -v chromium || command -v chromium-browser")[1].strip()
             if not exe: return False
-            line = f"{exe} --user-data-dir=/home/tester/crprof-d --no-first-run --no-default-browser-check --password-store=basic --disable-features=Translate http://127.0.0.1:8766/"
+            line = f"{exe} --user-data-dir=/home/tester/crprof-d --no-first-run --no-default-browser-check --password-store=basic --disable-features=Translate,DisableLoadExtensionCommandLineSwitch {s.flags} http://127.0.0.1:8766/"
         s.unit = unit(s.browser); L.app(line, s.unit)
         if not L.wait(s.browser, lambda: L.me("test -s /tmp/lab-dweb.loaded")[0] == 0, 120, 2): L.q.shot(f"no-{s.browser}"); return False
         time.sleep(6); click_window(); L.me(f"{exe} --version 2>/dev/null | head -1", quiet=False); return True
@@ -406,7 +435,7 @@ class Web(Target):
     def events(s): return [json.loads(l) for l in L.me("cat /tmp/lab-dweb.jsonl 2>/dev/null")[1].splitlines() if l.startswith("{")]
     def read(s):
         v = [e["v"] for e in s.events() if e.get("id") == s.field and e.get("what") == "/v"]
-        text = v[-1] if v else ""
+        text = v[-1] if v else ""; s.hard = text.count("\u00a0"); text = text.replace("\u00a0", " ")   # rich text keeps an outer space as a no-break one
         return text[:-1] if s.field == "editable" and text.endswith("\n") else text
     def close(s): L.me(f"systemctl --user stop {s.unit} {s.server} 2>/dev/null; true"); kill("ffprof-d"); kill("crprof-d"); kill("delivery_web.py"); time.sleep(1.5)
 
@@ -438,7 +467,8 @@ class Office(Target):
     def commit(s): L.q.chord("ret"); time.sleep(.5)
     def read(s):
         L.q.chord("ctrl+s"); time.sleep(2.5); text = _cat(s.file).lstrip("\ufeff")
-        if s.app == "calc": return "\n".join(cell for row in csv.reader(io.StringIO(text)) for cell in row if cell)   # the cells that hold something
+        # One line for each row. Calc quotes a row's text in some versions and leaves its commas bare in others.
+        if s.app == "calc": return "\n".join(next(csv.reader(io.StringIO(l)))[0] if l.startswith('"') and l.endswith('"') else l for l in text.split("\n") if l)
         return text[:-1] if text.endswith("\n") else text
     def close(s): L.me(f"systemctl --user stop {s.unit} 2>/dev/null; pkill -x soffice.bin; true"); time.sleep(2)
 

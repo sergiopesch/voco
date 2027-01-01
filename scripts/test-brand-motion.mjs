@@ -76,9 +76,24 @@ try {
         await page.screenshot({ path: path.join(out, `${name}-${label}.png`) });
         assert.deepEqual(await page.evaluate(() => window.__fixtureViolations), []);
       };
+      // VOCO's windows are transparent outside their rounded shell. A shadow there ends at the window's edge and
+      // shows as grey corners over a light app.
+      const cornersAreClear = async surface => {
+        const picture = (await page.screenshot({ omitBackground: true })).toString('base64');
+        const corners = await page.evaluate(async picture => {
+          const image = new Image();
+          image.src = 'data:image/png;base64,' + picture;
+          await image.decode();
+          const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d');
+          canvas.drawImage(image, 0, 0);
+          return [1, image.width - 2].flatMap(x => [1, image.height - 2].map(y => canvas.getImageData(x, y, 1, 1).data[3]));
+        }, picture);
+        assert.deepEqual(corners, [0, 0, 0, 0], `${surface} paints outside its shell`);
+      };
       await page.setViewportSize({width:850,height:680});
       // Setup asks which English to write first; arrow keys choose between native radios.
       await load('surface=onboarding&spelling=ask');
+      await cornersAreClear('Setup');
       const spelling = page.getByRole('radiogroup', { name: 'Which English do you write?' });
       assert.equal(await spelling.getByRole('radio', { name: 'British English' }).isChecked(), true);
       assert.equal(await page.getByRole('button', { name: 'Start test', exact: true }).count(), 0);
@@ -214,6 +229,20 @@ try {
       assert.equal(await page.getByRole('combobox',{name:'Microphone',exact:true}).count(),0);
       await capture('onboarding-microphone-applied');
       results.push({engine:name,check:'microphone selection and expanded details fit one canvas; apply returns to the test',passed:true});
+      // The note that the shortcut doesn't reach VOCO yet stands clear of the page below it, as its groups do.
+      for (const viewport of [{width:1040,height:760},{width:760,height:560}]) {
+        await page.setViewportSize(viewport);
+        await load('surface=settings&shortcut=waits');
+        await page.getByText('Alt+D doesn\'t reach VOCO yet.', {exact:false}).waitFor();
+        await capture(`settings-shortcut-note-${viewport.width}`);
+        const [clear, between] = await page.locator('.voco-preferences__content > .voco-inline-note').evaluate(note => {
+          const next = note.nextElementSibling;
+          return [next.getBoundingClientRect().top - note.getBoundingClientRect().bottom, parseFloat(getComputedStyle(next).rowGap)];
+        });
+        assert.ok(clear >= between && between > 0, `The note is ${clear} px above the page, whose groups are ${between} px apart`);
+      }
+      results.push({ engine: name, check: 'space below the shortcut note in Settings', passed: true });
+      await page.setViewportSize({width:850,height:680});
       await load('surface=settings');
       await capture('settings');
       const combo = page.getByRole('combobox', { name: 'Microphone', exact: true });
@@ -328,6 +357,20 @@ try {
       for (const topic of topics) assert.ok(topic.inline.every(([left, right]) => left === 0 && right >= 12) && topic.above >= 12 && topic.below >= 12,
         'An opened topic touches its card: ' + JSON.stringify(topic));
       await capture('help-topics-open');
+      // The way to Review and the setup guide stand side by side, inside the smallest window too.
+      const wordsHelp=page.locator('details').filter({hasText:'My words are not appearing'});
+      for(const viewport of [{width:1040,height:760},{width:760,height:560}]) {
+        await page.setViewportSize(viewport);
+        await wordsHelp.scrollIntoViewIfNeeded();
+        await capture(`help-words-${viewport.width}`);
+        const boxes=await wordsHelp.evaluate(el=>({card:el.getBoundingClientRect().toJSON(),fits:document.querySelector('.voco-preferences__content').scrollWidth<=document.querySelector('.voco-preferences__content').clientWidth,
+          buttons:[...el.querySelectorAll('button')].map(button=>({label:button.textContent,...button.getBoundingClientRect().toJSON()}))}));
+        assert.deepEqual(boxes.buttons.map(button=>button.label),['Open Review','Open setup instructions']);
+        assert.ok(boxes.fits&&boxes.buttons.every(button=>button.left>boxes.card.left&&button.right<boxes.card.right&&button.bottom<boxes.card.bottom),JSON.stringify(boxes));
+        assert.ok(boxes.buttons[0].right<boxes.buttons[1].left&&boxes.buttons[0].top===boxes.buttons[1].top,JSON.stringify(boxes));
+      }
+      await page.getByRole('button',{name:'Open Review',exact:true}).click();
+      assert.equal(await page.locator('html').getAttribute('data-review'),'true');
       await page.getByRole('button',{name:'Updates',exact:true}).click();
       await capture('updates');
       results.push({engine:name,check:'shortcut cancel, focus restoration, capture and apply; Help disclosures and Updates',passed:true});
@@ -335,6 +378,8 @@ try {
       await page.setViewportSize({width:420,height:380});
       await load('surface=popover');
       await capture('popover-ready');
+      assert.equal(await page.getByRole('button', { name: 'Review', exact: true }).count(), 0);
+      await cornersAreClear('The popover');
       assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight),true);
       const picker = page.getByRole('button', { name: /^Microphone:/ });
       const box = await picker.boundingBox();
@@ -344,7 +389,34 @@ try {
       await page.getByRole('tooltip').waitFor();
       await settings.press('Escape');
       assert.equal(await page.getByRole('tooltip').count(), 0);
-      results.push({ engine: name, check: 'compact popover, microphone target, focus tooltip and Escape', passed: true });
+      results.push({ engine: name, check: 'compact popover, clear corners, microphone target, focus tooltip and Escape', passed: true });
+
+      // While words wait in Review, the header offers it beside Settings.
+      await load('surface=popover&review=waiting');
+      const kept = page.getByRole('button', { name: 'Review', exact: true });
+      await kept.waitFor();
+      await capture('popover-review');
+      const actions = () => page.locator('.voco-panel__hero-actions').evaluate(el => ({ fits: el.parentElement.scrollWidth <= el.parentElement.clientWidth,
+        buttons: [...el.querySelectorAll('button')].map(button => { const { left, right, top, bottom } = button.getBoundingClientRect();
+          return { label: button.getAttribute('aria-label') ?? button.textContent, left, right, middle: Math.round((top + bottom) / 2) }; }) }));
+      const sideBySide = ({ fits, buttons: [first, second] }, width) => fits && first.left > 0 && first.right < second.left &&
+        Math.abs(first.middle - second.middle) <= 1 && second.right <= width;
+      const popover = await actions();
+      assert.deepEqual(popover.buttons.map(button => button.label), ['Review', 'Settings']);
+      assert.ok(sideBySide(popover, 420), JSON.stringify(popover));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
+      await kept.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('html').getAttribute('data-review'), 'true');
+      // Until setup is finished it opens instead of the popover, so its header offers Review too.
+      await page.setViewportSize({width:760,height:560});
+      await load('surface=onboarding&review=waiting');
+      await kept.waitFor();
+      await capture('onboarding-review');
+      const header = await actions();
+      assert.deepEqual(header.buttons.map(button => button.label), ['Review', 'Hide to tray']);
+      assert.ok(sideBySide(header, 760), JSON.stringify(header));
+      results.push({ engine: name, check: 'popover and unfinished setup offer Review while it holds something, inside their windows', passed: true });
 
       await page.goto(`${origin}tests/brand-motion.html?surface=review`);
       const recovered = page.getByRole('textbox', {name:'Recovered transcript'});

@@ -273,6 +273,16 @@ try {
     await shot('setup-ready-start-by-hand');
     results.push({ case: 'the-handoff-gives-sway-its-startup-line', passed: true });
 
+    // A panel check that fails, on a GNOME that may show no tray icons: the
+    // line names only what always works.
+    await load();
+    await page.evaluate(() => { window.nativeHandlers.getPanelSetupStatus = () => { throw new Error('Panel status is unavailable'); }; });
+    await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    const failedCheck = await page.locator('.voco-panel-setup').getByText('Panel status is unavailable.').innerText();
+    assert.equal(failedCheck, 'Panel status is unavailable. The shortcut that starts a dictation also stops it, and VOCO opens from the app menu.');
+    results.push({ case: 'a-failed-panel-check-names-no-tray-menu', passed: true });
+
     // A failed save while teaching keeps setup able to finish: Continue saves
     // again before it hands over.
     await load();
@@ -341,6 +351,107 @@ try {
     }
     results.push({ case: 'done-finishes-setup-after-a-dictation-from-the-shortcut', passed: true });
 
+    // Setup put away at the words step comes back to it, with what the person had typed. A word
+    // they didn't add is kept for its field alone: VOCO's window hands it to nothing that writes.
+    await load({ name: 'Siobhán Kelly' });
+    await more.fill('Tadhg');
+    await more.press('Enter');
+    const added = page.getByRole('list', { name: 'Words you added' }).getByText('Tadhg', { exact: true });
+    await added.waitFor();
+    await nameField().fill('Siobhán');
+    await more.fill('Oughterard');
+    for (const putAway of ['Hide to tray', 'the shortcut']) {
+        if (putAway === 'the shortcut') await press();
+        else await page.getByRole('button', { name: putAway, exact: true }).click();
+        await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+        await reopen();
+        assert.equal(await page.locator('.voco-panel__eyebrow').textContent(), 'Setup, step 3 of 4', `${putAway} sent setup back a step`);
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'voco-words-title');
+        assert.deepEqual([await nameField().inputValue(), await more.inputValue(), await added.count()], ['Siobhán', 'Oughterard', 1]);
+        assert.equal(await page.getByRole('button', { name: 'Skip for now', exact: true }).count(), 0, 'A saved word is still not skipped');
+    }
+    assert.deepEqual(await page.evaluate(() => JSON.stringify([window.calls, window.saves, window.speechRequests ?? [], { ...localStorage }, { ...sessionStorage }, location.href, document.cookie]).match(/Oughterard/g)),
+        null, 'A word that was typed and not added left the window');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    assert.deepEqual((await saves()).at(-1).myWords, ['Tadhg', 'Siobhán']);
+    assert.equal(await page.evaluate(() => window.store.getState().onboardingWordsStep), null);
+    results.push({ case: 'setup-put-away-at-the-words-step-comes-back-to-it', passed: true });
+
+    // Settings can change My words while setup waits at the words step. It comes back with the list as it is
+    // then: a word removed there is no longer listed, and a name removed there is saved again only when the
+    // person leaves one in the field. A new name used to replace the removed one in the list, so it was lost.
+    const inSettings = async (...removed) => {
+        await page.evaluate(() => window.listeners['voco:open-settings']({ payload: null }));
+        await page.getByRole('button', { name: 'My words', exact: true }).click();
+        for (const word of removed) {
+            await page.getByRole('button', { name: `Remove ${word}`, exact: true }).click();
+            await page.getByRole('list', { name: 'My words', exact: true }).getByText(word, { exact: true }).waitFor({ state: 'detached' });
+        }
+        await page.getByRole('button', { name: 'Back to setup', exact: true }).click();
+        await page.getByRole('heading', { name: 'Will VOCO get your name right?' }).waitFor();
+    };
+    const skip = page.getByRole('button', { name: 'Skip for now', exact: true });
+    for (const { removed, typed, comesBack, then, kept } of [
+        { removed: ['Siobhán Kelly', 'Tadhg'], comesBack: 'Siobhán Kelly', then: 'Siobhán', kept: ['Siobhán'] },
+        { removed: ['Siobhán Kelly', 'Tadhg'], comesBack: 'Siobhán Kelly', kept: ['Siobhán Kelly'] },
+        // With other words left, the account's name isn't offered again.
+        { removed: ['Siobhán Kelly'], comesBack: '', kept: ['Tadhg'] },
+        { removed: ['Siobhán Kelly'], typed: 'Siobhán', comesBack: 'Siobhán', kept: ['Tadhg', 'Siobhán'] },
+        { removed: ['Tadhg'], typed: 'Siobhán', comesBack: 'Siobhán', kept: ['Siobhán'] },
+    ]) {
+        await load();
+        await sayName('Siobhán Kelly.');
+        await more.fill('Tadhg');
+        await more.press('Enter');
+        await added.waitFor();
+        await more.fill('Oughterard');
+        if (typed) await nameField().fill(typed);
+        await inSettings(...removed);
+        const words = await page.evaluate(() => window.config.myWords);
+        assert.equal(await nameField().inputValue(), comesBack, `Without ${removed}, the name came back as another`);
+        assert.equal(await more.inputValue(), 'Oughterard');
+        assert.equal(await added.count(), words.includes('Tadhg') ? 1 : 0, 'The step lists a word that is no longer in My words');
+        assert.equal(await skip.count(), words.length ? 0 : 1, 'With nothing saved, the step can be skipped');
+        if (then) await nameField().fill(then);
+        await page.getByRole('button', { name: 'Continue', exact: true }).click();
+        await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.config.myWords), kept, `Without ${removed}, Continue lost the name in the field`);
+    }
+    // The settings file can take the name out while the step shows, as by hand.
+    await load();
+    await sayName('Siobhán Kelly.');
+    await page.evaluate(() => { window.config = { ...window.config, myWords: [] }; window.store.getState().setConfig(window.config); });
+    await nameField().fill('Siobhán');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.config.myWords), ['Siobhán'], 'The new name was lost');
+    results.push({ case: 'the-words-step-comes-back-with-my-words-as-settings-left-them', passed: true });
+
+    // Put away while a word or the name is still being saved: it comes back saved.
+    for (const saving of ['a word', 'the name']) {
+        await load();
+        await page.evaluate(() => {
+            const save = window.nativeHandlers.saveConfigPatch;
+            const held = new Promise(resolve => { window.finishSave = resolve; });
+            window.nativeHandlers.saveConfigPatch = async args => { window.saveHeld = true; await held; window.nativeHandlers.saveConfigPatch = save; return save(args); };
+        });
+        if (saving === 'a word') { await more.fill('Tadhg'); await more.press('Enter'); }
+        else { await nameField().fill('Siobhán'); await nameField().press('Enter'); }
+        await page.waitForFunction(() => window.saveHeld);
+        await page.getByRole('button', { name: 'Hide to tray', exact: true }).click();
+        await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+        await page.evaluate(() => window.finishSave());
+        await page.waitForFunction(() => window.store.getState().config.myWords.length);
+        await reopen();
+        assert.deepEqual([await nameField().inputValue(), await more.inputValue(), await added.count()],
+            saving === 'a word' ? ['Siobhán Kelly', '', 1] : ['Siobhán', '', 0], `${saving} came back as not saved`);
+        await page.getByRole('button', { name: 'Continue', exact: true }).click();
+        await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.config.myWords), saving === 'a word' ? ['Tadhg', 'Siobhán Kelly'] : ['Siobhán']);
+    }
+    results.push({ case: 'a-save-that-ends-with-setup-put-away-counts', passed: true });
+
     // A start from the shortcut whose microphone fails puts that voice test in
     // doubt. Setup says what went wrong and offers the test and the microphone
     // again, and a test that passes leads straight back to Done.
@@ -364,16 +475,41 @@ try {
     const enabledButtons = () => page.locator('.voco-setup button:enabled').allInnerTexts();
     assert.deepEqual(await enabledButtons(), ['Change microphone', 'Test again'], 'A microphone that failed left setup no way on');
     await shot('setup-microphone-failed-after-words');
-    await page.evaluate(() => { window.heardNext = 'This is my voice, typed.'; });
-    await page.getByRole('button', { name: 'Test again', exact: true }).click();
-    await page.waitForFunction(() => window.store.getState().status === 'recording');
-    await page.evaluate(() => window.say());
-    await page.getByRole('button', { name: 'Finish test', exact: true }).click();
+    const testAgain = async () => {
+        await page.evaluate(() => { window.heardNext = 'This is my voice, typed.'; });
+        await page.getByRole('button', { name: 'Test again', exact: true }).click();
+        await page.waitForFunction(() => window.store.getState().status === 'recording');
+        await page.evaluate(() => window.say());
+        await page.getByRole('button', { name: 'Finish test', exact: true }).click();
+    };
+    await testAgain();
     await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.waitForFunction(() => window.store.getState().surface === 'hidden');
     assert.deepEqual(await saves(), [{ onboardingCompleted: true }]);
     results.push({ case: 'a-microphone-that-fails-after-the-words-step-can-be-tested-again', passed: true });
+
+    // The same with setup put away at the words step: the test comes first, and then that step as it was.
+    await load();
+    await more.fill('Oughterard');
+    await page.evaluate(() => {
+        window.nativeHandlers.getDesktopPasteStatus = () => ({ enabled: true, available: true, streamingEnabled: true, detail: '' });
+        window.failNextStream = true;
+    });
+    await press();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await press();
+    await page.waitForFunction(() => window.store.getState().status === 'error');
+    await reopen();
+    await page.getByRole('alert').filter({ hasText: 'Microphone could not be read; it may be busy.' }).waitFor({ timeout: 3000 })
+        .catch(() => assert.fail('Setup came back to the words step without a word about the microphone that failed'));
+    assert.deepEqual(await enabledButtons(), ['Change microphone', 'Test again']);
+    await testAgain();
+    await page.getByRole('heading', { name: 'VOCO heard you.' }).waitFor();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('heading', { name: 'Will VOCO get your name right?' }).waitFor();
+    assert.deepEqual([await nameField().inputValue(), await more.inputValue()], ['Siobhán Kelly', 'Oughterard']);
+    results.push({ case: 'a-microphone-that-fails-with-setup-put-away-at-the-words-step-is-tested-again', passed: true });
 
     // Done's own save can fail, as on a full disk: setup says why, and Done saves again.
     await lastScreen();

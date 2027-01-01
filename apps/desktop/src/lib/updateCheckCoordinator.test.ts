@@ -204,7 +204,8 @@ describe("UpdateCheckCoordinator", () => {
     await coordinator.run("stable", undefined, true);
 
     expect(currentState).toEqual(updateState("2026.0.22"));
-    expect(showNotification).toHaveBeenCalledOnce();
+    // It lasts: a desktop that shows no notifications says it in VOCO's window.
+    expect(showNotification).toHaveBeenCalledExactlyOnceWith("Update available", expect.stringContaining("2026.0.22"), true);
   });
 
   it("counts a channel as checked once GitHub answered for it, whatever the answer", async () => {

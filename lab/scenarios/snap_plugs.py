@@ -89,17 +89,23 @@ def run(P):
     L.me("voco --check-desktop-input; echo check-desktop-input=$?", quiet=False)
     refused("login-session-observe away while VOCO runs", "login-session-observe", SESSION)
 
-    # In the middle of a dictation: what was said must not be lost silently, and the microphone must close at Stop.
+    # In the middle of a dictation: what was said must not be lost silently, and the microphone must close. Without
+    # login-session-observe VOCO can't see the lock, so it ends the dictation itself and says so (snapd takes a second or
+    # two to tell it); without audio-record the open microphone stays the dictation's until Stop.
     for plug in ("audio-record", "login-session-observe"):
-        t = S.clock(); before = L.terminal_text(); L.toggle(); time.sleep(.8); live = L.recording(); speech = L.play(L.clip(L.LONGER[0])); time.sleep(5)
-        L.sh(f"snap disconnect voco:{plug}"); speech.wait(); time.sleep(.8); still = L.recording(); L.toggle(); time.sleep(1)
+        t = S.clock(); before = L.terminal_text(); L.toggle(); time.sleep(.8); live = L.recording(); speech = L.play(L.clip(L.LONGER[0])); at = S.clock(); time.sleep(5)
+        L.sh(f"snap disconnect voco:{plug}"); speech.wait(); time.sleep(.8); still = L.recording()
+        if still: L.toggle(); time.sleep(1)
         got = L.settle(L.terminal_text, before, 14)[len(before):]; time.sleep(1.5); open_ = L.recording(); n = S.notes(t)
         rest = S.paste_clipboard() if plug == "login-session-observe" else ""
-        e = L.wer(L.reference(L.LONGER), got + " " + rest)
-        L.note(f"{plug} taken away in the middle of a dictation", f"started={live} recording until Stop={still} typed={got!r} then on the clipboard={rest!r} word error of both={e:.2f} notifications={n}")
-        L.check(f"{plug} taken away in the middle: the microphone is closed after Stop", not open_, "")
-        if plug == "login-session-observe":
-            L.check("login-session-observe taken away in the middle: the words are typed or copied, none lost", e <= .34, f"wer={e:.2f} typed={got!r} clipboard={rest!r}")
+        L.note(f"{plug} taken away in the middle of a dictation", f"started={live} recording until Stop={still} typed={got!r} then on the clipboard={rest!r} notifications={n}")
+        L.check(f"{plug} taken away in the middle: the microphone is closed after it", not open_, "")
+        if plug == "audio-record": e = L.wer(L.reference(L.LONGER), got); L.check("audio-record taken away in the middle: the dictation goes on to its end", live and still and e <= .34, f"wer={e:.2f} typed={got!r}")
+        else:
+            ended = next((s for s, a, b in S.notes(at) if "stopped" in (a + b).lower()), None); said = len(L.words(L.reference(L.LONGER))) * min(1.0, (ended or 0) / 15.5)
+            e, k = max((w for w in (S.beginning(L.LONGER, x) for x in (got, got + rest, got + " " + rest)) if w[0] <= .4), key=lambda w: w[1], default=(1.0, 0))
+            L.check("login-session-observe taken away in the middle: VOCO ends the dictation and names the permission", live and not still and ended is not None and S.said(t, SESSION), f"ended {ended} s into the speech; {n}")
+            L.check("login-session-observe taken away in the middle: the words up to there are typed or copied, none lost", ended is not None and k >= said - 5, f"{k} words right of about {said:.0f} said by then, wer={e:.2f}, typed={got!r} clipboard={rest!r}")
         S.rest(); L.sh(f"snap connect voco:{plug}"); time.sleep(3.5)
     got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.check("both connected again, dictation works", live and L.good(ref, got), repr(got)); S.rest()
 

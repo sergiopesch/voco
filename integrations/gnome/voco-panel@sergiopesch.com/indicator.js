@@ -60,7 +60,18 @@ export const VocoIndicator = GObject.registerClass(class VocoIndicator extends P
         this.add_style_class_name('voco-panel');
         this.hide();
         this._buildPill(extensionPath);
-        this.setMenu(new VocoMenu(this, () => this._fillMenu()));
+        const menu = new VocoMenu(this, () => this._fillMenu());
+        // An open menu takes every click, and one on the pill only closes it. Coming
+        // from another menu of the top bar, the pointer opened VOCO's on its way.
+        // While VOCO listens that click is meant to stop it.
+        menu.actor.connect('captured-event', (_actor, event) => {
+            const pressed = event.type() === Clutter.EventType.TOUCH_BEGIN ||
+                (event.type() === Clutter.EventType.BUTTON_PRESS && event.get_button() === Clutter.BUTTON_PRIMARY);
+            if (pressed && this._state?.canStop && this.contains(global.stage.get_event_actor(event)))
+                this._onAction('stop');
+            return Clutter.EVENT_PROPAGATE;
+        });
+        this.setMenu(menu);
         // The Shell's own view of reduced motion: the desktop's setting, and off
         // while the Shell inhibits animations.
         this._settings = St.Settings.get();
@@ -124,6 +135,16 @@ export const VocoIndicator = GObject.registerClass(class VocoIndicator extends P
             return bar;
         });
         this._detail.add_child(this._wave);
+        // Silver bars vanish on a light top bar, as GNOME Classic's is. The
+        // theme's text colour here tells: it's dark there, and light again
+        // over the overview.
+        this.connect('style-changed', () => {
+            const {red, green, blue} = this.get_theme_node().get_foreground_color();
+            if (Math.max(red, green, blue) < 128)
+                this._wave.add_style_class_name('voco-panel-wave-on-light');
+            else
+                this._wave.remove_style_class_name('voco-panel-wave-on-light');
+        });
         this._label = new St.Label({style_class: 'voco-panel-status', y_align: Clutter.ActorAlign.CENTER});
         this._detail.add_child(this._label);
     }

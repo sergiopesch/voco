@@ -4,9 +4,13 @@ import { useWordCheck, type StartWordCheck } from "@/hooks/useWordCheck";
 import {
   MY_WORDS_MAX_CHARS, MY_WORDS_MAX_WORDS, keptVersions, myWordProblem, myWordsKey, tidyMyWord, withoutEntry, type Teaching,
 } from "@/lib/myWords";
+import type { WordsStep } from "@/store/useStore";
 import type { HeardVersion } from "@/types";
 
 interface SetupWordsProps {
+  /** What this step held when setup was put away in it. */
+  left: Partial<WordsStep>;
+  onPutAway: (step: WordsStep) => void;
   /** The account's full name, offered as the first entry. */
   accountName: string | null;
   words: readonly string[];
@@ -24,32 +28,44 @@ type SaveError = { entry: string | null; message: string };
 
 /** Setup's third step: the person's name, checked by saying it, and any other
  * words they choose. Nothing is saved until they say a word or continue with it. */
-export function SetupWords({ accountName, words, heard, saving, onSave, onStartCheck, onStopCheck, onContinue }: SetupWordsProps) {
+export function SetupWords({ left, onPutAway, accountName, words, heard, saving, onSave, onStartCheck, onStopCheck, onContinue }: SetupWordsProps) {
   const check = useWordCheck(onStartCheck, onStopCheck);
+  // Settings and the settings file can change My words meanwhile, so what this
+  // step added and the name it saved count only while the list holds them. A new
+  // name put in the place of one no longer listed would never be saved.
+  const [addedHere, setAdded] = useState<string[]>(left.added ?? []);
+  const added = addedHere.filter(word => words.includes(word));
+  const before = words.filter(word => !added.includes(word));
   // Run setup again keeps the list: an account name it holds shows as saved.
   // Otherwise the name is offered only to an empty list, so a setup run again
   // never adds it beside a name the person changed it to, and only when it
   // could be an entry.
-  const listed = (name: string | null) => name ? words.find(word => myWordsKey(word) === myWordsKey(name)) ?? null : null;
+  const listed = (name: string | null) => name ? before.find(word => myWordsKey(word) === myWordsKey(name)) ?? null : null;
   const offered = (name: string | null) => name && !words.length && myWordProblem(tidyMyWord(name), [], []) === null ? tidyMyWord(name) : null;
-  const [savedName, setSavedName] = useState<string | null>(() => listed(accountName));
-  const [name, setName] = useState(() => savedName ?? offered(accountName) ?? "");
+  // A name still to save may have been saved as setup was put away.
+  const [nameHere, setSavedName] = useState<string | null>(() =>
+    [tidyMyWord(left.name ?? ""), left.savedName].find(word => word && before.includes(word)) ?? (left.edited ? null : listed(accountName)));
+  const savedName = words.find(word => word === nameHere) ?? null;
+  const [name, setName] = useState(() => left.edited ? left.name ?? ""
+    : savedName ?? (before.length ? null : left.name) ?? offered(accountName) ?? "");
   const [nameProblem, setNameProblem] = useState<string | null>(null);
-  const [added, setAdded] = useState<string[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => left.draft && !words.includes(tidyMyWord(left.draft)) ? left.draft : "");
   const [draftProblem, setDraftProblem] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
-  const [checked, setChecked] = useState(false);
-  // Whether this step saved anything; until it has, the person can skip it.
-  const [kept, setKept] = useState(false);
-  const [edited, setEdited] = useState(false);
+  const [checked, setChecked] = useState(left.checked ?? false);
+  const [edited, setEdited] = useState(left.edited ?? false);
   // A failed save leaves its error with the window, so the step saves again
   // before it hands over.
-  const failed = useRef(false);
+  const failed = useRef(left.failed ?? false);
+  // Hiding VOCO's window takes the whole panel away, and this step with it.
+  const step = useRef<WordsStep>(null!);
+  const nameSaved = tidyMyWord(name) === savedName;
+  step.current = { savedName, name: nameSaved ? null : name, edited: edited && !nameSaved, added: addedHere, draft, checked, failed: failed.current };
+  useEffect(() => () => onPutAway(step.current), [onPutAway]);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const draftRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  useEffect(() => { titleRef.current?.focus(); }, []);
+  useEffect(() => { titleRef.current?.focus({ preventScroll: true }); }, []);
   // The account's name may arrive after the step opens.
   useEffect(() => {
     if (!accountName || name || savedName || edited) return;
@@ -88,7 +104,6 @@ export function SetupWords({ accountName, words, heard, saving, onSave, onStartC
       : tidyName ? words.map(word => word === savedName ? tidyName : word) : others;
     if (!(await save(list, keptVersions(list, heard), null))) return false;
     setSavedName(tidyName || null);
-    setKept(true);
     return true;
   }
 
@@ -116,12 +131,12 @@ export function SetupWords({ accountName, words, heard, saving, onSave, onStartC
     const term = tidyMyWord(draft);
     const issue = term ? myWordProblem(term, words, heard) : null;
     if (!term || issue) { setDraftProblem(issue); return; }
+    // Listed here once My words holds it, also when setup is put away meanwhile.
+    setAdded(list => [...list.filter(entry => entry !== term), term]);
     const message = await onSave([...words, term], [...heard]);
     failed.current = message !== null;
     setDraftProblem(message);
     if (message) return;
-    setAdded(list => [...list, term]);
-    setKept(true);
     setDraft("");
     draftRef.current?.focus();
   }
@@ -213,7 +228,8 @@ export function SetupWords({ accountName, words, heard, saving, onSave, onStartC
     <p className="voco-setup__privacy">Your words stay on this computer. You can add, check and remove them any time in Settings.</p>
     <div className="voco-setup__actions">
       <button className="voco-button voco-button--primary" disabled={busy} onClick={() => void leave(true)}>Continue</button>
-      {!kept && !savedName ? <button className="voco-button voco-button--ghost" disabled={busy} onClick={() => void leave(false)}>Skip for now</button> : null}
+      {/* Until this step has something saved, the person can skip it. */}
+      {!added.length && !savedName ? <button className="voco-button voco-button--ghost" disabled={busy} onClick={() => void leave(false)}>Skip for now</button> : null}
     </div>
   </section>;
 }

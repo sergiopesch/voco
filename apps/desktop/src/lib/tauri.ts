@@ -49,11 +49,13 @@ export async function loginStartByHand(): Promise<LoginStartByHand | null> {
 
 export interface MicrophoneAccess {
   allowed: boolean;
-  /** What to do about it, when not allowed. */
+  /** What to do about it, when not allowed; else why a microphone may be
+   * missing or fail all the same. */
   detail?: string;
 }
 
-/** Refused only in the snap, until its audio-record plug is connected. */
+/** Refused only in the snap, until its audio-record plug is connected. While
+ * snapd doesn't answer nothing is refused, and `detail` says so. */
 export async function microphoneAccess(): Promise<MicrophoneAccess> {
   return invoke<MicrophoneAccess>("microphone_access");
 }
@@ -159,8 +161,11 @@ export interface InsertionError {
   message: string;
   clipboardChanged: boolean;
   /** Why VOCO sent no keys though it could have; "unread" while no app has
-   * read the paste before, "shell" while GNOME Shell has the keyboard. */
-  heldBack?: "keyboard" | "replaced" | "unread" | "shell";
+   * read the paste before, "shell" while GNOME Shell has the keyboard, and on
+   * X11 "no-app" while no app has it and "menu" while another open menu does. */
+  heldBack?: "replaced" | "unread" | "shell" | "no-app" | "menu";
+  /** The snap was updated under this VOCO, and only a restart helps. */
+  updated?: boolean;
 }
 
 export interface DesktopPasteMetrics {
@@ -316,8 +321,20 @@ export async function presentWindow(): Promise<void> {
   return invoke("present_window");
 }
 
-export async function showNotification(summary: string, body: string): Promise<void> {
-  return invoke("show_notification", { summary, body });
+/** Rejects where the desktop shows no notifications. The popover then says what
+ * `lasts` beyond the next dictation once, when it next opens. */
+export async function showNotification(summary: string, body: string, lasts = false): Promise<void> {
+  return invoke("show_notification", { summary, body, lasts });
+}
+
+/** What no notification could say, for the popover, until it has said it. */
+export async function unshownNotices(): Promise<string[]> {
+  return invoke("unshown_notices");
+}
+
+/** The popover has said these for long enough to be read. */
+export async function forgetUnshownNotices(notices: string[]): Promise<void> {
+  return invoke("forget_unshown_notices", { notices });
 }
 
 /** Opens VOCO's bug form in the browser with the version, the package and

@@ -13,11 +13,10 @@ cd "${ROOT_DIR}"
 BOLD='\033[1m'
 DIM='\033[2m'
 GRAPHITE='\033[38;2;122;128;138m'
-GRAPHITE_SOFT='\033[38;2;199;204;212m'
+GRAPHITE_SOFT='\033[39m' # the terminal's own, which shows on a white one too
 GREEN='\033[32m'
 YELLOW='\033[33m'
 RED='\033[31m'
-WHITE='\033[37m'
 NC='\033[0m'
 
 ok()   { printf "  ${GREEN}✓${NC} %s\n" "$*"; }
@@ -162,8 +161,9 @@ if command -v apt-get &>/dev/null; then
   if ! $INSTALL_MODE && apt_packages_installed "${APT_PACKAGES[@]}"; then
     ok "System libraries + build tools (installed)"
   else
-    # Ask before the spinner starts, which would draw over a password prompt.
-    if ! sudo -n -v 2>/dev/null; then
+    # Ask before the spinner starts, which would draw over a password prompt. An
+    # account with a rule that needs none can still fail "sudo -n -v".
+    if ! sudo -n -v 2>/dev/null && ! sudo -n apt-get --version &>/dev/null; then
       dim "APT needs your password to install the build libraries."
       sudo -v || { err "sudo failed, so APT could not install the build libraries"; exit 1; }
     fi
@@ -281,6 +281,7 @@ if [[ "$INSTALL_MODE" == true ]]; then
   DEB_SIZE=$(du -h "$DEB" | cut -f1)
   printf "    ${DIM}Package: %s (%s)${NC}\n" "$(basename "$DEB")" "$DEB_SIZE"
   if voco_install_deb_package "$DEB" "$EXPECTED_VERSION" "amd64"; then
+    if [[ -n "${VOCO_INSTALL_NOTE}" ]]; then warn "${VOCO_INSTALL_NOTE}"; fi
     ok "VOCO and desktop dependencies installed"
   else
     err "Installation failed: ${VOCO_INSTALL_ERROR}"
@@ -304,8 +305,8 @@ if [[ "$INSTALL_MODE" == true ]]; then
   echo -e "  ${GREEN}${BOLD}  Done in ${TIME_STR}!${NC}"
   echo -e "  ${GREEN}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
   echo
-  echo -e "  ${WHITE}${BOLD}▸${NC} Open ${BOLD}VOCO${NC} from your app launcher"
-  echo -e "  ${WHITE}${BOLD}▸${NC} Or run: ${GRAPHITE_SOFT}voco${NC}"
+  echo -e "  ${BOLD}▸${NC} Open ${BOLD}VOCO${NC} from your app launcher"
+  echo -e "  ${BOLD}▸${NC} Or run: ${GRAPHITE_SOFT}voco${NC}"
   echo
   echo -e "  ${DIM}Speech uses the pinned runtime bundled in the package.${NC}"
   echo -e "  ${DIM}Click where you want the text, then press ${BOLD}Super+X${NC}${DIM}, or your saved shortcut, to dictate!${NC}"
@@ -321,8 +322,8 @@ else
   echo -e "  ${GREEN}${BOLD}  Ready in ${ELAPSED}s!${NC}"
   echo -e "  ${GREEN}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
   echo
-  echo -e "  ${WHITE}${BOLD}▸${NC} Development:   ${GRAPHITE_SOFT}npm run dev${NC}"
-  echo -e "  ${WHITE}${BOLD}▸${NC} Full install:  ${GRAPHITE_SOFT}./scripts/setup.sh --install${NC}"
+  echo -e "  ${BOLD}▸${NC} Development:   ${GRAPHITE_SOFT}npm run dev${NC}"
+  echo -e "  ${BOLD}▸${NC} Full install:  ${GRAPHITE_SOFT}./scripts/setup.sh --install${NC}"
   echo
   echo -e "  ${DIM}Speech needs the pinned runtime: see docs/linux-packaging.md#runtime-provisioning.${NC}"
   echo -e "  ${DIM}Click where you want the text, then press ${BOLD}Super+X${NC}${DIM}, or your saved shortcut, to dictate.${NC}"
