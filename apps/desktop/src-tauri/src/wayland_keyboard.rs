@@ -374,6 +374,37 @@ pub fn paste() -> Result<Instant, PasteError> {
     result
 }
 
+/// Another keyboard on the seat of the compositor `WAYLAND_DISPLAY` names, with
+/// the keymap in the file `VOCO_TEST_KEYMAP`, and its object: a headless
+/// compositor has none of the person's, whose keymap VOCO's takes.
+#[cfg(test)]
+pub(crate) fn another_keyboard() -> (Wire, u32) {
+    // Its objects: a compositor takes new ids only in order.
+    const ITS_SEAT: u32 = FIRST_OBJECT;
+    const ITS_MANAGER: u32 = FIRST_OBJECT + 1;
+    const ITS_KEYBOARD: u32 = FIRST_OBJECT + 2;
+    let path = std::env::var_os("VOCO_TEST_KEYMAP").expect("VOCO_TEST_KEYMAP");
+    let keymap = std::fs::File::open(path).unwrap();
+    let size = keymap.metadata().unwrap().len() as u32;
+    let mut other = Wire::connect().unwrap();
+    other.list_globals().unwrap();
+    let (seat, seat_version) = other.global("wl_seat").unwrap();
+    let (manager, _) = other.global(MANAGER_INTERFACE).unwrap();
+    let seat_version = seat_version.min(SEAT_VERSION);
+    other.bind(seat, "wl_seat", seat_version, ITS_SEAT).unwrap();
+    other
+        .bind(manager, MANAGER_INTERFACE, 1, ITS_MANAGER)
+        .unwrap();
+    let made = [Arg::Uint(ITS_SEAT), Arg::Uint(ITS_KEYBOARD)];
+    other.send(ITS_MANAGER, 0, &made).unwrap();
+    let format = [Arg::Uint(XKB_V1), Arg::Uint(size)];
+    other
+        .send_with_file(ITS_KEYBOARD, 0, &format, keymap.as_raw_fd())
+        .unwrap();
+    other.settle().unwrap();
+    (other, ITS_KEYBOARD)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,32 +608,11 @@ mod tests {
     fn a_real_compositor_gives_the_keyboard_and_takes_the_gesture() {
         const LEFT_META: u32 = 125;
         const MOD4_MASK: u32 = 0x40;
-        // The other keyboard's objects: a compositor takes new ids only in order.
-        const ITS_SEAT: u32 = FIRST_OBJECT;
-        const ITS_MANAGER: u32 = FIRST_OBJECT + 1;
-        const ITS_KEYBOARD: u32 = FIRST_OBJECT + 2;
-        let path = std::env::var_os("VOCO_TEST_KEYMAP").expect("VOCO_TEST_KEYMAP");
-        let keymap = std::fs::File::open(path).unwrap();
-        let size = keymap.metadata().unwrap().len() as u32;
-        let mut other = Wire::connect().unwrap();
-        other.list_globals().unwrap();
-        let (seat, seat_version) = other.global("wl_seat").unwrap();
-        let (manager, _) = other.global(MANAGER_INTERFACE).unwrap();
-        let seat_version = seat_version.min(SEAT_VERSION);
-        other.bind(seat, "wl_seat", seat_version, ITS_SEAT).unwrap();
-        other
-            .bind(manager, MANAGER_INTERFACE, 1, ITS_MANAGER)
-            .unwrap();
-        let made = [Arg::Uint(ITS_SEAT), Arg::Uint(ITS_KEYBOARD)];
-        other.send(ITS_MANAGER, 0, &made).unwrap();
-        let format = [Arg::Uint(XKB_V1), Arg::Uint(size)];
-        other
-            .send_with_file(ITS_KEYBOARD, 0, &format, keymap.as_raw_fd())
-            .unwrap();
+        let (mut other, its_keyboard) = another_keyboard();
         let held = [Arg::Uint(1), Arg::Uint(LEFT_META), Arg::Uint(1)];
-        other.send(ITS_KEYBOARD, 1, &held).unwrap();
+        other.send(its_keyboard, 1, &held).unwrap();
         let modifiers = [MOD4_MASK, 0, 0, 0].map(Arg::Uint);
-        other.send(ITS_KEYBOARD, 2, &modifiers).unwrap();
+        other.send(its_keyboard, 2, &modifiers).unwrap();
         other.settle().unwrap();
 
         let mut wire = Wire::connect().unwrap();

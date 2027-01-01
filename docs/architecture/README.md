@@ -393,10 +393,15 @@ reads once and is recognised by its name on the session bus. Any other reader
 shows in the first 50 ms of a dictation's first copy, and later copies wait for
 as many reads as there were.
 
-A copy held by VOCO goes when VOCO does. So at each clean exit, and at Stop when
-nobody has read the last paste, `wl-copy` gets the text and keeps it
-(`hand_over_copy`, `desktop_paste_unread`). After a crash only a clipboard
-history still has it.
+A copy held by VOCO goes when VOCO does. So at each clean exit `wl-copy` gets the
+text and keeps it (`hand_over_copy`). After a crash only a clipboard history
+still has it.
+
+Some terminals, foot and kitty among them, paste from the copy that was there
+when the keys came, even after a newer one, and paste nothing if that copy is
+gone. So at Stop, while nobody has read the last paste, VOCO's copy stays and
+gives out the new text from then on (`Held::copy_over`). `wl-copy` then copies
+only to a selection that somebody else has taken.
 
 #### A busy app, or none
 
