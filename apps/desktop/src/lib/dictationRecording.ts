@@ -287,10 +287,13 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     }
   }
 
-  /** The microphone failed. What VOCO heard until then is whole, so a dictation
-   * ends like a Stop, except that VOCO types nothing more: the microphone also
-   * goes as the screen does, and then the keys would go to a login screen or a
-   * text console. Returns false where nothing was heard for a dictation. */
+  /** The microphone failed. The person still wants the words that VOCO heard
+   * until then, so a dictation ends like a Stop, except that VOCO types nothing
+   * more: the microphone also goes as the screen does, and then the keys would
+   * go to a login screen or a text console. Nothing marks a gap in that audio,
+   * which a lost second or a sleep leaves (native_capture_pulse.c), so the
+   * report says that words may be missing. Returns false for a recording that
+   * isn't a dictation, or whose audio was never verified. */
   function endCapture(reason: string): boolean {
     const queue = dictationStreamRef.current;
     if (!queue || cancelledRef.current || useStore.getState().dictationPurpose !== "cursor") return false;
