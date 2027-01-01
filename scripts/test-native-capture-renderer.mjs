@@ -538,17 +538,19 @@ try {
       await open('hidden');await open('popover');
       assert.deepEqual(await notes(),[]);
       results.push({case:'the-popover-says-once-what-no-notification-could',passed:true});
-      // Under the longest notice of the last dictation, the words a crash left in Review still show without scrolling.
+      // However long the notice of the last dictation is, the words a crash left in Review show without scrolling, and so does its start.
       await open('hidden');
       await page.setViewportSize({width:420,height:380});
       await page.evaluate(late=>{window.nativeHandlers.unshownNotices=()=>late;
-        window.store.getState().setCaptureNotice("Dictation stopped. VOCO listens for at most 10 minutes at a time. Start again to carry on. Dictation copied to clipboard. No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. Until then, a new dictation replaces them.");},late);
+        window.store.getState().setCaptureNotice("Dictation copied to clipboard. No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. Until then, a new dictation replaces them. Dictation interrupted. Some words may be missing. Check your text field before starting again. The microphone was disconnected or stopped working. Check its connection, then try again.");},late);
       await open('popover');
       const review=await page.getByText('Dictation saved in Review.',{exact:false}).boundingBox();
-      assert.ok(review.y+review.height<=380,`the notice of Review ends at ${review.y+review.height} of 380`);
+      assert.ok(review.y>=0&&review.y+review.height<=380,`the notice of Review ends at ${review.y+review.height} of 380`);
+      const last=await page.getByText('Dictation copied to clipboard.',{exact:false}).boundingBox();
+      assert.ok(last.y>=review.y+review.height&&last.y<=380-3*24,`the notice of the last dictation starts at ${last.y} of 380`);
       await page.screenshot({path:path.join(out,'popover-with-late-notices.png')});
       await page.evaluate(()=>window.store.getState().setCaptureNotice(null));
-      results.push({case:'a-crash-notice-shows-in-full-under-the-last-dictation-s',passed:true});
+      results.push({case:'a-crash-notice-shows-in-full-above-the-last-dictation-s',passed:true});
       // A launcher start's popover can close as it opens (#204). The trace says when it
       // was shown and what closed it: on X11, a focus loss.
       await page.goto(origin + '/app-microphone-check?scenario=enabled&onboarded=1&launcher=pending&session=x11');

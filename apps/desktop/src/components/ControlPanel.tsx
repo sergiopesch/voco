@@ -939,8 +939,9 @@ export function ControlPanel({
               </div>
               <p>{desktopSetupError ? "Open Help to finish desktop setup." : shortcut.available ? "Click where you want the text, then use your shortcut." : shortcut.unavailable ? "Check shortcut setup in Help." : "Click where you want the text, then start dictation."}</p>
             </div>
-            {captureNotice ? <div className="voco-inline-note" role="status">{captureNotice}</div> : null}
+            {/* A late notice is said once, and the last dictation's stays until the next one starts: it may need a scroll. */}
             {lateNotices?.map(notice => <div key={notice} className="voco-inline-note" role="status">{notice}</div>)}
+            {captureNotice ? <div className="voco-inline-note" role="status">{captureNotice}</div> : null}
             <div className="voco-popover__actions">
               <button {...glassPointer} ref={hideToTrayRef} className="voco-button voco-glass voco-glass--primary" disabled={saving}
                 onClick={prepareDictation}>Hide to tray</button>
