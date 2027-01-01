@@ -639,7 +639,8 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   journal's text couldn't be deleted. What isn't about the last dictation, as a
   shortcut that can't reach VOCO or an update, waits in Rust instead
   (`UNSHOWN_NOTICES` in `lib.rs`) until the popover opens and says it once
-  (`take_unshown_notices`).
+  (`take_unshown_notices`), unless it has been settled since, as by a binding
+  that gives VOCO its shortcut.
 - A recognition failure ends the dictation at once, without a Stop and
   without waiting for the worker. The words recognized before it are final, so
   what isn't typed yet goes out as above: pasted, else copied, else kept in

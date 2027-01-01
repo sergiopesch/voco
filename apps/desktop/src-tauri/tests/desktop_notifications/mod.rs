@@ -357,15 +357,25 @@ fn unserved_window_child() {
         assert!(started.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(5));
     }
+    let take = || crate::take_notices_that_hold(|_| true);
     assert_eq!(
-        crate::take_unshown_notices(),
+        take(),
         [
             "Another. Synthetic notification",
             "Lasting. Synthetic notification",
             "From VOCO. Synthetic notification",
         ]
     );
-    assert!(crate::take_unshown_notices().is_empty(), "said twice");
+    assert!(take().is_empty(), "said twice");
+    // A shortcut that reaches VOCO by now: the popover names what still holds.
+    for title in [crate::SHORTCUT_UNREACHABLE, "Lasting"] {
+        show(title, true);
+    }
+    assert_eq!(
+        crate::take_notices_that_hold(|title| title != crate::SHORTCUT_UNREACHABLE),
+        ["Lasting. Synthetic notification"]
+    );
+    assert!(take().is_empty(), "said after it was mended");
 
     // A dictation that VOCO ended in the middle of moves to Review.
     let id = "00000000-0000-4000-8000-000000000001";
@@ -375,17 +385,21 @@ fn unserved_window_child() {
     renderer_restarted(1).unwrap();
     crate::announce_review();
     let (title, body) = crate::SAVED_IN_REVIEW;
-    assert_eq!(crate::take_unshown_notices(), [format!("{title}. {body}")]);
+    assert_eq!(take(), [format!("{title}. {body}")]);
     assert!(
         !crate::forget_unshown_notice(title),
         "a service says it too"
     );
     // Found in the tray's menu and discarded before the popover opened.
     crate::keep_unshown_notice(title, body);
+    crate::keep_unshown_notice(
+        "Dictation interrupted",
+        crate::window_restarted_notice(true),
+    );
     for entry in block_on(list_crash_recovery()).unwrap() {
         block_on(dismiss_crash_recovery(entry.id)).unwrap();
     }
-    assert!(crate::take_unshown_notices().is_empty());
+    assert!(take().is_empty());
 }
 
 #[test]

@@ -971,17 +971,35 @@ fn forget_unshown_notice(summary: &str) -> bool {
     })
 }
 
-/// Hands the popover what no notification could say, once.
+/// Hands the popover what no notification could say, once. The shortcut may have
+/// been mended since, by a panel, an input method, a keyboard or a desktop's own
+/// binding, so what VOCO said of it is asked again.
 #[tauri::command(async)]
-fn take_unshown_notices() -> Vec<String> {
+fn take_unshown_notices(app: tauri::AppHandle) -> Vec<String> {
+    take_notices_that_hold(|title| match title {
+        #[cfg(target_os = "linux")]
+        SHORTCUT_UNREACHABLE if !gnome_shortcut::applies() => {
+            evdev_preset().is_some_and(|preset| shortcut_unreachable(&app, preset))
+        }
+        SHORTCUT_UNREACHABLE | SHORTCUT_SHARED => stop_shortcut_setup_issue(&app).is_some(),
+        _ => true,
+    })
+}
+
+/// The kept notices that still say something true.
+fn take_notices_that_hold(holds: impl Fn(&str) -> bool) -> Vec<String> {
     let notices = UNSHOWN_NOTICES
         .lock()
         .map(|mut notices| std::mem::take(&mut *notices))
         .unwrap_or_default();
     notices
         .into_iter()
-        // The person may have found Review in the tray's menu.
-        .filter(|(title, _)| title != SAVED_IN_REVIEW.0 || crash_recovery::waiting())
+        .filter(|(title, body)| {
+            let names_review =
+                *title == SAVED_IN_REVIEW.0 || *body == window_restarted_notice(true);
+            // The person may have found Review in the tray's menu.
+            holds(title) && (!names_review || crash_recovery::waiting())
+        })
         .map(|(title, body)| format!("{title}. {body}"))
         .collect()
 }
@@ -1016,6 +1034,12 @@ fn deliver_notification(summary: &str, body: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Nothing takes the shortcut, or the focused app takes it too, or a new one
+/// wasn't taken. Where no notification says so, the popover does while it holds.
+const SHORTCUT_UNREACHABLE: &str = "Your shortcut can't reach VOCO yet";
+const SHORTCUT_SHARED: &str = "Your shortcut also reached the app";
+const SHORTCUT_KEPT: &str = "VOCO kept your shortcut";
 
 const SAVED_IN_REVIEW: (&str, &str) = (
     "Dictation saved in Review",
@@ -1248,9 +1272,14 @@ fn choose_gnome_shortcut(
 /// the menu has nowhere to show it, and in the snap GNOME refuses keys
 /// something else uses.
 pub(crate) fn change_hotkey_from_tray(app: &tauri::AppHandle, hotkey: &str) {
-    if let Err(error) = change_hotkey_runtime(app, hotkey) {
-        error!("Failed to change hotkey: {error}");
-        send_notification("VOCO kept your shortcut", &error);
+    match change_hotkey_runtime(app, hotkey) {
+        Ok(_) => {
+            forget_unshown_notice(SHORTCUT_KEPT);
+        }
+        Err(error) => {
+            error!("Failed to change hotkey: {error}");
+            send_notification(SHORTCUT_KEPT, &error);
+        }
     }
 }
 
@@ -2354,7 +2383,7 @@ fn notify_passive_shortcut_once(app_handle: &tauri::AppHandle) {
     std::thread::spawn(move || {
         if let Some(detail) = stop_shortcut_setup_issue(&app) {
             if !NOTIFIED.swap(true, Ordering::SeqCst) {
-                send_notification("Your shortcut also reached the app", &detail);
+                send_notification(SHORTCUT_SHARED, &detail);
             }
         }
     });
@@ -3216,7 +3245,7 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
             )
         });
     if let Some(detail) = detail {
-        send_notification("Your shortcut can't reach VOCO yet", &detail);
+        send_notification(SHORTCUT_UNREACHABLE, &detail);
     }
 }
 
