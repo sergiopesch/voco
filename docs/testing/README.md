@@ -221,8 +221,9 @@ has sixteen cases:
   answers with the popover's size, must keep its own size, stand in the middle
   of its work area, and accept its minimum size again a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
-  must stay in the tray, and VOCO's window must ask for no keyboard from the
-  first time it is mapped.
+  must stay in the tray, and VOCO's window must ask for no keyboard and have no
+  frame from the first time it is mapped. The harness reads the frame from the
+  requests the X server records, in their order.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; `layout-change` and the two launch cases don't
