@@ -1,7 +1,7 @@
 import { CrashJournal, CrashJournalCleanupError } from "@/lib/crashRecovery";
 import {
   collectAudioSamplesRange,
-  holdsOnlySilence,
+  heldOnlySilence,
   type AudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
@@ -836,7 +836,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // a second or more of it alone, the person would wait for words in vain.
       // Say it has its own answer to a check that heard nothing.
       const { dictationPurpose, transcript } = useStore.getState();
-      const heardOnlySilence = dictationPurpose !== "words" && !transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && holdsOnlySilence(audioBufferRef.current);
+      const heardOnlySilence = dictationPurpose !== "words" && !transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && heldOnlySilence(audioBufferRef.current);
       const tellsSilence = heardOnlySilence && dictationPurpose === "cursor";
       const tookLong = stopRequestedAtMs !== null && performance.now() - stopRequestedAtMs > QUEUED_START_LIMIT_MS;
       const notStarted = tellsSilence || tookLong ? refuseQueuedStart() : "";

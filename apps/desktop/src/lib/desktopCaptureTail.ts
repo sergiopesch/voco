@@ -1,6 +1,7 @@
 import {
   appendAudioSamplesUpTo,
   collectAudioSamplesRange,
+  releaseAudioSamplesBefore,
   type AudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { captureSampleLimit, MAX_RECORDING_SECONDS } from "@/lib/dictationRecovery";
@@ -23,6 +24,8 @@ export interface DesktopCaptureTailEnv {
   captureHealthRef: Ref<{ samplesReceived(): void; dispose(): void } | null>;
   nativeCaptureRef: Ref<NativeCaptureSession | null>;
   cancelledRef: Ref<string | null>;
+  /** The capture audit compares the whole recording at the end. */
+  keepsWholeRecording: () => boolean;
   recordingSampleRate: () => number;
   stopAtLimit: () => void;
   persistNativeRetainedSource: (
@@ -83,6 +86,9 @@ export function createDesktopCaptureTail(env: DesktopCaptureTailEnv) {
       const accepted = samples.subarray(0, appendResult.appendedSampleCount);
       queue.pushAudio(accepted, sampleRate);
       env.desktopStreamedSampleCountRef.current += accepted.length;
+      // Nothing reads what the queue has: ten minutes of it took 100 MB.
+      if (!env.keepsWholeRecording())
+        releaseAudioSamplesBefore(env.audioBufferRef.current, env.desktopStreamedSampleCountRef.current);
     }
 
     if (env.isRecording() && appendResult.reachedLimit) {

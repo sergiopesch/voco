@@ -249,6 +249,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       captureHealthRef,
       nativeCaptureRef,
       cancelledRef,
+      keepsWholeRecording: () => debugNativeCaptureEnabledRef.current,
       recordingSampleRate,
       stopAtLimit: () => { void recordingRef.current?.stopAtLimit(); },
       persistNativeRetainedSource,
