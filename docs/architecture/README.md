@@ -639,7 +639,9 @@ Insert only when it is pressed a second time at once. `paster.js` in the
 companion and `virtual_keyboard.rs` then press it twice. The first press must
 reach no app where Orca doesn't keep Insert, or the words come twice: the
 companion has GNOME Shell take it as a shortcut, and VOCO's own keyboard asks
-Orca first (`screen_reader.rs`).
+Orca first (`screen_reader.rs`). On Plasma VOCO's keyboard also waits until the
+repeat delay after the last paste's first Insert is over, or KWin would give the
+app this one's. `AGENTS.md` has the key order of each and why.
 
 On GNOME with the companion attached, the companion types the keys instead.
 VOCO never calls the Shell, because a confined VOCO can't: snapd's `dbus` slot

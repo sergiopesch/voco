@@ -1009,7 +1009,28 @@ try:
                 assert wait_for(lambda: len(reader_keys) >= 6 * len(runs), 3), f'the screen reader heard {len(reader_keys)} keys'
                 answered = answered_presses()
                 assert not answered, f'the screen reader answers {answered} of {len(runs)} pastes with an Insert of its own'
-            beside_reader[name] = {'pastes': len(runs), 'requestToInsertMedianMs': round(statistics.median(run['ms'] for run in runs), 2)}
+            # What once lost such a paste or doubled it: Bounce Keys, for which VOCO
+            # waits before each paste's keys, a Shell that is busy drawing, and an
+            # input method that is slow to hand a key back.
+            def bounce_keys(on):
+                subprocess.run(['gsettings','set','org.gnome.desktop.a11y.keyboard','bouncekeys-enable',str(on).lower()],check=True); pump(.5)
+            def busy_drawing(on): call('BusyDrawing', GLib.Variant('(u)', (on * 20,))); pump(.3)
+            def slow_input_method(on):
+                got = call('SlowInputMethod', GLib.Variant('(u)', (on * 40,))).unpack()[0]; pump(.3)
+                assert on or got, 'the input method got no key'
+            hard = {}
+            for case, switch in (('bounce', bounce_keys), ('drawing', busy_drawing), ('method', slow_input_method)):
+                switch(True)
+                try:
+                    hard[case] = []
+                    for number in range(5):
+                        pump(.35); hard[case].append(measure(field, via_companion, f'{name}{case}{number}x')); pump(.3)
+                        hard[case][-1]['text'] = field.text()
+                finally: switch(False)
+                wrong = [run for number, run in enumerate(hard[case]) if run['text'] != f'{name}{case}{number}x' or run['inserts'] != 1]
+                assert not wrong, f'{name}, {case}: {len(wrong)} of {len(hard[case])} pastes beside a screen reader went wrong: {wrong[:3]}'
+            beside_reader[name] = {'pastes': len(runs), 'requestToInsertMedianMs': round(statistics.median(run['ms'] for run in runs), 2),
+                **{case: max(run['ms'] for run in runs) for case, runs in hard.items()}}
         reader_keeps(); monitor('UnwatchKeyboard'); bus.signal_unsubscribe(heard); Gio.bus_unown_name(reader); pump(.3)
         assert measure(field, via_companion, 'afterreaderx')['inserts'] == 1, 'a paste after the screen reader must land once'
         report['paste']['besideScreenReader'] = beside_reader

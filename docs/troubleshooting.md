@@ -98,6 +98,8 @@ the problem. The most common ones are:
 | `With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | The same, but only while that lock is on, as with the option that makes Shift cancel Caps Lock. Turn the lock off. |
 | `With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. …` | Slow Keys ignores a key until it has been held for a moment, and VOCO's keys are shorter than that. Turn it off in the desktop's accessibility settings, on GNOME under **Accessibility**, then **Typing**. |
 | `Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. …` | VOCO waits out the delay of Bounce Keys before each paste, up to 1 second. Shorten it in the desktop's accessibility settings. |
+| `Your desktop's Bounce Keys ignores Insert for so long after it comes up that VOCO can't paste beside your screen reader. …` | Beside Orca on GNOME 48 or later VOCO presses Insert twice, and the second press must come before a held key repeats. Shorten the delay of Bounce Keys, or set a longer repeat delay. |
+| `With key repeat off, KDE Plasma gives every Insert to your screen reader, so VOCO can't paste. …` | An app beside Orca gets Insert only when it is pressed again within the key repeat delay, and Plasma has none with key repeat off. Turn it on in **System Settings**, under **Keyboard**. |
 
 When `voco --check-desktop-input` passes, run `voco --setup-panel` on GNOME 46,
 48, 50 or 51, then open VOCO. See [Wayland paste keys](install.md#wayland-paste-keys).
@@ -297,6 +299,9 @@ VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
   others, such as KWrite, Konsole, or some chat apps and browsers, see
   whether Insert is the Compose key in your keyboard settings. Those apps then
   ignore the paste. Choose another Compose key.
+- If GVim writes `<S-Insert>` in place of your words, as on Fedora, it has no
+  paste on Shift+Insert. Add `map! <S-Insert> <C-R>+` to your `~/.gvimrc`. Vim in a
+  terminal needs nothing.
 - Apps that remap Shift+Insert, remote desktops and virtual machines may ignore
   the paste. VOCO can't always tell when they do.
 
@@ -592,9 +597,10 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | `GNOME's Stop ended VOCO's typing, so it sent no paste keys.` | You chose **Stop** on GNOME's orange icon. VOCO stopped and copied the rest of your words; paste them with Shift+Insert or Ctrl+V. The next dictation connects again by itself. |
 | `The VOCO snap types only on GNOME and in X11 sessions. …` | The snap can't type on other Wayland desktops. Install the `.deb` or RPM from VOCO's [GitHub releases](https://github.com/sergiopesch/voco/releases) instead. |
 
-A screen reader reads nothing in the snap's window, and VOCO's words don't reach
-your apps beside Orca on GNOME 48 or later. No permission changes either. Install the `.deb` instead, as in
-[Snap Store](install.md#snap-store).
+A screen reader reads nothing in the snap's window, and without the [VOCO
+panel](install.md#gnome-panel) the snap's words don't reach your apps beside Orca
+on GNOME 48 or later. No permission changes either. Install the `.deb` instead,
+as in [Snap Store](install.md#snap-store).
 
 The Snap Store updates the snap. While VOCO runs, snapd holds an update back and
 notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu,

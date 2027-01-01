@@ -170,7 +170,12 @@ with `idle` after 20 seconds:
     gets only a second press. With its laptop keys the app would get both, so for
     the first one the companion has the Shell hold Shift+Insert as a shortcut.
     Shift comes up before the second Insert does: Orca answers two whole presses
-    in a row with one of its own. `PasteDone` names the second press.
+    in a row with one of its own. `PasteDone` names the second press. The Shell
+    gives its input method each key first, so where the Shell took the last
+    paste's first press, the shortcut stays until it has this one's, up to 200
+    ms. With Bounce Keys on, the second press waits until its delay is over. A
+    window that inhibits the Shell's shortcuts gets both presses from Orca's laptop
+    keys, and from GNOME 51 from either.
   - From version 26 it looks, at the same two moments, whether the Shell has the
     keyboard itself: an open menu, a dialog or the overview, or a window or
     text being dragged. An app would get no key, so it sends none and calls
@@ -249,7 +254,9 @@ writes a reproducible archive of these ten files, attached to each release.
   - the overview's search and Alt+F2 take a paste, and the companion still types
     with the app's own menu open;
   - beside a stand-in for Orca that has GNOME 48 or later keep Insert, or Caps
-    Lock, each of 24 pastes lands once, and none has Orca type an Insert;
+    Lock, each of 24 pastes lands once, and none has Orca type an Insert, and so
+    do five each with Bounce Keys on, with the Shell busy drawing and with an input
+    method that answers after 40 ms;
   - Super+X pressed just after a paste's Insert, 32 times over 8 ms, toggles
     each time and costs at most two of the pastes;
   - a modifier request reports the compositor's held modifiers;

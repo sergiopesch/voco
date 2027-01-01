@@ -732,16 +732,39 @@ and the update check. [The snap](#the-snap) lists its rules.
   `org.gnome.Orca.KeyboardMonitor` has an owner a paste presses Insert twice.
   Where nobody keeps Insert, as with Orca's laptop keys, an app would take both
   and the words twice. The companion therefore has the Shell hold Shift+Insert as
-  a shortcut for the first press, which then no app gets in either layout. VOCO's
-  own keyboard can't, so it asks Orca which keys it has (`screen_reader.rs`),
-  which Orca 50 and later answer; an older one counts as having its default,
-  the desktop keys. Two Inserts in a row under one Shift would have Orca type a
+  a shortcut for the first press. Only a window that the Shell lets have every
+  shortcut, such as a virtual machine's, still gets both, with the laptop keys,
+  and from GNOME 51 with either. VOCO's
+  own keyboard can't do that, so it asks Orca which keys it has
+  (`screen_reader.rs`), which Orca 50 and later answer. One that is too busy to
+  answer has the keys it last said, and an older one counts as having its
+  default, the desktop keys: in its laptop layout the words then come twice on
+  GNOME, and KDE Plasma's apps get a plain Insert before each paste. An Orca that
+  sleeps for an app, or whose keys are off, keeps none and doesn't say so; on
+  GNOME without the companion the words then come twice as well.
+  Two Inserts in a row under one Shift would have Orca type a
   third through the X server, which asks the user's permission in a dialog. So
   on GNOME Shift comes up before the second Insert does. KWin would keep that
   Insert's release, and the app would repeat the key: there the first Insert goes
-  before Shift, which GNOME wouldn't count as the same key pressed again. The
-  snap's portal route presses it once: a screen reader can't read the snap
-  anyway. Check each of these with a real Orca before changing it.
+  before Shift, which GNOME wouldn't count as the same key pressed again, nor
+  Plasma before 6.4.3, where VOCO can't type beside Orca.
+  The time between presses counts too. KWin gives the app every Insert within the
+  repeat delay after one it kept, so a paste less than 0.6 s behind another typed
+  a plain Insert first, or only that: each waits until that delay is over
+  (`wait_after_kept`), which the compositor says itself, and where it says none,
+  as with key repeat off from Plasma 6.6.7, VOCO sends no key and says why.
+  Bounce Keys on GNOME ignores a second press that comes too
+  soon, so the second one waits for that, under VOCO's Shift, and a delay that
+  doesn't fit into the repeat delay is refused (`KeyFilters::again`). In the
+  companion the shortcut must not end before the Shell has had the first press.
+  The step that ends it runs after the Shell's keys and before its drawing
+  (`PRIORITY_DEFAULT + 1`): at idle priority a Shell that always had a frame due
+  never got to it, and VOCO's Shift stayed down. An input method gets each key
+  before the Shell does, so where the Shell took the last paste's first press,
+  this one waits for it, up to 200 ms.
+  The snap's portal route presses Insert once: a screen reader can't read the
+  snap anyway, and with the companion the snap types beside Orca too. Check each
+  of these with a real Orca before changing it.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a
   version that asks VOCO for work, the companion types the paste keys. VOCO never
   calls the Shell, because a confined VOCO can't: snapd's `dbus` slot lets a snap

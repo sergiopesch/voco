@@ -18,7 +18,7 @@ use evdev::uinput::VirtualDevice;
 use evdev::{AttributeSet, BusType, EventType, InputEvent, InputId, KeyCode};
 
 use crate::paste_keymap::PasteShift;
-use crate::wayland_keyboard::session_paste_shift;
+use crate::wayland_keyboard::{session_keys, session_paste_shift};
 
 pub const DEVICE_NAME: &str = "VOCO virtual keyboard";
 /// Each event gets its own report this far apart, so every toolkit sees the
@@ -138,6 +138,31 @@ impl FirstInsert {
         }
     }
 }
+
+/// KDE Plasma's repeat delay where it can't be read: the one it comes with.
+const KWIN_REPEAT_DELAY: Duration = Duration::from_millis(600);
+/// Added to a compositor's delay before a key that must come after it.
+const DELAY_MARGIN: Duration = Duration::from_millis(20);
+
+/// When the last Insert that KWin kept from the apps came up again.
+static KEPT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn kept() -> MutexGuard<'static, Option<Instant>> {
+    KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// How long the next paste beside a screen reader on Plasma waits for its keys,
+/// the last one's first Insert having come up at `kept`. KWin gives the app each
+/// Insert that comes within the repeat delay after one it kept, whatever came
+/// between. A paste that soon would type a plain Insert before its words, and
+/// one a little later only that.
+fn wait_after_kept(kept: Option<Instant>, now: Instant, repeat_delay: Duration) -> Duration {
+    kept.map_or(Duration::ZERO, |kept| {
+        (kept + repeat_delay + DELAY_MARGIN).saturating_duration_since(now)
+    })
+}
+
+const NO_KEY_REPEAT: &str = "With key repeat off, KDE Plasma gives every Insert to your screen reader, so VOCO can't paste. Turn key repeat on in System Settings, under Keyboard, and try again.";
 
 /// The ordered key steps of one paste: Shift+Insert, with the Shift key that
 /// `shift` names. Every space travels inside the pasted text, never as a key.
@@ -323,12 +348,29 @@ pub fn paste(
         std::thread::sleep(young);
     }
     let cinnamon = on_cinnamon();
-    let shift = shift_for(cinnamon, session_paste_shift)?;
+    let session = session_keys();
+    let shift = shift_for(cinnamon, || session.shift)?;
     let first = FirstInsert::in_this_session();
+    if first == FirstInsert::KeptByKwin {
+        let repeat_delay = session.repeat_delay.unwrap_or(KWIN_REPEAT_DELAY);
+        // The second Insert comes two gaps after the first one.
+        if repeat_delay < 2 * KEY_GAP + DELAY_MARGIN {
+            return Err(PasteError::NoMutation(NO_KEY_REPEAT.into()));
+        }
+        std::thread::sleep(wait_after_kept(*kept(), Instant::now(), repeat_delay));
+    }
+    // GNOME's Bounce Keys ignores the second Insert if it comes sooner.
+    let again_after = match first {
+        FirstInsert::KeptByMutter => crate::key_filters::gnome().bounce,
+        _ => None,
+    }
+    .map_or(KEY_GAP, |bounce| {
+        KEY_GAP.max(bounce + crate::key_filters::BOUNCE_MARGIN)
+    });
     // Checked again after the copy and the modifier wait: the session may
     // have switched since the caller's check.
     require_active_session().map_err(PasteError::NoMutation)?;
-    let inserted = Cell::new(None);
+    let (inserted, first_up) = (Cell::new(None), Cell::new(false));
     let result = gesture(
         shift,
         first,
@@ -338,11 +380,22 @@ pub fn paste(
                 .map_err(|error| error.to_string())?;
             if (key, value) == (KeyCode::KEY_INSERT, 1) {
                 inserted.set(Some(Instant::now()));
+            } else if first == FirstInsert::KeptByKwin
+                && (key, value) == (KeyCode::KEY_INSERT, 0)
+                && !first_up.replace(true)
+            {
+                *kept() = Some(Instant::now());
             }
             Ok(())
         },
         modifier_held,
         |next| {
+            if first == FirstInsert::KeptByMutter
+                && next == (KeyCode::KEY_INSERT, 1)
+                && inserted.get().is_some()
+            {
+                return std::thread::sleep(again_after);
+            }
             pause_before(
                 next,
                 cinnamon,
@@ -430,11 +483,22 @@ mod tests {
     /// (input_event_manager.py): a press straight after the same key's release is
     /// a second one, and so is the release straight after that press.
     fn beside_orca(mutter: bool, steps: &[(KeyCode, i32)]) -> Beside {
+        let gap = KEY_GAP.as_millis() as u64;
+        beside_orca_at(
+            mutter,
+            &(0..).step_by(gap as usize).zip(steps).collect::<Vec<_>>(),
+        )
+    }
+
+    const REPEAT_MS: u64 = 600;
+
+    /// The same with the time of each key, in milliseconds.
+    fn beside_orca_at(mutter: bool, steps: &[(u64, &(KeyCode, i32))]) -> Beside {
         const INSERT: KeyCode = KeyCode::KEY_INSERT;
         let mut seen = Beside::default();
-        let (mut shift, mut pressed_for_app, mut inserts_before) = (false, false, 0);
+        let (mut shift, mut pressed_for_app, mut insert_kept) = (false, false, None);
         let (mut before, mut orca_count): (Option<(KeyCode, i32)>, usize) = (None, 1);
-        for &(key, value) in steps {
+        for &(at, &(key, value)) in steps {
             let same = before.is_some_and(|(last, _)| last == key);
             orca_count = match before {
                 Some((_, 0)) if same && value == 1 => orca_count + 1,
@@ -450,12 +514,15 @@ mod tests {
                 pressed_for_app = false;
                 seen.stuck &= key != INSERT;
             } else if key == INSERT && value == 1 {
-                let second = if mutter { same } else { true } && inserts_before > 0;
-                if second {
+                let soon = insert_kept.is_some_and(|kept| at < kept + REPEAT_MS);
+                if soon && (same || !mutter) {
                     seen.app.push(shift);
                     (pressed_for_app, seen.stuck) = (true, true);
+                } else {
+                    insert_kept = Some(at);
                 }
-                inserts_before += 1;
+            } else if key == INSERT {
+                insert_kept = Some(at);
             }
             if key != INSERT {
                 shift = value == 1;
@@ -497,6 +564,45 @@ mod tests {
         let twice = [&plain[..], &plain[1..], &[(SHIFT, 0)]].concat();
         assert_eq!(beside_orca(true, &twice).answered, 1);
         assert_eq!(beside_orca(false, &twice).answered, 1);
+    }
+
+    #[test]
+    fn beside_a_screen_reader_on_plasma_each_of_several_pastes_lands_once() {
+        let steps = paste_steps(KeyCode::KEY_LEFTSHIFT, FirstInsert::KeptByKwin);
+        let (gap, delay) = (KEY_GAP.as_millis() as u64, Duration::from_millis(REPEAT_MS));
+        let start = Instant::now();
+        // Words come about 560 ms apart, and a space on its own right before some.
+        let pastes = |apart: u64, waits: bool| {
+            let (mut keys, mut now, mut kept) = (Vec::new(), 0, None);
+            for paste in 0..8 {
+                now = now.max(paste * apart);
+                if waits {
+                    let at = start + Duration::from_millis(now);
+                    now += wait_after_kept(kept, at, delay).as_millis() as u64;
+                }
+                kept = Some(start + Duration::from_millis(now + gap));
+                for step in &steps {
+                    keys.push((now, step));
+                    now += gap;
+                }
+            }
+            beside_orca_at(false, &keys)
+        };
+        for apart in (0..=1300).step_by(10) {
+            let seen = pastes(apart, true);
+            assert_eq!(seen.app, [true; 8], "{apart} ms apart");
+            assert!(!seen.stuck && seen.answered == 0, "{apart} ms apart");
+        }
+        // Without the wait: plain Inserts, and pastes that type nothing.
+        assert!(pastes(560, false).app.contains(&false));
+        assert!(
+            pastes(590, false)
+                .app
+                .iter()
+                .filter(|shift| **shift)
+                .count()
+                < 8
+        );
     }
 
     #[test]

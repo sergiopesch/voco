@@ -1864,7 +1864,7 @@ fn key_filters(session: SessionKind) -> KeyFilters {
     match session {
         SessionKind::X11OrOther => crate::x11_keyboard::key_filters(),
         SessionKind::Wayland if crate::is_gnome_desktop(&crate::current_desktop()) => {
-            crate::key_filters::gnome()
+            crate::key_filters::gnome_beside(crate::screen_reader::keeps_insert)
         }
         _ => KeyFilters::default(),
     }
@@ -2412,10 +2412,11 @@ mod tests {
         let millis = |millis| Some(Duration::from_millis(millis));
         let slow = KeyFilters {
             slow: millis(300),
-            bounce: None,
+            ..KeyFilters::default()
         };
         let bounce = |delay| KeyFilters {
             slow: None,
+            again: None,
             bounce: millis(delay),
         };
         for (filters, named) in [(slow, "Slow Keys"), (bounce(5000), "Bounce Keys")] {

@@ -435,6 +435,7 @@ impl Server {
         Some(KeyFilters {
             slow: on(BoolCtrl::SLOW_KEYS, controls.slow_keys_delay),
             bounce: on(BoolCtrl::BOUNCE_KEYS, controls.debounce_delay),
+            again: None,
         })
     }
 

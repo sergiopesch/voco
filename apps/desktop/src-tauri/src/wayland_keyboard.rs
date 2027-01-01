@@ -30,14 +30,15 @@
 //! VOCO's uinput keyboard, as before.
 //!
 //! Where VOCO's uinput keyboard types, VOCO asks only for the seat's keymap, to
-//! learn which key is Shift there (paste_keymap.rs).
+//! learn which key is Shift there (paste_keymap.rs), and its repeat delay, within
+//! which a screen reader lets an app have Insert (virtual_keyboard.rs).
 
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use evdev::KeyCode;
 
@@ -146,14 +147,23 @@ fn has_paste_keys(keymap: &str) -> bool {
         && key_has_symbol(keymap, "<INS>", "Insert", INSERT_KEYSYM)
 }
 
-/// The keymap of the compositor's first seat, once its globals are listed: the
-/// file it came in, its size and its text. `None` where the seat has no
-/// keyboard, or gives no keymap VOCO reads.
-fn seat_keymap(
+/// What a seat says of its keyboard.
+struct SeatKeyboard {
+    /// The file its keymap came in, its size and its text.
+    keymap: std::fs::File,
+    size: u32,
+    text: String,
+    /// How long a key is held before it repeats, where the seat tells.
+    repeat_delay: Option<Duration>,
+}
+
+/// The keyboard of the compositor's first seat, once its globals are listed.
+/// `None` where the seat has none, or gives no keymap VOCO reads.
+fn seat_keyboard(
     wire: &mut Wire,
     seat: u32,
     seat_version: u32,
-) -> io::Result<Option<(std::fs::File, u32, String)>> {
+) -> io::Result<Option<SeatKeyboard>> {
     wire.bind(seat, "wl_seat", seat_version, SEAT)?;
     // wl_seat.capabilities, the last of them
     let capabilities = wire
@@ -169,16 +179,23 @@ fn seat_keymap(
     }
     // wl_seat.get_keyboard
     wire.send(SEAT, 1, &[Arg::Uint(SEAT_KEYBOARD)])?;
-    let mut keymap = None;
+    let (mut keymap, mut repeat_delay) = (None, None);
     for event in wire.settle()? {
-        // wl_keyboard.keymap: each comes with its file.
-        if (event.object, event.opcode) == (SEAT_KEYBOARD, 0) {
-            let file = wire
-                .take_file()
-                .ok_or_else(|| invalid("a keymap without its file"))?;
-            if event.uint(0) == Some(XKB_V1) {
-                keymap = event.uint(1).map(|size| (std::fs::File::from(file), size));
+        match (event.object, event.opcode) {
+            // wl_keyboard.keymap: each comes with its file.
+            (SEAT_KEYBOARD, 0) => {
+                let file = wire
+                    .take_file()
+                    .ok_or_else(|| invalid("a keymap without its file"))?;
+                if event.uint(0) == Some(XKB_V1) {
+                    keymap = event.uint(1).map(|size| (std::fs::File::from(file), size));
+                }
             }
+            // wl_keyboard.repeat_info: the rate, then the delay in milliseconds.
+            (SEAT_KEYBOARD, 5) => {
+                repeat_delay = event.uint(1).map(|ms| Duration::from_millis(ms.into()));
+            }
+            _ => {}
         }
     }
     let Some((keymap, size)) = keymap.filter(|(_, size)| *size <= KEYMAP_LIMIT) else {
@@ -187,27 +204,50 @@ fn seat_keymap(
     let mut text = vec![0; size as usize];
     keymap.read_exact_at(&mut text, 0)?;
     let text = String::from_utf8_lossy(&text).into_owned();
-    Ok(Some((keymap, size, text)))
+    Ok(Some(SeatKeyboard {
+        keymap,
+        size,
+        text,
+        repeat_delay,
+    }))
 }
 
-fn read_paste_shift(wire: &mut Wire) -> io::Result<Option<PasteShift>> {
+/// What a paste needs to know of this session's keyboard now, as far as the
+/// compositor tells.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SessionKeys {
+    /// The Shift key that pastes in its layouts.
+    pub shift: Option<PasteShift>,
+    /// How long a key is held before it repeats.
+    pub repeat_delay: Option<Duration>,
+}
+
+fn read_session_keys(wire: &mut Wire) -> io::Result<SessionKeys> {
     wire.list_globals()?;
     let Some((seat, version)) = wire.global("wl_seat") else {
-        return Ok(None);
+        return Ok(SessionKeys::default());
     };
-    let keymap = seat_keymap(wire, seat, version.min(SEAT_VERSION))?;
-    Ok(keymap.and_then(|(_, _, text)| paste_shift(&text, Locks::now())))
+    let keyboard = seat_keyboard(wire, seat, version.min(SEAT_VERSION))?;
+    Ok(
+        keyboard.map_or_else(SessionKeys::default, |keyboard| SessionKeys {
+            shift: paste_shift(&keyboard.text, Locks::now()),
+            repeat_delay: keyboard.repeat_delay,
+        }),
+    )
 }
 
-/// The Shift key that pastes in this session's layouts now, asked of the
-/// compositor on a connection of its own. `None` where it can't be told.
-pub fn session_paste_shift() -> Option<PasteShift> {
+/// Asked of the compositor on a connection of its own.
+pub fn session_keys() -> SessionKeys {
     Wire::connect()
-        .and_then(|mut wire| read_paste_shift(&mut wire))
+        .and_then(|mut wire| read_session_keys(&mut wire))
         .unwrap_or_else(|error| {
             log::warn!("The compositor gave VOCO no keymap: {error}");
-            None
+            SessionKeys::default()
         })
+}
+
+pub fn session_paste_shift() -> Option<PasteShift> {
+    session_keys().shift
 }
 
 /// Makes VOCO's keyboard on the compositor's first seat, with that seat's
@@ -220,8 +260,8 @@ fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
         return Ok(Offer::Never);
     };
     let seat_version = seat_version.min(SEAT_VERSION);
-    let Some((keymap, size, _)) =
-        seat_keymap(wire, seat, seat_version)?.filter(|(_, _, text)| has_paste_keys(text))
+    let Some(SeatKeyboard { keymap, size, .. }) =
+        seat_keyboard(wire, seat, seat_version)?.filter(|keyboard| has_paste_keys(&keyboard.text))
     else {
         return Ok(Offer::NotNow);
     };
@@ -414,6 +454,9 @@ mod tests {
     /// Insert in two layouts.
     const KEYMAP: &str = "xkb_keymap {\nxkb_keycodes \"(unnamed)\" {\n\tminimum = 8;\n\t<LFSH>               = 50;\n\t<INS>                = 118;\n};\nxkb_symbols \"(unnamed)\" {\n\tkey <LFSH>               {\t[         Shift_L ] };\n\tkey <INS>                {\n\t\tsymbols[1]= [          Insert ],\n\t\tsymbols[2]= [          Insert ]\n\t};\n\tmodifier_map Shift { <LFSH>, <RTSH> };\n};\n};\n";
 
+    /// KDE Plasma's repeat delay.
+    const REPEAT_MS: u32 = 600;
+
     const SWAY: Stand = Stand {
         keymap: KEYMAP,
         protocol: true,
@@ -481,6 +524,7 @@ mod tests {
                             file.as_raw_fd(),
                         )
                         .unwrap();
+                    served.event(SEAT_KEYBOARD, 5, &[Arg::Uint(25), Arg::Uint(REPEAT_MS)]);
                 }
                 (SEAT_KEYBOARD, 0) => seen.push(Seen::Released),
                 (MANAGER, 0) => {
@@ -712,7 +756,14 @@ xkb_symbols "voco" {
                 protocol: false,
                 ..SWAY
             });
-            assert_eq!(read_paste_shift(&mut wire).unwrap(), shift);
+            let repeat_delay = keyboard.then(|| Duration::from_millis(REPEAT_MS.into()));
+            assert_eq!(
+                read_session_keys(&mut wire).unwrap(),
+                SessionKeys {
+                    shift,
+                    repeat_delay
+                }
+            );
             drop(wire);
             let seen = served.join().unwrap();
             assert!(!seen.iter().any(|seen| matches!(

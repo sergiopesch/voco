@@ -17,6 +17,12 @@ const PASTE_GAP_MS = 12;
 const LEFT_SHIFT_SWITCHES = 'grp:lshift_toggle';
 // The name Orca takes to get its keys from GNOME 48 and later on Wayland.
 const SCREEN_READER = 'org.gnome.Orca.KeyboardMonitor';
+// How long a paste beside it waits for GNOME to take its first Insert, where
+// GNOME took the last paste's: an input method gets each key first.
+const FIRST_INSERT_WAIT_MS = 200;
+// Added to the delay of Bounce Keys, under which GNOME ignores a key that is
+// pressed again sooner.
+const BOUNCE_MARGIN_MS = 20;
 // What a held shortcut leaves pressed: Shift+Insert under it is another chord.
 const MODIFIERS = Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK |
     Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK |
@@ -59,19 +65,25 @@ function refusal(modifiers = MODIFIERS) {
 // then gives it every Insert, and the app only one that is pressed again within
 // the keyboard's repeat delay, as Orca's users do. Which layout it has, no
 // program can ask for surely, and an app that gets both presses pastes twice. So
-// for the first one GNOME holds Shift+Insert as a shortcut: whoever takes it, no
-// app does, and the paste's own Insert after it always goes to the app. Returns
-// what ends that, or null where the shortcut is another program's already.
+// for the first one GNOME holds Shift+Insert as a shortcut: Orca takes it or
+// GNOME does, and the paste's own Insert after it goes to the app. Only a window
+// that GNOME lets have every shortcut, as a virtual machine's may, gets both in
+// Orca's other layout, and from GNOME 51 in either. `taken` says whether GNOME has
+// taken it. Returns null where the shortcut is another program's already.
 function swallowInsert() {
     const action = global.display.grab_accelerator('<Shift>Insert', Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
     if (action === Meta.KeyBindingAction.NONE)
         return null;
     const name = Meta.external_binding_name_for_action(action);
     Main.wm.allowKeybinding(name, Shell.ActionMode.ALL);
-    return () => {
+    const swallow = {taken: false};
+    const signal = global.display.connect('accelerator-activated', (_, activated) => (swallow.taken ||= activated === action));
+    swallow.end = () => {
+        global.display.disconnect(signal);
         Main.wm.allowKeybinding(name, Shell.ActionMode.NONE);
         global.display.ungrab_accelerator(action);
     };
+    return swallow;
 }
 
 // Types VOCO's paste through one Clutter virtual keyboard inside the Shell: no
@@ -84,9 +96,15 @@ export class Paster {
         this._keyboard = null;
         this._paste = null;
         this._inputSources = new Gio.Settings({schema_id: 'org.gnome.desktop.input-sources'});
+        this._typing = new Gio.Settings({schema_id: 'org.gnome.desktop.a11y.keyboard'});
+        this._keys = new Gio.Settings({schema_id: 'org.gnome.desktop.peripherals.keyboard'});
         this._screenReader = false;
-        this._screenReaderId = Gio.bus_watch_name(Gio.BusType.SESSION, SCREEN_READER, Gio.BusNameWatcherFlags.NONE,
-            () => (this._screenReader = true), () => (this._screenReader = false));
+        // Whether GNOME took the last paste's first Insert and not the reader.
+        this._shellTakesInsert = true;
+        this._screenReaderId = Gio.bus_watch_name(Gio.BusType.SESSION, SCREEN_READER, Gio.BusNameWatcherFlags.NONE, () => {
+            this._screenReader = true;
+            this._shellTakesInsert = true;
+        }, () => (this._screenReader = false));
     }
 
     // Shift, Insert and their releases, PASTE_GAP_MS apart, then PasteDone with
@@ -111,7 +129,7 @@ export class Paster {
         this._keyboard ??= backend.get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         const keyboard = this._keyboard;
         const paste = {id, sourceId: 0, held: new Set(), insertUs: 0,
-            endSwallow: this._screenReader ? swallowInsert() : null};
+            swallow: this._screenReader ? swallowInsert() : null};
         this._paste = paste;
         const shift = this._inputSources.get_strv('xkb-options').includes(LEFT_SHIFT_SWITCHES)
             ? KEY_RIGHTSHIFT : KEY_LEFTSHIFT;
@@ -136,24 +154,39 @@ export class Paster {
             key(KEY_INSERT, true);
             return null;
         };
+        const pasteInsert = () => {
+            const refusedNow = insert();
+            paste.insertUs = GLib.get_monotonic_time();
+            return refusedNow;
+        };
         const steps = [
             () => key(shift, true),
-            () => {
-                const refusedNow = insert();
-                paste.insertUs = GLib.get_monotonic_time();
-                return refusedNow;
-            },
+            pasteInsert,
             () => key(KEY_INSERT, false),
             () => key(shift, false),
         ];
-        // Runs once the Shell has handled every key before it, so the first press
-        // is taken by then and the paste's own is not.
+        // Runs once the Shell has had every key before it. An input method can still
+        // have the first Insert then, and the app would get it. So where GNOME takes
+        // that one, or may, this waits until it has, though not past the time in
+        // which the reader lets the app have the second.
+        let pressed = 0;
+        const since = () => (GLib.get_monotonic_time() - pressed) / 1000;
         const letThrough = () => {
-            paste.endSwallow();
-            paste.endSwallow = null;
+            const wait = Math.min(FIRST_INSERT_WAIT_MS, this._keys.get_uint('delay') - 4 * PASTE_GAP_MS);
+            if (this._shellTakesInsert && !paste.swallow.taken && since() < wait) {
+                next--;
+                return null;
+            }
+            this._shellTakesInsert = paste.swallow.taken;
+            paste.swallow.end();
+            paste.swallow = null;
+            return null;
         };
-        if (paste.endSwallow) {
-            steps.splice(1, 0, insert, () => key(KEY_INSERT, false), letThrough);
+        if (paste.swallow) {
+            steps.splice(1, 0, insert, () => {
+                key(KEY_INSERT, false);
+                pressed = GLib.get_monotonic_time();
+            }, letThrough);
             // Orca answers two Inserts in a row with one it types itself, through
             // the X server, which asks the user's permission for that in a dialog.
             // Another key before the second one's release, and it counts none.
@@ -164,14 +197,17 @@ export class Paster {
             paste.sourceId = 0;
             const refusedNow = steps[next++]();
             if (refusedNow) {
-                paste.endSwallow?.();
+                paste.swallow?.end();
                 this._paste = null;
                 this._report('PasteRefused', new GLib.Variant('(us)', [id, refusedNow]));
                 return GLib.SOURCE_REMOVE;
             }
             if (next < steps.length) {
-                paste.sourceId = GLib.timeout_add(
-                    steps[next] === letThrough ? GLib.PRIORITY_DEFAULT_IDLE : GLib.PRIORITY_HIGH, PASTE_GAP_MS, run);
+                // GNOME handles keys at the default priority, and draws after that.
+                const priority = steps[next] === letThrough ? GLib.PRIORITY_DEFAULT + 1 : GLib.PRIORITY_HIGH;
+                const again = pressed && steps[next] === pasteInsert && this._typing.get_boolean('bouncekeys-enable');
+                const bounce = again ? this._typing.get_int('bouncekeys-delay') + BOUNCE_MARGIN_MS - since() : 0;
+                paste.sourceId = GLib.timeout_add(priority, Math.max(PASTE_GAP_MS, Math.ceil(bounce)), run);
                 return GLib.SOURCE_REMOVE;
             }
             this._paste = null;
@@ -192,7 +228,7 @@ export class Paster {
             GLib.Source.remove(paste.sourceId);
         for (const code of paste.held)
             this._keyboard.notify_key(GLib.get_monotonic_time(), code, Clutter.KeyState.RELEASED);
-        paste.endSwallow?.();
+        paste.swallow?.end();
         return paste.id;
     }
 
@@ -200,6 +236,6 @@ export class Paster {
         this.cancel();
         Gio.bus_unwatch_name(this._screenReaderId);
         this._keyboard = null;
-        this._inputSources = null;
+        this._inputSources = this._typing = this._keys = null;
     }
 }
