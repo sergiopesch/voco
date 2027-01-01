@@ -1864,14 +1864,17 @@ ok "Linux · x86_64"
 # checked after installation, when helpers and services can actually be available.
 dim "Desktop dependencies are checked during installation."
 
-# APT goes back to an earlier release without asking, so say it here, before the
-# download: this may be an old copy of the installer, run again by mistake.
-if [[ "$VOCO_PACKAGE_MANAGER" == apt ]]; then
+# APT and DNF go back to an earlier release without asking, so say it here, before
+# the download: this may be an old copy of the installer, run again by mistake.
+if [[ "$VOCO_PACKAGE_MANAGER" == dnf ]]; then
+  VOCO_INSTALLED_VERSION="$(rpm -q --queryformat '%{VERSION}\n' voco 2>/dev/null </dev/null)" || VOCO_INSTALLED_VERSION=""
+else
   VOCO_INSTALLED_VERSION="$(dpkg-query -W -f='${Version}' voco 2>/dev/null)" || VOCO_INSTALLED_VERSION=""
-  if [[ -n "$VOCO_INSTALLED_VERSION" ]] && dpkg --compare-versions "$VOCO_INSTALLED_VERSION" gt "$VERSION"; then
-    warn "This installer replaces VOCO ${VOCO_INSTALLED_VERSION} with the earlier ${VERSION}."
-    dim "To keep the newer one, press Ctrl+C."
-  fi
+fi
+VOCO_LATEST_VERSION="$(printf '%s\n' "$VERSION" "$VOCO_INSTALLED_VERSION" | sort -V | tail -n 1)"
+if [[ "$VOCO_LATEST_VERSION" != "$VERSION" ]]; then
+  warn "This installer replaces VOCO ${VOCO_LATEST_VERSION} with the earlier ${VERSION}."
+  dim "To keep the newer one, press Ctrl+C."
 fi
 
 # ─── Download ───────────────────────────────────────────

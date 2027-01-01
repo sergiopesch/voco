@@ -1366,8 +1366,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   end wherever its stdin is a terminal, `rpm -q` too, and fails at once anywhere
   else. So the installer waits for rpm's lock itself before DNF starts, for two
   minutes and saying so, and gives no `rpm` it runs the terminal.
-  The person may go back to an earlier release (`--allow-downgrades`), and the
-  installer says so before the download.
+  The person may go back to an earlier release (`--allow-downgrades`; DNF needs
+  no option), and the installer says so before the download.
   An error of the package manager doesn't say that VOCO isn't installed: APT also
   fails for another package that was left half configured, after it installed
   VOCO. Ask the package database whether this run installed exactly this release,

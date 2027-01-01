@@ -91,9 +91,10 @@ bash voco-install
 ```
 
 Each installer installs only its own release and carries the release key's
-fingerprint. On Ubuntu and Debian it also goes back from a newer VOCO, and says
-so before the download. The installers of 2026.0.82 and earlier can't: run
-`sudo apt remove voco` first, which keeps your settings.
+fingerprint. It also goes back from a newer VOCO, and says so before the
+download. The installers of 2026.0.82 and earlier go back without a word on
+Fedora, and can't on Ubuntu and Debian: run `sudo apt remove voco` first, which
+keeps your settings.
 
 ## Snap Store
 

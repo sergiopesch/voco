@@ -134,6 +134,30 @@ if [[ -t 0 ]]; then echo "RPM WAITS" >&2; exit 1; fi
                 self.assertIn('SETUP GOES ON' if passes else 'Another program is still installing software.', output)
 
 
+class EarlierReleaseTests(unittest.TestCase):
+    def test_apt_and_dnf_go_back_only_after_saying_so(self):
+        source = (ROOT / 'install').read_text()
+        start = source.index('\ndim "Desktop dependencies are checked during installation."')
+        step = source[start:source.index('# ─── Download', start)]
+        for manager, installed, earlier in (
+                ('apt', '2026.0.100', '2026.0.100'), ('dnf', '2026.0.100', '2026.0.100'), ('dnf', '2026.0.82', ''),
+                ('dnf', '2026.0.9', ''), ('apt', '2026.0.9', ''), ('dnf', '', ''), ('apt', '', ''),
+                # A DNF that was stopped at its very end leaves two.
+                ('dnf', '2026.0.100\n2026.0.81', '2026.0.100')):
+            with self.subTest(manager=manager, installed=installed), tempfile.TemporaryDirectory() as folder:
+                for name in ('rpm', 'dpkg-query'):
+                    answer = f"printf '%s\\n' '{installed}'" if installed else 'echo "package voco is not installed"; exit 1'
+                    (Path(folder) / name).write_text(f'#!/bin/bash\n[[ ! -t 0 && {name} == {"rpm" if manager == "dnf" else "dpkg-query"} ]] || exit 1\n{answer}\n')
+                    (Path(folder) / name).chmod(0o755)
+                run = subprocess.run(['bash', '-c', PREFIX + f'VOCO_PACKAGE_MANAGER={manager}\nVERSION=2026.0.82\n' + step],
+                                     env={**os.environ, 'NO_COLOR': '1', 'PATH': folder + ':' + os.environ['PATH']},
+                                     stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                said = f'This installer replaces VOCO {earlier} with the earlier 2026.0.82.'
+                self.assertEqual(said in run.stdout, bool(earlier), run.stdout)
+                self.assertEqual('press Ctrl+C' in run.stdout, bool(earlier), run.stdout)
+
+
 class ClosedTerminalTests(unittest.TestCase):
     def test_a_terminal_closed_during_apt_leaves_no_download_behind(self):
         # A closed terminal hangs up and refuses every write. A second hangup,
