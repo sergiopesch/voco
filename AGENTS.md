@@ -232,7 +232,11 @@ the popover, Settings stood 310 px right of the centre. It reads the size to
 ask for before it changes the window, and for that second takes no size the
 window reports for the person's choice: made resizable, the popover's window
 first grows to Settings' minimum, and that size, remembered as chosen, was
-now and then the one Settings asked for. The full-app `launcher` case covers
+now and then the one Settings asked for. That minimum is 760 x 560, and four
+fifths of a work area it doesn't fit (`panelMinimum`): a window manager can't
+shrink a window under its minimum, and on a 1920 x 1080 screen at 200 %
+Settings' lower edge was out of reach. Not all of the work area, since GTK
+names the whole screen for it on Wayland. The full-app `launcher` case covers
 the window, with the harness sending the window manager's answers, and the
 native-capture renderer suite what the renderer remembers.
 The renderer asks for a window's size in logical pixels, worked out with the

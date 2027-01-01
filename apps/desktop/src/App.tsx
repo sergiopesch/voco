@@ -60,7 +60,7 @@ import {
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
 import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
-import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
+import { panelMinimum, placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
   canToggleDictationWithPermission,
@@ -1112,15 +1112,16 @@ export function App() {
       await setWindowClickThrough(false).catch(() => {});
       await currentWindow.setAlwaysOnTop(false).catch(() => {});
       await currentWindow.setSkipTaskbar(false).catch(() => {});
-      await currentWindow.setMinSize(PANEL_MIN_SIZE).catch(() => {});
+      const workArea = await shownWorkArea();
+      const smallest = panelMinimum(workArea, PANEL_MIN_SIZE);
+      await currentWindow.setMinSize(new LogicalSize(smallest.width, smallest.height)).catch(() => {});
       await currentWindow.setResizable(true).catch(() => {});
       if (!isCurrentRequest()) {
         return;
       }
       // The place comes from the size asked for, never from the window's own centre():
       // on X11 that reads the size the window still has, the popover's or the hidden one's.
-      const workArea = await shownWorkArea();
-      const panel = placePanel(workArea, wanted, PANEL_MIN_SIZE);
+      const panel = placePanel(workArea, wanted, smallest);
       if (!isCurrentRequest()) return;
       await showInteractiveWindow({
         request: syncVersion,

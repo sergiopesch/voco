@@ -197,7 +197,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `updateInstall.test.ts` — Stages, progress and where a failure stopped.
 - `windowRemap.ts` — Shows interactive windows on Wayland without treating the remap as a blur.
 - `windowRemap.test.ts` — Window remap.
-- `popoverPlacement.ts` — Places the popover inside the work area, centred, because the tray never reports where its icon is.
+- `popoverPlacement.ts` — Places the popover inside the work area, centred, because the tray never reports where its icon is; and Settings, with a minimum size that fits the screen.
 - `popoverPlacement.test.ts` — Placement.
 - `animationFrameLease.ts` — Shared animation-frame scheduling.
 - `animationFrameLease.test.ts` — Frame scheduling.

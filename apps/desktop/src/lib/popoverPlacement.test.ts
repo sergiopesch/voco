@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placePanel, placeTrayPopover } from "@/lib/popoverPlacement";
+import { panelMinimum, placePanel, placeTrayPopover } from "@/lib/popoverPlacement";
 
 describe("tray popover placement", () => {
   it("scales the logical popover on HiDPI monitors and centres it in the work area", () => {
@@ -95,10 +95,32 @@ describe("Settings placement", () => {
       .toEqual({ x: 163, y: 32, width: 1040, height: 736 });
   });
 
-  it("keeps its minimum on a smaller screen and starts at the top left", () => {
-    expect(placePanel({ x: 0, y: 27, width: 640, height: 453, scaleFactor: 1 }, panel, minimum))
-      .toEqual({ x: 0, y: 27, width: 760, height: 560 });
+  // Screen, scale and the panels' height, as people have them.
+  it.each([
+    ["a 1080p laptop at 200 % under Xfce", 1920, 1080, 2, 54],
+    ["a 1080p laptop at 200 % under GNOME", 1920, 1080, 2, 64],
+    ["a 1080p laptop at 175 %, GTK's scale 2", 2194, 1234, 2, 64],
+    ["a 1366 x 768 laptop at 125 %", 2186, 1228, 2, 88],
+    ["a 1366 x 768 laptop at 200 %", 1366, 768, 2, 64],
+    ["a 1024 x 600 netbook", 1024, 600, 1, 32],
+  ])("fits %s, whole", (_name, width, height, scaleFactor, panels) => {
+    const area = { x: 0, y: panels, width, height: height - panels, scaleFactor };
+    const placed = placePanel(area, panel, panelMinimum(area, minimum));
+    expect(placed.x).toBeGreaterThanOrEqual(0);
+    expect(placed.y).toBe(panels);
+    expect(placed.x + placed.width).toBeLessThanOrEqual(width);
+    expect(placed.y + placed.height).toBeLessThanOrEqual(height);
+    // On Wayland GTK names the whole screen, and the compositor shrinks the window
+    // to what its panels leave, down to the minimum.
+    const smallest = panelMinimum({ ...area, y: 0, height }, minimum);
+    expect(smallest.width * scaleFactor).toBeLessThanOrEqual(width);
+    expect(smallest.height * scaleFactor).toBeLessThanOrEqual(height - panels);
   });
+
+  it.each([[1366, 768, 1], [1280, 720, 1], [1920, 1080, 1.5], [3840, 2160, 2]])(
+    "keeps its usual minimum where the screen has room for it: %s x %s at %s", (width, height, scaleFactor) => {
+      expect(panelMinimum({ x: 0, y: 0, width, height, scaleFactor }, minimum)).toEqual(minimum);
+    });
 
   it("places a size the person chose", () => {
     expect(placePanel({ x: 0, y: 0, width: 1920, height: 1036, scaleFactor: 1 }, { width: 900, height: 600 }, minimum))
