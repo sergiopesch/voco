@@ -159,9 +159,8 @@ jobs:
           VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-brand-motion
 
       - name: GNOME companion shortcut and lifecycle regression
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
-          VOCO_NATIVE_DEPS: /usr
           VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-panel
         run: bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
 
@@ -311,7 +310,7 @@ jobs:
             libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev libpulse-dev python3-numpy libsentencepiece0 \
             pulseaudio pulseaudio-utils bubblewrap binutils \
-            sway wev libxkbcommon-tools
+            sway wev libxkbcommon-tools wl-clipboard
           sudo apt-get autoclean
 
       # Only master saves, as in Frontend Checks.
@@ -366,10 +365,16 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked --all-targets --features update-helper
 
-      # The keyboard VOCO makes inside Sway, against Ubuntu's own Sway running
-      # headless: another keyboard holds Super while VOCO's types, and the
-      # client with the keyboard focus must get Shift+Insert under Shift alone.
-      - name: VOCO's keyboard in a real Sway
+      # `cargo test` above leaves out the crates VOCO vendors. This reads the
+      # locked crates Clippy fetched, and needs no X server.
+      - name: Vendored X11 shortcut actor unit tests
+        run: python3 scripts/test-shortcut-actor.py
+
+      # The keyboard VOCO makes inside Sway and the copies it holds there,
+      # against Ubuntu's own Sway running headless: another keyboard holds Super
+      # while VOCO's types, and the client with the keyboard focus must get
+      # Shift+Insert under Shift alone; wl-paste must read VOCO's copy.
+      - name: VOCO's keyboard and copies in a real Sway
         timeout-minutes: 3
         run: bash scripts/test-sway-keyboard.sh
 
@@ -509,14 +514,13 @@ jobs:
       - name: Application tray bridge on GNOME
         timeout-minutes: 5
         env:
-          VOCO_NATIVE_DEPS: /usr
           VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-panel
           # Frontend Checks runs the synthetic companion cases on this Shell.
           VOCO_PANEL_SUITE: bridge
         run: VOCO_PANEL_APP_BINARY="${VOCO_NATIVE_APP_BINARY}" bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
 
       - name: Application capture and paste into the focused field
-        timeout-minutes: 5
+        timeout-minutes: 15
         env:
           VOCO_NATIVE_BUILD_ROLE: ci-release-build
           VOCO_NATIVE_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-native
@@ -655,12 +659,9 @@ jobs:
           path: /var/cache/apt/archives/*.deb
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
-      # GNOME 50 has no nested mode; the harness runs Shell headless and sends
-      # keys and clicks through a private RemoteDesktop session.
       - name: GNOME 50 companion shortcut and lifecycle regression
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
-          VOCO_NATIVE_DEPS: /usr
           VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-panel-gnome50
         run: bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
 

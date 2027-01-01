@@ -85,6 +85,9 @@ class RestoreTests(unittest.TestCase):
             ('OnePlus', 'my one plus', 'my OnePlus'),
             ('ProtonUp', 'I ran proton up', 'I ran ProtonUp'),
             ('Byword', 'I write in by word', 'I write in Byword'),
+            ('MyFitnessPal', 'log it in my fitness pal', 'log it in MyFitnessPal'),
+            ('OurGroceries', 'add milk to our groceries', 'add milk to OurGroceries'),
+            ('YourKit', 'I profiled it with your kit', 'I profiled it with YourKit'),
             ('iPhone', 'my I phone', 'my iPhone'),
             # Letters spelled out, "a" among them, and one word the recognizer
             # wrote as a name or an abbreviation, not as the sentence's own.

@@ -50,9 +50,9 @@ def _voco_trace(*fields):
     print("SHORTCUT", round(time.monotonic(), 3), *fields, file=open(os.environ["VOCO_NATIVE_TEST_ROOT"] + "/evidence/callbacks.log", "a"), flush=True)
 
 _voco_consume = VocoCoordinator.consume_shortcut
-def _voco_traced_consume(self, engine, keyval, state):
+def _voco_traced_consume(self, engine, keyval, state, keycode=0):
     before = sorted(self.consumed_shortcut_keys)
-    result = _voco_consume(self, engine, keyval, state)
+    result = _voco_consume(self, engine, keyval, state, keycode)
     release = bool(int(state) & int(IBus.ModifierType.RELEASE_MASK))
     _voco_trace("key", IBus.keyval_name(keyval), "release" if release else "press", hex(int(state)),
                 "focused", engine is self.focused_engine, "armed_for", round(self.shortcut_armed_until - time.monotonic(), 3),

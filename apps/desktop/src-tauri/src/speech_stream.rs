@@ -168,12 +168,13 @@ impl Worker {
 }
 static WORKER: LazyLock<Mutex<Option<Worker>>> = LazyLock::new(|| Mutex::new(None));
 
-/// Once the processors are free again, gives the usual threads back to a worker
-/// that started with one, so the wait for the new one falls between dictations.
+/// Once the processors stay free, gives the usual threads back to a worker that
+/// started with one, so the wait for the new one falls between dictations.
 fn return_to_usual_threads(id: u32) {
+    let mut lull = worker_threads::Lull::default();
     loop {
         thread::sleep(Duration::from_secs(10));
-        let choice = worker_threads::choose();
+        let choice = lull.lasts(worker_threads::choose());
         let Ok(mut slot) = WORKER.lock() else { return };
         match replace_one_thread(&mut slot, id, choice, Worker::start) {
             None => {}

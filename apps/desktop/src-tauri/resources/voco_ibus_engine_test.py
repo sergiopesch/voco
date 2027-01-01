@@ -534,6 +534,34 @@ class SessionControlHotkeyTests(unittest.TestCase):
         # Dvorak types its x where a US keyboard has B.
         self.assertTrue(send(IBus.keyval_from_name("x"), 48, mod4))
 
+    def test_a_number_pad_key_is_the_shortcuts_key_whatever_it_types(self) -> None:
+        control = int(IBus.ModifierType.CONTROL_MASK)
+        # Num Lock on, off, and what other layouts have there.
+        for name, keycode, types in (
+            ("Numpad7", 71, ("KP_7", "KP_Home", "Arabic_7")),
+            ("NumpadDecimal", 83, ("KP_Decimal", "KP_Delete", "KP_Separator")),
+            ("NumpadEnter", 96, ("KP_Enter",)),
+            ("NumpadDivide", 98, ("KP_Divide",)),
+        ):
+            for key in types:
+                with self.subTest(shortcut=name, types=key):
+                    coordinator = VocoCoordinator()
+                    send = self.keyboard(coordinator)
+                    coordinator.poll_trigger(f"Ctrl+{name}")
+                    self.assertTrue(send(IBus.keyval_from_name(key), keycode, control))
+        coordinator = VocoCoordinator()
+        send = self.keyboard(coordinator)
+        coordinator.poll_trigger("Ctrl+Numpad7", True)
+        # Another key of the pad, and the main 7.
+        self.assertFalse(send(IBus.keyval_from_name("KP_8"), 72, control))
+        self.assertFalse(send(IBus.keyval_from_name("7"), 8, control))
+        # Under VOCO's own Shift, and repeated once that is up: one press.
+        shifted = control | int(IBus.ModifierType.SHIFT_MASK)
+        self.assertTrue(send(IBus.keyval_from_name("KP_Home"), 71, shifted))
+        self.assertIsNotNone(coordinator.poll_trigger("Ctrl+Numpad7", True)["trigger"])
+        self.assertTrue(send(IBus.keyval_from_name("KP_7"), 71, control))
+        self.assertIsNone(coordinator.poll_trigger("Ctrl+Numpad7", True)["trigger"])
+
     def test_supported_non_shift_modifier_aliases_are_preserved(self) -> None:
         controls = {
             name: session_control_hotkey_specs(f"{name}+D")[0][0]

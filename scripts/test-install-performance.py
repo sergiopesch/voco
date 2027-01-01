@@ -218,6 +218,28 @@ kill -0 "$DOWNLOAD_PID"
             with self.assertRaises(ProcessLookupError):
                 os.kill(int((Path(folder) / 'tracked.pid').read_text()), 0)
 
+    def test_a_frame_that_stops_its_animator_at_once_prints_nothing_of_bash(self):
+        # Killed before it has set its own traps, the animator runs the installer's,
+        # and Bash then says there "wait_for: No record of process 123".
+        with tempfile.TemporaryDirectory() as folder:
+            env = art_env(folder, VOCO_INSTALL_ART='quadrant', VOCO_INSTALL_NO_MOTION='0')
+            body = r'''
+VOCO_INSTALL_LOG="$TMPDIR/voco-install.log"
+voco_ui_init
+voco_ui_begin 'Checking your download.' ''
+for (( round = 0; round < 300; round++ )); do
+  voco_ui_now_ms; VOCO_UI_SHINE_START=$VOCO_UI_NOW
+  voco_ui_animate 'Checking your download.' '' '—'
+  voco_ui_pause
+done
+voco_ui_release
+'''
+            code, output = terminal(['bash', '-c', PREFIX + body], env)
+            self.assertEqual(code, 0, output)
+            self.assertNotIn(b'environment:', output)
+            self.assertNotIn(b'wait_for', output)
+            self.assertNotIn(b'line ', output)
+
     def test_wordmark_fits_and_canvas_release_matches_its_height(self):
         # The card needs 24-bit colour and 23 rows; everything else gets the compact canvas.
         for columns, rows, colour, height in ((80, 24, 'truecolor', 21), (64, 23, '24bit', 21), (64, 22, 'truecolor', 10),
@@ -551,7 +573,8 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
                 self.assertNotIn(refusal.encode(),output)
 
     def test_the_wait_for_another_programs_lock_is_said(self):
-        # Behind the display APT waits without a word.
+        # Behind the display APT waits without a word, and its error after two
+        # minutes doesn't name the program.
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             (root/'sudo').write_text('#!/bin/bash\nif [[ "$1" == -v || "$1" == -n ]]; then exit 0; fi\nexec "$@"\n')
@@ -560,22 +583,26 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
                 path.chmod(0o755)
             env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
-            for locked in (True,False):
-                body=f'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_dpkg_locked() {{ {str(locked).lower()}; }}\nvoco_run_apt 2 /synthetic.deb\n'
+            said='Waiting for another program to finish installing software'
+            for holder in ('printf unattended-upgr','true','false'):
+                body=f'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_dpkg_lock_holder() {{ {holder}; }}\nvoco_run_apt 2 /synthetic.deb\n'
                 code,output=terminal(['bash','-c',PREFIX+body],env)
                 self.assertEqual(code,0,output.decode(errors='replace'))
-                self.assertEqual(b'Waiting for another program to finish installing software.' in output,locked,output)
-            # The lock is root's, but any account can see that a program holds it.
+                expected={'printf unattended-upgr':said+': unattended-upgr.','true':said+'.'}.get(holder)
+                self.assertEqual((expected or said).encode() in output,bool(expected),output)
+            # The lock is root's, but any account can see which program holds it.
             lock=root/'lock-frontend'
-            def locked():
-                return subprocess.run(['bash','-c',PREFIX+'\nvoco_dpkg_locked "$1"\n','fixture',str(lock)],
-                                      env=env,capture_output=True,timeout=5).returncode==0
-            self.assertFalse(locked())
+            def holder():
+                run=subprocess.run(['bash','-c',PREFIX+'\nvoco_dpkg_lock_holder "$1"\n','fixture',str(lock)],
+                                   env=env,capture_output=True,text=True,timeout=5)
+                self.assertEqual(run.stderr,'')
+                return run.stdout if run.returncode==0 else None
+            self.assertIsNone(holder())
             with lock.open('w') as held:
-                self.assertFalse(locked())
+                self.assertIsNone(holder())
                 fcntl.lockf(held,fcntl.LOCK_EX)
-                self.assertTrue(locked())
-            self.assertFalse(locked())
+                self.assertEqual(holder(),Path('/proc/self/comm').read_text().strip())
+            self.assertIsNone(holder())
 
     def test_sudo_rs_keeps_the_display_and_apt_never_reads_the_terminal(self):
         # sudo-rs runs a piped APT in the background of its pty, where the first
@@ -633,6 +660,30 @@ printf '\nChoice accepted\n'
             self.assertEqual(code,0,output.decode(errors='replace'))
             self.assertIn(b'APT runs again here, where it can ask you.',output)
             self.assertIn(b'Choice accepted',output)
+
+    def test_sudo_rs_waits_once_for_another_programs_lock(self):
+        # APT has waited its two minutes and has nothing to ask, so running it
+        # again on the terminal would only wait two more. The first two are what
+        # apt-get 2.8.4 says when its wait for either of dpkg's locks runs out;
+        # APT 3 writes "Error:" where it writes for people.
+        for refusal in ('E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?',
+                        'E: Unable to lock the administration directory (/var/lib/dpkg/), is another process using it?',
+                        'Error: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?'):
+            with self.subTest(refusal=refusal), tempfile.TemporaryDirectory() as folder:
+                root=Path(folder)
+                (root/'sudo').write_text('#!/bin/bash\n[[ "$1" == --version ]] && { echo "sudo-rs 0.2.13-0ubuntu1.2"; exit 0; }\n'
+                                         'if [[ "$1" == -v || "$1" == -n ]]; then exit 0; fi\nexec "$@"\n')
+                (root/'apt-get').write_text(f'#!/bin/bash\necho run >> "$FIXTURE_CALLS"\necho "{refusal}" >&2\nexit 100\n')
+                for path in root.iterdir():
+                    path.chmod(0o755)
+                calls=root/'calls'
+                env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color','FIXTURE_CALLS':str(calls)}
+                env.pop('NO_COLOR',None)
+                code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+                self.assertEqual(code,100,output.decode(errors='replace'))
+                self.assertIn(refusal.encode(),output)
+                self.assertEqual(calls.read_text(),'run\n')
+                self.assertNotIn(b'runs again here',output)
 
     def test_logging_failure_does_not_break_output_or_process_status(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1000,10 +1051,15 @@ voco_ui_close
         removal = '\x1b_Ga=d,d=i,i=8626,p=1,q=2\x1b\\'
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / 'apt.log').touch(mode=0o600)
-            command = ['bash', '-c', '({ printf "pmstatus:voco:20:Unpacking\\n"; sleep .2; printf "Confirm package option: "; }) | '
+            # The prompt comes once the second frame is out, however long a busy
+            # computer takes to draw it.
+            redrawn = Path(folder) / 'redrawn'
+            command = ['bash', '-c', '({ printf "pmstatus:voco:20:Unpacking\\n"; until [[ -e "$7" ]]; do sleep .02; done; '
+                       'printf "Confirm package option: "; }) | '
                        '/usr/bin/python3 "$1" "$2" true joined ' + VERSION + ' 21 "$3" "$4" "$5" "$6"',
-                       'fixture', str(APT_UI), str(Path(folder) / 'apt.log'), card, shine, place, removal]
-            code, output = terminal(command, {**os.environ, 'TERM': 'xterm-256color'}, columns=64, rows=24)
+                       'fixture', str(APT_UI), str(Path(folder) / 'apt.log'), card, shine, place, removal, str(redrawn)]
+            code, output = terminal(command, {**os.environ, 'TERM': 'xterm-256color'}, columns=64, rows=24,
+                                    reply=lambda seen: redrawn.touch() if b'\x1b[8A' in seen else None)
         self.assertEqual(code, 0, output)
         text = output.decode().replace('\r\n', '\n')
         card = text.index('\x1b[21A')

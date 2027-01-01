@@ -382,12 +382,17 @@ def suite(label, targets, toggle=toggle, clips=(SHORT, LONGER, ["1919-142785-000
 # ── VOCO ────────────────────────────────────────────────────────────────
 def voco_pid(): return me("pgrep -x voco | head -1")[1].strip()
 def quit_voco(): me("pkill -x voco"); return wait("VOCO to quit", lambda: not voco_pid(), 15)
+def free_unit(name):
+    """Stops this unit and returns its name for the next start, or a name of its own while it is still taken: a program VOCO left behind, as its
+    clipboard helper, keeps the unit loaded, and systemd then refuses a second start under that name."""
+    left = me(f"systemctl --user reset-failed {name} 2>/dev/null; systemctl --user stop {name} 2>/dev/null; systemctl --user show -p LoadState --value {name}; systemd-cgls --user-unit {name}.service --no-pager 2>/dev/null | tail -3")[1].split("\n", 1)
+    if left[0].strip() != "loaded": return name
+    log(f"{name} is still taken, so VOCO starts in a unit of another name:", left[1:]); return f"{name}-{time.time_ns() // 10**6}"
 def launch(entry=None, seconds=30):
     """Opens VOCO as a click on its launcher does."""
     # gio exits at once; without KillMode=process systemd would then end VOCO with it.
-    me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
-    out = me(f"systemd-run --user --collect -q --unit=lab-voco -p KillMode=process -- gio launch {entry or ENTRY}")[1]
-    if not wait("VOCO", voco_pid, seconds): log("launch", out); me("journalctl --user -u lab-voco --no-pager | tail -20; journalctl --user -b --no-pager | grep -i voco | tail -20", quiet=False)
+    out = me(f"systemd-run --user --collect -q --unit={free_unit('lab-voco')} -p KillMode=process -- gio launch {entry or ENTRY}")[1]
+    if not wait("VOCO", voco_pid, seconds): log("launch", out); me("journalctl --user -u 'lab-voco*' --no-pager | tail -20; journalctl --user -b --no-pager | grep -i voco | tail -20", quiet=False)
     return voco_pid()
 def worker_ready(): return me("pgrep -f stream_worker.py")[0] == 0
 def ready(seconds=60):
@@ -530,11 +535,12 @@ def fresh_voco(extra=None, wipe=True):
     seed_config(extra); start_voco(); return ready(90)
 def start_voco():
     """Starts VOCO the way this desktop does at login, without opening its window."""
-    if DE in ("sway", "hyprland"): return app("/home/tester/start-voco", "lab-voco-start")
-    me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
+    if DE in ("sway", "hyprland"): return app("/home/tester/start-voco", free_unit("lab-voco-start"), "-p KillMode=process")
     exe = "snap run voco" if SNAP else "voco"
-    # KillMode=process: VOCO's clipboard helpers outlive it and block SIGTERM, so the unit would take 90 s to stop and the next start would fail.
-    return me(f"systemd-run --user --collect -q --unit=lab-voco -p KillMode=process -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
+    # KillMode=process: VOCO's clipboard helpers outlive it and block SIGTERM, so the unit would take 90 s to stop.
+    rc, out = me(f"systemd-run --user --collect -q --unit={free_unit('lab-voco')} -p KillMode=process -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
+    if rc: log("systemd didn't start VOCO:", out[-400:])
+    return rc, out
 
 
 def procs():

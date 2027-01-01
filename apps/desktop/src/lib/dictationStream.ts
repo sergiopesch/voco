@@ -174,9 +174,9 @@ export class DictationStream {
   private qualityDropped = 0;
   private quietSamples = 0;
   private released = false;
-  // Why the words wait for an app: none has read the last paste, or GNOME Shell
-  // itself has the keyboard.
-  private waitsFor: "unread" | "shell" | null = null;
+  // Why the words wait for an app: none has read the last paste, GNOME Shell
+  // itself has the keyboard, or no app's window has it.
+  private waitsFor: "unread" | "shell" | "no-window" | null = null;
   // After a recognition failure, finish() types what was recognized and not
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
@@ -422,7 +422,7 @@ export class DictationStream {
         const outcome = insertionOutcome(error);
         this.quality("delivery_failed", { delivery_seq: this.activeDeliverySeq, outcome });
         const heldBack = outcome === "no-mutation" ? (error as Partial<InsertionError>).heldBack : undefined;
-        this.waitsFor = heldBack === "unread" || heldBack === "shell" ? heldBack : null;
+        this.waitsFor = heldBack && heldBack !== "replaced" ? heldBack : null;
         if (outcome === "no-mutation") {
           // Nothing was typed, so the whole suffix stays pending for the next
           // hypothesis or Stop. Text that may have been typed is never replayed.
@@ -431,7 +431,8 @@ export class DictationStream {
           // Nor may it wait for more words: another quiet stretch tries again.
           this.quietSamples = 0;
           this.released = false;
-          this.onPreview(this.waitsFor ?? "deferred");
+          // Having no window in front is plain to see, and often over at once.
+          this.onPreview(this.waitsFor && this.waitsFor !== "no-window" ? this.waitsFor : "deferred");
         } else {
           this.deliveryUncertain = outcome === "uncertain";
           this.failedDeliverySeq = this.activeDeliverySeq;

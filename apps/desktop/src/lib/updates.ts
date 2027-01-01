@@ -191,6 +191,10 @@ export async function checkForUpdates({
   const checkedAt = new Date().toISOString();
 
   if (!latestRelease) {
+    // A sign-in page or a proxy can answer in GitHub's place.
+    if (!Array.isArray(releases)) {
+      throw new Error(UNREADABLE);
+    }
     return {
       status: "error",
       currentVersion: normalizeVersion(currentVersion),

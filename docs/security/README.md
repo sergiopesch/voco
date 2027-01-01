@@ -273,7 +273,9 @@ problem** builds in Rust. It refuses every other address.
 
 After startup, and when you change the update channel, VOCO asks the GitHub
 releases API for the 12 newest releases, unless its cached answer is younger
-than 6 hours. **Check for updates** in Settings always asks. The request
+than 6 hours. While automatic checks are on, a check that gets no answer, as
+before the network is up or behind a firewall, is asked again every 10 minutes
+until one comes. **Check for updates** in Settings always asks. The request
 carries no account or device identifier, though GitHub sees your IP address.
 The check only tells you a release exists; only [Install update](#install-update)
 downloads one. To make no request unless you ask, open **Update settings** on the **Updates**
@@ -295,8 +297,9 @@ release newer than the one running.
 
 1. **Download.** VOCO builds each address from the release version itself,
    never from the releases API's answer: the release's `voco_checksums.txt`,
-   its signature and this system's package (the `.deb` where `apt-get` and
-   `dpkg-query` exist, otherwise the RPM), from
+   its signature and this system's package (the `.deb` with APT, the RPM with
+   DNF; on a system with both, the kind the installed VOCO is, by the package
+   managers' databases), from
    `github.com/sergiopesch/voco/releases/download/`. It follows a redirect only
    to `release-assets.githubusercontent.com` over HTTPS, at most three, and
    refuses files larger than any release. The files go into
@@ -361,7 +364,8 @@ it, and never logs it.
 The packages' VOCO asks RealtimeKit, the system service that also serves
 PipeWire, for a higher priority for the worker's threads, so recognition keeps
 up beside busy programs. RealtimeKit takes the worker's process and thread
-numbers and the priority, and grants nothing else.
+numbers and the priority, and grants nothing else. The snap sends the same
+request through the desktop portal.
 
 The worker can't open a socket. Before its Python starts, VOCO marks every
 descriptor beyond the worker's standard streams close-on-exec, so it inherits
