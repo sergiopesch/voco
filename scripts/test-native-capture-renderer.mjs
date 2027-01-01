@@ -1281,14 +1281,14 @@ try {
     // Review: only while words wait there, and without reading them.
     const transcript=page.getByRole('textbox',{name:'Recovered transcript',exact:true});
     const reviewButton=page.getByRole('button',{name:'Review',exact:true});
-    const listed=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='list_crash_recovery').length);
+    const wordsRead=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='list_crash_recovery').length);
     const asked=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length);
     const launch=async()=>{
       await page.evaluate(()=>{window.store.getState().setSurface('hidden');window.activationPending=true;window.listeners['voco:activate']({payload:null});});
       await page.waitForFunction(()=>window.store.getState().surface!=='hidden');
     };
     const opensReview=async(description,button=reviewButton)=>{
-      assert.equal(await listed(),0,description+' read the words before the person asked');
+      assert.equal(await wordsRead(),0,description+' read the words before the person asked');
       await button.focus();
       await page.keyboard.press('Enter');
       await transcript.waitFor();
