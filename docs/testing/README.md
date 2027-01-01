@@ -220,6 +220,17 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
 - `browser`: a Chromium input, a textarea, empty editors, a placeholder, a
   selection, non-ASCII text, a focus change and the address bar. All must pass.
 
+With the production paste, `applications` on `x11` also gives its Xvfb one
+keyboard layout after another with `setxkbmap`, and VOCO's shortcut grab must
+take the key that types the shortcut in each, follow a change, keep the old key
+while another program holds the new one, stay where the person types it as
+VOCO's own keys go out, and leave no key held once it is given up. A paste must
+be Shift+Insert under each option that gives a Shift key another job, or send
+nothing and say why, and an option that only the person's keyboard has must
+change nothing about it. Another case ends VOCO in the middle of a paste, by a
+signal it handles and by one it can't: no key may stay down once it has ended,
+or once the next VOCO has started.
+
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
 On `gnome-wayland` that code types through VOCO's real virtual keyboard, which

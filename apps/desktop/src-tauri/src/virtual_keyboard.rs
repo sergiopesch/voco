@@ -171,9 +171,9 @@ pub enum PasteError {
 
 const WENT_DOWN: &str = "A modifier key went down as VOCO typed, so it sent no paste keys.";
 
-const NO_SHIFT: &str = "Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Choose another layout or layout option in your desktop's keyboard settings.";
+pub(crate) const NO_SHIFT: &str = "Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Choose another layout or layout option in your desktop's keyboard settings.";
 
-const LOCKED: &str = "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.";
+pub(crate) const LOCKED: &str = "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.";
 
 /// The Shift key to paste with. On Cinnamon the session's keymap decides, since
 /// Cinnamon offers the left Shift, among other keys, as the one that switches

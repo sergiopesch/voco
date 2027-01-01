@@ -3131,6 +3131,8 @@ pub fn run() -> Result<(), String> {
                 warn!("{detail}");
             }
         }
+    } else {
+        x11_keyboard::release_left_keys();
     }
     performance::initialize();
     // Recovery is optional: an unusable journal must not block dictation.
