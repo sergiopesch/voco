@@ -1426,7 +1426,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   quit: the package manager and every script and hook it starts write to a pipe
   of the helper's own, never to VOCO's, where a hook of APT's ended at its next
   line and APT stopped before dpkg. The package
-  manager must then report exactly that release. Cancel counts until the
+  manager must then report exactly that release, and where it does, its error
+  over another package fails nothing. Cancel counts until the
   password prompt, the checks after the download and a wait for dictation
   included, and is refused from then on. After an install that succeeded, this
   VOCO starts no recognition and no other install, even when its restart

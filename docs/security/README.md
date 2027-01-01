@@ -288,9 +288,10 @@ release newer than the one running.
    the lock `/run/voco-update.lock`. Then it
    runs exactly `apt-get install` or `dnf install` on the copy, with a cleared
    environment, and checks that the package manager reports exactly that
-   release. While another program installs software it waits up to two minutes;
-   for DNF it reads whether rpm's lock is held, and never takes it. It removes
-   its copy whatever happens.
+   release. That decides, also where APT ends with an error over another package
+   that was left half configured. While another program installs software it
+   waits up to two minutes; for DNF it reads whether rpm's lock is held, and
+   never takes it. It removes its copy whatever happens.
 4. **Restart.** Once no dictation is running, VOCO starts `/usr/bin/voco` in a
    new session with your desktop's environment, after the running VOCO has
    exited, as the installer's launch does.

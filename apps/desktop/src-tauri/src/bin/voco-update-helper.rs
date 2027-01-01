@@ -138,17 +138,29 @@ fn run(arguments: Vec<std::ffi::OsString>) -> Outcome {
     stage("installing");
     let installed = install(kind, &package);
     drop(staging);
-    installed?;
-    match installed_version(kind) {
-        Installed::Release(installed) if installed == version => {
-            stage(&format!("installed {version}"));
+    outcome(installed, installed_version(kind), &version)?;
+    stage(&format!("installed {version}"));
+    Ok(())
+}
+
+/// What the run came to, with the version the package manager reports after it.
+/// An error alone doesn't say that the update isn't installed: APT also fails
+/// over another package that was left half configured, after it installed VOCO.
+/// The release wasn't there before the run, so one reported now came from it.
+fn outcome(run: Outcome, now: Installed, version: &Version) -> Outcome {
+    match (run, now) {
+        (run, Installed::Release(now)) if now == *version => {
+            if let Err((_, reason)) = run {
+                eprintln!("voco-update-helper: VOCO {version} is installed, but {reason}");
+            }
             Ok(())
         }
-        Installed::Release(installed) => Err((
+        (Err(failed), _) => Err(failed),
+        (Ok(()), Installed::Release(now)) => Err((
             NOT_INSTALLED,
-            format!("the package manager reports VOCO {installed}"),
+            format!("the package manager reports VOCO {now}"),
         )),
-        Installed::Other | Installed::Missing => Err((
+        (Ok(()), Installed::Other | Installed::Missing) => Err((
             NOT_INSTALLED,
             "the package manager reports no VOCO release".into(),
         )),
@@ -703,6 +715,36 @@ mod tests {
             shell("exit 1")
         });
         assert!(ended.is_err() && runs == 1);
+    }
+
+    #[test]
+    fn an_error_over_another_package_does_not_undo_the_update() {
+        let version = |text| Version::parse(text).unwrap();
+        let after = |run, now| outcome(run, now, &version("2026.0.84"));
+        let failed = || Err((INSTALL_FAILED, "the package manager exited with 100".into()));
+        assert_eq!(
+            after(failed(), Installed::Release(version("2026.0.84"))),
+            Ok(())
+        );
+        // VOCO itself wasn't installed, or not completely.
+        for now in [
+            Installed::Release(version("2026.0.83")),
+            Installed::Other,
+            Installed::Missing,
+        ] {
+            assert_eq!(after(failed(), now), failed());
+        }
+        assert_eq!(
+            after(Ok(()), Installed::Release(version("2026.0.84"))),
+            Ok(())
+        );
+        for now in [
+            Installed::Release(version("2026.0.83")),
+            Installed::Other,
+            Installed::Missing,
+        ] {
+            assert_eq!(after(Ok(()), now).unwrap_err().0, NOT_INSTALLED);
+        }
     }
 
     #[test]
