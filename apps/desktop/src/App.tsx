@@ -247,6 +247,7 @@ export function App() {
     discardRecovery,
     finishOnboardingTest,
     toggle,
+    say,
     onHotkeyPressed,
   } = useDictation({ getCaptureSelection });
   const [testPreparing, setTestPreparing] = useState(false);
@@ -429,12 +430,7 @@ export function App() {
     // The lock's Stop keeps its own id: it cancels a start in flight, where a
     // person's waits for the microphone to open.
     const locked = triggerId === "session:locked";
-    const sayStopped = () => showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {
-      // Where the desktop shows no notifications the popover says it, unless
-      // it already says where the words are.
-      const state = useStore.getState();
-      if (!state.captureNotice) state.setCaptureNotice(detail ?? STOPPED_AT_LOCK);
-    });
+    const sayStopped = () => say("Dictation stopped", detail ?? STOPPED_AT_LOCK);
     // The window shows what the voice test or Say it heard. Where no locked
     // screen says why it ended, the lock's own `detail` does.
     if (currentState.surface === "onboarding" && currentState.dictationPurpose === "onboarding" && isDictationActive(currentState.status)) {
@@ -443,7 +439,7 @@ export function App() {
         return true;
       }
       toggle(locked ? triggerId : "onboarding:test", "stop", undefined, detail);
-      if (detail) await sayStopped();
+      if (detail) sayStopped();
       return true;
     }
     // The shortcut ends a Say it check the way it ends dictation.
@@ -453,7 +449,7 @@ export function App() {
         return true;
       }
       toggle(locked ? triggerId : "words:check", "stop", undefined, detail);
-      if (detail) await sayStopped();
+      if (detail) sayStopped();
       return true;
     }
     const currentSurface = currentState.surface;
@@ -491,7 +487,7 @@ export function App() {
     const endedAtLock = triggerId === "session:locked" && performance.now() - typingClosedAtRef.current < LOCK_AFTER_CLOSE_MS;
     if (triggerId === "session:locked") typingClosedAtRef.current = Number.NEGATIVE_INFINITY;
     if (!dictationActive && action === "stop") {
-      if (endedAtLock) await sayStopped();
+      if (endedAtLock) sayStopped();
       return true;
     }
     // Before VOCO looks for a microphone: finding none would answer a start.
@@ -534,9 +530,9 @@ export function App() {
     }
     const stopped = toggle(triggerId, action, undefined, detail);
     if (triggerId === "typing:closed" && stopped) typingClosedAtRef.current = performance.now();
-    if (triggerId === "session:locked" && (stopped || endedAtLock)) await sayStopped();
+    if (triggerId === "session:locked" && (stopped || endedAtLock)) sayStopped();
     return true;
-  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, takeLateStop, toggle]);
+  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, say, setError, takeLateStop, toggle]);
   const handleStartTest = useCallback(async () => {
     const state = useStore.getState();
     if (startRequestRef.current || isDictationActive(state.status) || state.surface !== "onboarding") return;

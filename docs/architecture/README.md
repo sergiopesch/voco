@@ -625,8 +625,10 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - If that copy fails too, the text moves to Review ("Dictation saved in
   Review").
 - Where the desktop shows no notifications, `show_notification` fails, and the
-  popover keeps either notice, or the one for a lock's Stop, until the next
-  dictation.
+  popover keeps either notice until the next dictation. It does the same for the
+  other notices that nothing else shows: that the lock or the time limit stopped
+  the dictation, that a Stop took too long to start the next one, or that the
+  journal's text couldn't be deleted.
 - A recognition failure ends the dictation at once, without a Stop and
   without waiting for the worker. The words recognized before it are final, so
   what isn't typed yet goes out as above: pasted, else copied, else kept in

@@ -1322,6 +1322,61 @@ it("says in the popover where the words are when the desktop shows no notificati
   await vi.waitFor(() => expect(kept.state.setCaptureNotice).toHaveBeenLastCalledWith("Dictation saved in Review. VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it."));
 });
 
+it("keeps in the popover why VOCO ended a dictation, or that it took long, when the desktop shows no notifications", async () => {
+  const copied = "Dictation copied to clipboard. VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.";
+  const atLock = `Dictation stopped. ${STOPPED_AT_LOCK}`;
+  const unserved = () => {
+    const h = harness();
+    h.notify.mockRejectedValue("desktop_notification_request_failed");
+    return h;
+  };
+  const notice = (h: ReturnType<typeof harness>) => h.state.setCaptureNotice.mock.lastCall?.[0];
+
+  // The limit, and where its last words went. The next dictation starts afresh.
+  const limit = unserved();
+  await journaledRecording(limit, async () => ({ undelivered: "Fixture words." }));
+  vi.mocked(limit.env.beginNativeCapture).mock.lastCall![0].onLimit();
+  await vi.waitFor(() => expect(notice(limit)).toBe(`${stoppedAtLimit.join(". ")} ${copied}`));
+  await journaledRecording(limit, async () => ({ undelivered: "Fixture words." }));
+  expect(notice(limit)).toBeNull();
+  await limit.stopRecording();
+  await vi.waitFor(() => expect(notice(limit)).toBe(copied));
+
+  // The lock's Stop, whether its last words are copied or it fails.
+  for (const [finish, expected] of [
+    [async () => ({ undelivered: "Fixture words." }), `${atLock} ${copied}`],
+    [async () => { throw new Error("Recognition stopped responding."); }, atLock],
+  ] as const) {
+    const lock = unserved();
+    lock.recordingWith(finish);
+    lock.say("Dictation stopped", STOPPED_AT_LOCK);
+    await lock.stopRecording();
+    await vi.waitFor(() => expect(notice(lock)).toBe(expected));
+  }
+
+  // Text of a dictation that stays on the disk.
+  const text = unserved(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(text, async () => ({ undelivered: "" }));
+  await text.stopRecording();
+  failing.add("finish_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(notice(text)).toMatch(/^Dictation interrupted\. .*could not be deleted/));
+
+  // A press that VOCO took too long to answer.
+  vi.useFakeTimers();
+  try {
+    const slow = unserved();
+    slow.recordingWith(async () => { await vi.advanceTimersByTimeAsync(11_000); return { undelivered: "" }; });
+    const stopping = slow.stopRecording();
+    slow.current.current = session.requestToggle(slow.current.current).state;
+    await stopping;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice(slow)).toBe(`Dictation finished. It took longer than usual.${NOT_STARTED}`);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("leaves the popover alone when the notification was shown, or another dictation began first", async () => {
   const shown = harness();
   shown.recordingWith(async () => ({ undelivered: "Fixture words." }));

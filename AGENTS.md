@@ -1023,8 +1023,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   journal can't keep it does Stop report an interruption. A Chromium exact-field
   session whose field stopped taking text ends the same way. Where the desktop
   shows no notifications, as Sway and Hyprland without a notification service,
-  the popover keeps the notice that the words are copied or in Review, or that
-  the lock stopped the dictation, until the next one starts.
+  the popover keeps a notice until the next dictation starts if it is still
+  true once this one has ended and nothing else says it: `say` in
+  `dictationRecording.ts` sends these, as where the words are, or that the lock
+  or the time limit ended the dictation. What `setError` shows, or what holds
+  only while VOCO listens, when the popover can't open, needs no `say`.
 - A recognition failure ends the dictation as a Stop does, and only then is
   reported. What the pushes had returned before it is final, so the part still
   untyped, at least the letter each live paste holds back, goes out first as

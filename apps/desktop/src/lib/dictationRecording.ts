@@ -25,7 +25,7 @@ import {
   startSession,
   type DictationSessionState,
 } from "@/lib/dictationSession";
-import { isBrowserTrigger, isLocalTrigger, STOPPED_AT_LOCK } from "@/lib/dictationTrigger";
+import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
 import { microphoneFailure,recognitionFailure,windowMicrophoneFailure } from "@/lib/plainFailure";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
@@ -199,8 +199,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   // One controller lives for the whole launch, so these limit repeat notifications.
   let crashRecoveryUnavailableNotified = false;
   let interruptionNotifiedSession: number | null = null;
-  // The session whose last notice says where its words are.
-  let wordsNoticeSession: number | null = null;
+  /** What no notification could say about this session. */
+  let unshown: { sessionId: number; text: string } | null = null;
   // The processor doesn't change while VOCO runs: one answer serves every start.
   let processorProblem: string | null | undefined;
   let journal: CrashJournal | null = null;
@@ -236,7 +236,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         // A later try answers for this one, and the next checkpoint, once it's
         // open, has replaced the text.
         if (journalCleanup !== cleanup || journalTold === owned || (journal !== owned && await journalOpened)) return;
-        void showNotification("Dictation interrupted", failure.message).catch(() => {});
+        say("Dictation interrupted", failure.message);
       }
       journalTold = owned;
     });
@@ -280,10 +280,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const copiedNotice = await copyRest(words, queue.session);
     if (copiedNotice) {
       traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
-      sayWhereWordsAre("Dictation copied to clipboard", copiedNotice);
+      say("Dictation copied to clipboard", copiedNotice);
     } else if (await keepJournal()) {
       traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
-      sayWhereWordsAre("Dictation saved in Review", SAVED_IN_REVIEW);
+      say("Dictation saved in Review", SAVED_IN_REVIEW);
     }
   }
 
@@ -352,11 +352,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       clearCapturedAudio();
       clearTranscript();
       current.setRecovery(null);
-      // What no notification could say outlasts the interruption: where the
-      // words are, or that the lock stopped this dictation.
-      if (wordsNoticeSession !== sessionRef.current.sessionId && (current.captureNotice !== STOPPED_AT_LOCK || reason === STOPPED_AT_LOCK)) {
-        current.setCaptureNotice(null);
-      }
+      // What no notification could say outlasts the interruption.
+      current.setCaptureNotice(unshown?.sessionId === sessionRef.current.sessionId ? unshown.text : null);
       current.setSurface("hidden");
       sessionRef.current = finishSessionIdle(sessionRef.current);
       setStatus("idle");
@@ -417,13 +414,16 @@ export function createDictationRecording(env: DictationRecordingEnv) {
 
   /** Notifies, and where the desktop shows no notifications, as Sway and
    * Hyprland without a notification service, leaves the notice in the popover
-   * until the next dictation: nothing else says where the words are. */
-  function sayWhereWordsAre(title: string, body: string) {
+   * until the next dictation. For what stays true once this one has ended and
+   * nothing else says, as where its words are. Why VOCO ended it and where its
+   * words went are two notices, and the popover then keeps both. */
+  function say(title: string, body: string) {
     const { sessionId } = sessionRef.current;
-    wordsNoticeSession = sessionId;
-    useStore.getState().setCaptureNotice(null);
     void showNotification(title, body).catch(() => {
-      if (sessionRef.current.sessionId === sessionId) useStore.getState().setCaptureNotice(`${title}. ${body}`);
+      if (sessionRef.current.sessionId !== sessionId) return;
+      const before = unshown?.sessionId === sessionId ? `${unshown.text} ` : "";
+      unshown = { sessionId, text: `${before}${title}. ${body}` };
+      useStore.getState().setCaptureNotice(unshown.text);
     });
   }
 
@@ -904,7 +904,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           if (!(await keepJournal())) throw new Error("VOCO couldn't paste, copy or save this dictation.");
           assertOutputAllowed(stoppingSessionId);
           traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
-          sayWhereWordsAre("Dictation saved in Review", SAVED_IN_REVIEW + refuseQueuedStart());
+          useStore.getState().setCaptureNotice(null);
+          say("Dictation saved in Review", SAVED_IN_REVIEW + refuseQueuedStart());
           finalizeIdleState();
           return;
         }
@@ -918,11 +919,12 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       }
       if (copiedNotice) {
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
+        useStore.getState().setCaptureNotice(null);
         // The next dictation's first paste would replace the copy.
         const notStarted = refuseQueuedStart(copiedNotice === UNREAD_COPY
           ? ", which would replace these words: press the shortcut again once they are in the app."
           : ", which would replace these words: paste them, then press the shortcut again.");
-        sayWhereWordsAre("Dictation copied to clipboard", copiedNotice + notStarted);
+        say("Dictation copied to clipboard", copiedNotice + notStarted);
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.
@@ -955,7 +957,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (heardOnlySilence) setError(HEARD_ONLY_SILENCE);
       // One notice, however many reasons refuse the press.
       if (tellsSilence) void showNotification("VOCO heard nothing", HEARD_ONLY_SILENCE + notStarted).catch(() => {});
-      else if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
+      else if (notStarted) say("Dictation finished", "It took longer than usual." + notStarted);
     } catch (error) {
       if (!isCurrentSession(stoppingSessionId)) return;
       const queue = dictationStreamRef.current;
@@ -977,7 +979,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
    * person may still be talking, so VOCO says why. */
   async function stopAtLimit() {
     if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor") {
-      void showNotification("Dictation stopped", STOPPED_AT_LIMIT).catch(() => {});
+      say("Dictation stopped", STOPPED_AT_LIMIT);
     }
     await endRecording();
   }
@@ -1042,6 +1044,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     finalizeIdleState,
     isCurrentSession,
     releaseRecordingOrigin,
+    say,
     dispose,
   };
 }
