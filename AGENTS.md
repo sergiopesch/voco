@@ -582,9 +582,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   it, and the keys wait until both owners have changed: usually under a
   millisecond, at most 500 ms, after which they go anyway. A helper that has
   answered a request or lost its selection counts as changed, since a clipboard
-  manager can take each copy back. Nothing
-  there reads each new CLIPBOARD once, so a clipboard manager's read can't be
-  told from the app's and a read only ever lengthens the wait: the next copy
+  manager can take each copy back. Mutter and Muffin read each new CLIPBOARD once
+  there too, within about 35 ms, whatever the session: GNOME's and Cinnamon's
+  window managers on X11 are known by the name EWMH has them give
+  (`window_manager_reads_copies`), and that one read is no app's. Without that
+  VOCO took every paste on Ubuntu's and Mint's X11 sessions for read: a busy app
+  lost words, and a dictation with no text field was lost without a notice.
+  Programs that read each copy by themselves get time before the keys there as
+  on KDE Plasma (`Readers`, next bullet). One that reads later can't be told from
+  the app, so a read only ever lengthens the wait: the next copy
   waits 150 ms after the keys and then for the first request a helper answers
   since the keys were started, at most 300 ms after that. An app that reads
   later than 150 ms would otherwise paste the next copy's text. An app that
@@ -623,7 +629,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   (Klipper and other clipboard managers) get up to 100 ms before the
   keys, so their read isn't taken for the app's (`Readers`). Klipper is part of
   Plasma's panel, so it is looked for by its name on the session bus and its one
-  read isn't a manager's, as Mutter's isn't. The others show in the first 50 ms
+  read isn't a manager's, as Mutter's isn't. On X11 the same rules hold, with
+  xclip's reports in place of VOCO's own copy. The others show in the first 50 ms
   of a dictation's first copy, all of which VOCO waits, as CopyQ reads each copy
   three times. The text must outlive VOCO, so every clean exit gives what VOCO
   still holds to `wl-copy` (`insertion::hand_over_copy`), and so does a paste

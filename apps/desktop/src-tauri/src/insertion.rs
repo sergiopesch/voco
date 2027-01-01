@@ -24,12 +24,12 @@ const READ_TIMEOUT: Duration = Duration::from_millis(300);
 // How long a GNOME paste waits before its keys for Mutter's read of the new
 // CLIPBOARD, which shows the X server has made the copy current.
 const MUTTER_READ_WAIT: Duration = Duration::from_millis(100);
-// How often GNOME's or Cinnamon's compositor reads each new CLIPBOARD. On X11
-// nothing reads a copy by itself unless a clipboard manager runs.
+// How often GNOME's or Cinnamon's compositor reads each new CLIPBOARD by itself.
 const COMPOSITOR_READS: usize = 1;
 // The longest VOCO waits before its keys for the programs that read each copy by
-// themselves, where it holds the copy on Wayland (Readers), and how long it
-// looks for one at a dictation's first paste. They read within a few milliseconds.
+// themselves, on X11 and where it holds the copy on Wayland (Readers), and how
+// long it looks for one at a dictation's first paste. They read within a few
+// milliseconds, Mutter on X11 within about 35.
 const READERS_WAIT: Duration = Duration::from_millis(100);
 const READERS_LOOK: Duration = Duration::from_millis(50);
 // How long after its keys VOCO waits for an app to read a paste of the same
@@ -370,18 +370,20 @@ struct Delivery {
     no_app_kept: bool,
     /// On X11, a program kept the keyboard for as long as VOCO waits for it.
     keyboard_kept: bool,
-    /// The programs that read copies by themselves, where VOCO holds them.
+    /// The programs that read copies by themselves, on X11 and where VOCO holds
+    /// the copy.
     readers: Readers,
 }
 
-/// The programs that read each new copy by themselves, where VOCO holds it on
-/// Wayland (wayland_selection.rs): clipboard managers, and an app that
-/// looks at each copy or passes it on. VOCO gives them time before its keys, as it
-/// gives Mutter's clipboard manager on GNOME, so the next read is the app's.
+/// The programs that read each new copy by themselves, on X11 and where VOCO
+/// holds the copy on Wayland (wayland_selection.rs): clipboard managers, and an
+/// app that looks at each copy or passes it on. VOCO gives them time before its
+/// keys, as it gives Mutter's clipboard manager on GNOME Wayland, so the next read
+/// is the app's.
 #[derive(Debug, Clone, Copy)]
 struct Readers {
-    /// How often KDE Plasma's Klipper reads a copy, where it runs. It runs
-    /// whatever the person does, as Mutter's clipboard manager does on GNOME.
+    /// How often the desktop's own clipboard manager reads a copy
+    /// (desktop_reads). It runs whatever the person does.
     desktop: usize,
     /// The most reads a copy of this dictation had before its keys, or `None`
     /// before its first copy.
@@ -548,9 +550,8 @@ fn elapsed_ms(started: Instant) -> u64 {
 /// until `ready` (settle_from), and on X11 also until a helper has answered a
 /// request since those keys were started, at most READ_TIMEOUT after that, and
 /// a late one has had time for the rest (late_read_settle). An app that reads
-/// later would otherwise paste the next copy's text. On X11 a
-/// read only ever lengthens the wait: no compositor reads each new CLIPBOARD
-/// once there, so a clipboard manager's read can't be told from the app's.
+/// later would otherwise paste the next copy's text. A read only ever lengthens
+/// the wait, since a clipboard manager's can't always be told from the app's.
 /// Helpers that lost their selection hold nothing left to read.
 fn settle(last_paste: Option<&Unread>) -> u64 {
     let Some(unread) = last_paste else {
@@ -726,8 +727,8 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         Ok(went_down)
     };
     let reads = reads_for(preflight.session, helper, vocos_copy_available);
-    if reads == Reads::Own && delivery.readers.early.is_none() {
-        delivery.readers.desktop = desktop_reads();
+    if matches!(reads, Reads::Own | Reads::Seen) && delivery.readers.early.is_none() {
+        delivery.readers.desktop = desktop_reads(wayland);
     }
     let readers = delivery.readers;
     let result = copied_again(reads, keys_free, |before_keys, again| match reads {
@@ -736,8 +737,11 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         }),
         Reads::Seen => seen_transaction(
             payload,
-            0,
-            || xclip_copy(helper, payload, x11_selection_owners),
+            readers.desktop,
+            || {
+                xclip_copy(helper, payload, x11_selection_owners)
+                    .inspect(|owners| readers.wait(owners))
+            },
             before_keys,
             |owners| send_paste_keys(keys, Some(owners), again),
         ),
@@ -774,7 +778,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
     {
         delivery.app_reads = AppReads::Seen;
     }
-    if let (Reads::Own, Some(held)) = (reads, &held) {
+    if let (Reads::Own | Reads::Seen, Some(held)) = (reads, &held) {
         delivery.readers.learn(held);
     }
     delivery.last = settle_from(Some(read), held, cinnamon).map(|last| Unread {
@@ -868,8 +872,8 @@ enum Reads {
     /// CLIPBOARD once, right after the copy, so the next read is taken for the
     /// app's. On Cinnamon it only lets Shift up (settle_from).
     Told,
-    /// X11: xclip reports the same, but another program's read can't be told
-    /// from the app's.
+    /// X11: xclip reports the same. Any program may read a copy by itself there,
+    /// so VOCO looks at who does before its keys (Readers).
     Seen,
     /// KDE Plasma, Sway, Hyprland and the other Wayland compositors that let a
     /// program set the selections without a window: VOCO holds the copy itself
@@ -925,15 +929,19 @@ fn vocos_copy(text: &str) -> Result<SelectionOwners, InsertionError> {
     Ok(SelectionOwners::new())
 }
 
-/// How often the desktop's own clipboard manager reads each new CLIPBOARD:
-/// Klipper, part of KDE Plasma's panel, does once.
+/// How often the desktop's own clipboard manager reads each new CLIPBOARD: once
+/// on KDE Plasma (Klipper, part of its panel), and on GNOME's and Cinnamon's X11
+/// (their window manager).
 #[cfg(target_os = "linux")]
-fn desktop_reads() -> usize {
+fn desktop_reads(wayland: bool) -> usize {
+    if !wayland && crate::x11_keyboard::window_manager_reads_copies() {
+        return COMPOSITOR_READS;
+    }
     usize::from(crate::session_bus_name_owned("org.kde.klipper") == Some(true))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn desktop_reads() -> usize {
+fn desktop_reads(_wayland: bool) -> usize {
     0
 }
 

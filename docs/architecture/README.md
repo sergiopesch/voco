@@ -329,9 +329,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    X11 it then waits for the first request the previous paste's helpers answer
    since those keys were started, at most 300 ms after that: an app that reads
    later than 150 ms would otherwise paste this copy's text. It does the same on
-   Wayland where VOCO holds the copy itself (step 4). No compositor
-   reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
-   told from the app's, and a read only lengthens the wait. Where nothing
+   Wayland where VOCO holds the copy itself (step 4). A clipboard manager's read
+   can't always be told from the app's there, so a read only lengthens the wait. Where nothing
    tells of a read at all (step 4), the 150 ms are the whole wait.
    An app may ask for one paste twice, first for its own format, as GTK 3 does.
    So when the first request came later than 150 ms after the keys, the wait
@@ -362,7 +361,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    the new helper, shows CLIPBOARD has switched; PRIMARY, which nothing reads
    that way, has only its head start. On X11 VOCO asks the server itself who
    owns both selections, before the copy and after it, and waits at most 500 ms
-   until both owners have changed. Ubuntu and Debian ship xclip 0.13, which
+   until both owners have changed. Then it gives the programs that read each
+   copy by themselves [the time they need](#copies-voco-holds-itself): on GNOME
+   and Cinnamon the window manager is one of them on X11 too.
+   Ubuntu and Debian ship xclip 0.13, which
    names the request it waits for from the start and doesn't count a query for
    the formats on offer, so each request it counts is a read. Fedora's xclip,
    built from later source, names no request until it has answered one and
@@ -436,8 +438,11 @@ without waiting for the reader, so one that stops halfway holds up nothing, and
 a request counts as a read once the reader has all of the text.
 
 Clipboard histories read each new copy within a few milliseconds. Before the keys
-VOCO waits for them, up to 100 ms, so the next read is the app's (`Readers`). Klipper, which is part of Plasma's panel,
-reads once and is recognised by its name on the session bus. Any other reader
+VOCO waits for them, up to 100 ms, so the next read is the app's (`Readers`), and
+it does the same on X11. Klipper, which is part of Plasma's panel,
+reads once and is recognised by its name on the session bus. So does the window
+manager of GNOME and Cinnamon on X11, which is recognised by the name it gives
+itself (`_NET_SUPPORTING_WM_CHECK`, `_NET_WM_NAME`). Any other reader
 shows in the first 50 ms of a dictation's first copy, and later copies wait for
 as many reads as there were.
 
@@ -451,7 +456,7 @@ history still has it.
 An app that is busy still has a paste's keys to come, and pastes whatever the
 clipboard holds when it gets to them. So VOCO keeps at most one paste of a
 dictation unread. Where its copies say that nobody has read the last one
-(on GNOME and Cinnamon Wayland and KDE Plasma, nobody but the desktop), the next paste
+(on GNOME, Cinnamon and KDE Plasma, nobody but the desktop), the next paste
 waits until 3 seconds after those keys (`UNREAD_WAIT`). Then `Delivery::hold`
 refuses it, the words stay pending, and VOCO notifies "VOCO is waiting to type"
 once for each wait. Each new result and each quiet stretch tries again without a
