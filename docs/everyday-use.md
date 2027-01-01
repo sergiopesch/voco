@@ -54,7 +54,7 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
   while GNOME's overview, a menu of the top bar or a dialog of GNOME's own is
   open. Its text fields do get them: click in the overview's search, or press
   Alt+F2, and speak. In an X11 session with no window open, a launcher such as
-  rofi or dmenu gets no words.
+  rofi or dmenu may get no words.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep

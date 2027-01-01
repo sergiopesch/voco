@@ -199,20 +199,22 @@ between: hidden on another workspace, it never does. Mutter then keeps the
 keyboard in a window of its own off the screen, where a desktop shows icons
 the window manager gives it to their window, which has EWMH's desktop type, and
 dwm, bspwm and others leave it at the screen itself, whose keys go to the
-window under the pointer or to none (`Keyboard::Nobody`). A bar, the desktop or a
-window no window manager looks after is no app's there either (`is_furniture`):
-after a click on an empty workspace's tag the pointer rests on dwm's bar.
-spectrwm, and bspwm where the focus follows the pointer, cover the screen with a
-window that only takes input and whose keys nobody reads. Deskflow reads its
-own, so that one counts as an app's. In all the others the text would be lost.
-It waits for the next window that gets the keyboard, and Stop copies what still
-waits. A text box on the desktop, as a note's or a file's new name, looks the
+window under the pointer or to none (`Keyboard::Nobody`). Blackbox keeps it in a
+window of one pixel, spectrwm in one that covers the screen, shows nothing and
+whose keys nobody reads; Deskflow reads its own of that kind, so that one counts
+as an app's (`is_a_stand_in`). Under the pointer a bar, the desktop, a
+notification or a menu is no app's either (`is_an_app`): after a click on an empty
+workspace's tag the pointer rests on dwm's bar. A bar that has the keyboard itself
+counts as an app's, since it can hold a command line. Where no app has the
+keyboard the text would be lost. It waits for the next window that gets the
+keyboard, and Stop copies what still waits. A text box on the desktop, as a note's or a file's new name, looks the
 same to the X server, so its words wait too: Stop's copy keeps them, and a paste
-among the icons would lose them. So do words for a launcher that only grabs the keys, as rofi and
-dmenu do, while no window is open. Whether someone holds a grab can't decide
-it: GNOME's overview holds one too, and before anything is typed there a paste
-is lost. Once mapped again, the window asks again to be left out of the
-taskbar and the pager: Mutter clears the state of a window that is unmapped, and
+among the icons would lose them. So do words for a launcher that only grabs the
+keys, as rofi and dmenu do, while no window is open; only where the keys go to the
+window under the pointer does one there get them. Whether someone holds a grab
+can't decide it: GNOME's overview holds one too, and before anything is typed
+there a paste is lost. Once mapped again, the window asks again to be left out of
+the taskbar and the pager: Mutter clears the state of a window that is unmapped, and
 GNOME would announce "VOCO is ready" and list the hidden window in Alt+Tab and
 the overview. It asks on the GDK window, since
 GtkWindow asks for nothing it believes is set. Never refuse the keyboard instead
