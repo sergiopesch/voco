@@ -1235,6 +1235,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
   stays silent: two notices at the same moment asked for one sign-in.
+- Where the companion is attached but GNOME still runs the one from before an
+  upgrade, VOCO says at the same moment that its update waits for a sign-in
+  (`PANEL_UPDATE_WAITS`): only the panel's check told them apart, so after
+  Install update or an upgrade by hand nobody learned it. Once for each release:
+  a note in the runtime folder holds it, and `voco --setup-panel`, which the
+  guided installer runs before it opens VOCO, writes the note too.
 - Both notices of a start wait while setup is open (`setup_window.rs`): they
   came down over its voice test and said what its last screen says in place.
   Setup finished since the start, the shortcut's is dropped and the top bar's

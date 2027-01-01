@@ -332,10 +332,11 @@ when the panel needs a step.
 
 - If the panel isn't enabled, choose **Enable live panel** on the **Help** page,
   or run `voco --setup-panel`. Then save your work and sign out and back in.
-  GNOME loads the panel, and any update to it, when you sign in. The snap
-  doesn't need the panel. To add it anyway, choose **Get the VOCO panel** on the
-  **Help** page and install it from extensions.gnome.org, which loads a first
-  install at once.
+  GNOME loads the panel, and any update to it, when you sign in. After an
+  upgrade that brought a new panel, VOCO says once that it waits for that, with
+  **VOCO's panel was updated**. The snap doesn't need the panel. To add it
+  anyway, choose **Get the VOCO panel** on the **Help** page and install it from
+  extensions.gnome.org, which loads a first install at once.
 - If you turned the panel off, in the Extensions app or with
   `gnome-extensions disable voco-panel@sergiopesch.com`, GNOME keeps it off,
   whether or not VOCO is installed, until something turns it on again:

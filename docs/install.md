@@ -424,8 +424,12 @@ The installer then says so instead of opening VOCO: quit it, and open VOCO again
 Your settings are kept. An earlier release that you
 [go back to](#install-a-specific-release) removes the settings it doesn't know,
 such as My words in 2026.0.61, and upgrading again brings them back, unless you
-reset the settings in between. If panel setup asks you to, save your work and
-sign out and back in.
+reset the settings in between.
+
+GNOME loads VOCO's panel when you sign in, so after an upgrade that brought a
+new one it keeps the earlier panel until the next time. The installer says so,
+and where it didn't run, VOCO does once, with **VOCO's panel was updated**. Save
+your work, then sign out and back in.
 
 ## Remove
 
