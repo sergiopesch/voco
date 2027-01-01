@@ -48,8 +48,9 @@ The installer asks for your password when APT or DNF needs it, and:
    then the package's checksum. If a check fails, it installs nothing.
 4. Installs the package with APT or DNF, then checks that exactly this release
    is installed. If another program is installing software, such as an automatic
-   update, it waits up to two minutes for it. Over the same release it installs
-   the package again, which puts back any file that is missing or damaged.
+   update, it waits for it: for up to two minutes, and in a terminal DNF waits
+   until it has finished. Over the same release it installs the package again,
+   which puts back any file that is missing or damaged.
 5. Runs `voco --check-desktop-input` to check [desktop input](#desktop-input).
 6. Runs `voco --setup-panel`, which on GNOME 46, 48, 50 and 51 turns on the
    [VOCO panel](#gnome-panel) for your account.

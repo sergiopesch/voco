@@ -887,12 +887,13 @@ voco_dpkg_locked() {
 
 # rpm waits for another program's transaction without a word and without end, and
 # so does DNF, unless the other program is DNF too. So the installer waits first,
-# as long as APT does, and says so.
+# and says so. After as long as APT waits, DNF starts all the same: at a terminal
+# it waits on, and the download isn't lost to a long system update, or to a lock
+# in another btrfs subvolume, which looks like rpm's here.
 voco_wait_for_rpm() {
   local lock said=false end=$((SECONDS + 120))
   lock="${1:-$(rpm --eval '%{_dbpath}' </dev/null 2>/dev/null)/.rpm.lock}"
-  while voco_dpkg_locked "$lock"; do
-    (( SECONDS < end )) || return 1
+  while (( SECONDS < end )) && voco_dpkg_locked "$lock"; do
     [[ "$said" == true ]] || dim 'Waiting for another program to finish installing software.'
     said=true
     sleep 1

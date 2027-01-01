@@ -1372,8 +1372,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   end wherever its stdin is a terminal, `rpm -q` too, and fails at once anywhere
   else. DNF's own lock covers only another DNF. So the installer waits for rpm's
   lock itself before DNF starts, for two minutes and saying so, and gives no `rpm`
-  it runs the terminal. The update helper waits as long, and once more where DNF
-  failed because another program took the lock just before its transaction.
+  it runs the terminal. Then it starts DNF whatever holds the lock, which goes on
+  waiting at a terminal: a long update never costs the verified download, and
+  `/proc/locks` can't tell two btrfs subvolumes' files apart. The update helper
+  waits as long, and once more where DNF failed because another program took the
+  lock just before its transaction.
   The person may go back to an earlier release (`--allow-downgrades`; DNF needs
   no option), and the installer says so before the download.
   An error of the package manager doesn't say that VOCO isn't installed: APT also

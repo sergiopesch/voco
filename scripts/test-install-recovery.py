@@ -190,14 +190,15 @@ if [[ -t 0 ]]; then echo "RPM WAITS" >&2; exit 1; fi
 '''
         for passes in (True, False):
             with self.subTest(passes=passes):
-                # Two looks later the other program is done, or two minutes are over.
+                # Two looks later the other program is done, or two minutes are over
+                # and DNF, which waits without end at a terminal, starts all the same.
                 locked = ('looks=0\nvoco_dpkg_locked() { [[ "$1" == "$TMPDIR/.rpm.lock" ]] && (( ++looks %s )); }\n'
                           'sleep() { SECONDS=$((SECONDS + 50)); }\n' % ('< 3' if passes else '> 0'))
                 code, output = self.install_step('dnf', 'touch "$TMPDIR/installed"\n', rpm=rpm, before=locked)
                 self.assertNotIn('RPM WAITS', output)
                 self.assertEqual(output.count('Waiting for another program to finish installing software.'), 1, output)
-                self.assertEqual(code, 0 if passes else 1, output)
-                self.assertIn('SETUP GOES ON' if passes else 'Another program is still installing software.', output)
+                self.assertEqual(code, 0, output)
+                self.assertIn('SETUP GOES ON', output)
 
     def test_a_lock_of_the_same_number_on_another_file_system_is_not_rpms(self):
         # The kernel lists a lock by its file's inode, and each file system counts
