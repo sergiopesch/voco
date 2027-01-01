@@ -16,7 +16,8 @@ setup and pull requests.
   rules, before any code.
 - No account, subscription, telemetry or cloud transcription. Update checks read
   GitHub's public releases API and download nothing. The automatic check at
-  startup has an off switch. Only **Install update**, which the user chooses,
+  startup, asked again only until it gets an answer, has an off switch. Only
+  **Install update**, which the user chooses,
   downloads: the newer release's package for this installation and its signed
   checksums, from that release on GitHub. VOCO installs it only after the
   signature verifies with its release key and the package's SHA-256 matches,
@@ -432,7 +433,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   sends a change of it to no connection that exists while another client is
   connecting. The worker's connection then named the earlier default until
   the default changed again, and every dictation recorded that microphone.
-  Its answer stands only where no other connection opens. A
+  Its answer stands only where no other connection opens. A sound service that
+  stops and starts again drops VOCO's connection, then names no default for a
+  moment. So a start asks again until two seconds after the first list that
+  failed or named none, and no refresh of the microphone list takes over from
+  it meanwhile. Nothing shows the person that VOCO waits: a microphone gone for
+  longer is answered at once, and so is a second press. A
   microphone the person chose stays until VOCO quits or it disappears, also
   when a new page replaces the one it was chosen in: Rust remembers which it
   was (`chosen` in `native_capture/mod.rs`), which grants nothing, and the new
@@ -1025,6 +1031,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   however VOCO found it: it has no desktop any more. A followed login that VOCO
   isn't bound to and that leaves logind takes its lock with it, and with the
   last one gone VOCO looks again: nothing would ever say that it is unlocked.
+  The snap's read each second sees that too: no signal tells a snap whose
+  `login-session-observe` is disconnected as the login ends.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event
@@ -1473,14 +1481,14 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
-  otherwise once a second, and the main-thread closure re-checks its inputs.
-  X11 refuses the grab while something else holds the keys: each of those tries
-  asks again, and the log gets a failure once, until it changes
+  otherwise once a second, and the main-thread closure re-checks its inputs. The
+  snap ships no engine to listen to, so on X11 it makes these passes alone
+  (`shortcut_passes`). X11 refuses the grab while something else holds the keys:
+  each pass asks again, and the log gets a failure once, until it changes
   (`FallbackFailure`). When keys found held, at a start or later, still are 20 s
-  on, VOCO notifies once per launch (`notify_held_shortcut`), unless they may
-  already work: the command has toggled VOCO, or the snap's entry in GNOME's
-  keyboard shortcuts has them. The snap doesn't ask again, so its notice also
-  says to open VOCO again. A key the keyboard doesn't have is refused too, and
+  on, VOCO notifies once per launch (`notify_held_shortcut`), unless setup's last
+  screen has just said it, or they may already work: the command has toggled
+  VOCO, or the snap's entry in GNOME's keyboard shortcuts has them. A key the keyboard doesn't have is refused too, and
   only logged, like the default keys VOCO asks for while it can't use the
   settings: the person's may be others.
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
@@ -1677,7 +1685,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   keys, setup says what, offers the same keys again and VOCO's other presets,
   and only then lets the person finish without a shortcut.
 - Setup's last step names the shortcut to press and, for a Super chord, says
-  Super is the key with the Windows or logo symbol. Where VOCO will start at
+  Super is the key with the Windows or logo symbol. On X11, while something else
+  holds the shortcut, it says so instead (`shortcutHeld`). Where VOCO will start at
   login, it says first that VOCO is running now: "starts when you sign in" on
   its own reads as a request to sign in again.
 - Finish must flush capture and recognition successfully. Check the desktop input

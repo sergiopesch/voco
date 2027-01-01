@@ -1000,10 +1000,15 @@ voco_ui_close
         removal = '\x1b_Ga=d,d=i,i=8626,p=1,q=2\x1b\\'
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / 'apt.log').touch(mode=0o600)
-            command = ['bash', '-c', '({ printf "pmstatus:voco:20:Unpacking\\n"; sleep .2; printf "Confirm package option: "; }) | '
+            # The prompt comes once the second frame is out, however long a busy
+            # computer takes to draw it.
+            redrawn = Path(folder) / 'redrawn'
+            command = ['bash', '-c', '({ printf "pmstatus:voco:20:Unpacking\\n"; until [[ -e "$7" ]]; do sleep .02; done; '
+                       'printf "Confirm package option: "; }) | '
                        '/usr/bin/python3 "$1" "$2" true joined ' + VERSION + ' 21 "$3" "$4" "$5" "$6"',
-                       'fixture', str(APT_UI), str(Path(folder) / 'apt.log'), card, shine, place, removal]
-            code, output = terminal(command, {**os.environ, 'TERM': 'xterm-256color'}, columns=64, rows=24)
+                       'fixture', str(APT_UI), str(Path(folder) / 'apt.log'), card, shine, place, removal, str(redrawn)]
+            code, output = terminal(command, {**os.environ, 'TERM': 'xterm-256color'}, columns=64, rows=24,
+                                    reply=lambda seen: redrawn.touch() if b'\x1b[8A' in seen else None)
         self.assertEqual(code, 0, output)
         text = output.decode().replace('\r\n', '\n')
         card = text.index('\x1b[21A')

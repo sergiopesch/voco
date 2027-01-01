@@ -144,8 +144,8 @@ once that works. If it stays:
    reaches VOCO and whether that works. In an X11 session your desktop or
    another program may already use it, and VOCO notifies **Your shortcut can't
    reach VOCO yet**: choose **Change shortcut** on the **Shortcut** page, or turn
-   it off in the other program. After that, the snap has to be quit and opened
-   again.
+   it off in the other program. VOCO then takes the shortcut within a second or
+   two.
 3. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
    you can choose **Start dictation** there instead; the GNOME panel's menu has
    no such item. If dictation starts, the problem is the shortcut.
@@ -351,8 +351,8 @@ bracketed paste on. Answer a waiting prompt yourself, then dictate.
 
 ## Dictation interrupted
 
-VOCO stops listening and shows **Dictation interrupted** when it can't trust
-the rest of the recording:
+VOCO stops listening and shows **Dictation interrupted**, with the reason, when
+it can't trust the rest of the recording:
 
 | Cause | What to do |
 | --- | --- |

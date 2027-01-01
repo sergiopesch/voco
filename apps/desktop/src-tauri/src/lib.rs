@@ -742,9 +742,9 @@ fn get_config(to_change: bool) -> Result<ConfigSnapshot, String> {
 }
 
 /// The settings that Retry read or Reset wrote, with their shortcut bound. As at
-/// a start, a shortcut that something else holds stops neither: except in the
-/// snap VOCO tries it again every second, and Settings can change it, which the
-/// recovery panel can't.
+/// a start, a shortcut that something else holds stops neither: VOCO tries it
+/// again every second, and Settings can change it, which the recovery panel
+/// can't.
 fn adopt_config(
     config: Result<AppConfig, Box<dyn std::error::Error>>,
     bind: impl FnOnce(&str) -> Result<(), String>,
@@ -1983,6 +1983,37 @@ fn close_ibus_channel(app: &tauri::AppHandle) {
     }
 }
 
+/// What makes the passes that bring back a shortcut another program let go of,
+/// or that ran into a concurrent writer. None on Wayland in the snap, where
+/// VOCO grabs nothing and no engine takes the shortcut.
+fn shortcut_passes(snap: bool, wayland: bool) -> Option<fn(tauri::AppHandle)> {
+    match (snap, wayland) {
+        (false, _) => Some(start_ibus_shortcut_listener),
+        // The snap ships no IBus engine.
+        (true, false) => Some(start_shortcut_passes),
+        (true, true) => None,
+    }
+}
+
+fn start_shortcut_passes(app_handle: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut shortcut_config = None;
+        let mut arbitration_posts = shortcut_arbitration::ArbitrationPosts::default();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            // While the settings can't be read, the shortcut last read stays.
+            let _ = refresh_shortcut_config(
+                &mut shortcut_config,
+                CONFIG_REVISION.load(Ordering::SeqCst),
+                || get_config(false),
+            );
+            if let Some(snapshot) = shortcut_config.as_ref() {
+                schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
+            }
+        }
+    });
+}
+
 fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut shortcut_config = None;
@@ -2453,17 +2484,6 @@ fn refused_shortcut(chord: &str, error: &tauri_plugin_global_shortcut::Error) ->
         format!("{SHORTCUT_HELD} {chord}. Choose another shortcut.")
     } else {
         format!("Failed to register global shortcut {chord}: {error}")
-    }
-}
-
-/// What the notice says of a shortcut that something else holds. Only the snap
-/// doesn't ask for the keys again while it runs.
-#[cfg(target_os = "linux")]
-fn held_shortcut_notice(refusal: String, snap: bool) -> String {
-    if snap {
-        format!("{refusal} Or free this one there, then quit VOCO and open it again.")
-    } else {
-        refusal
     }
 }
 
@@ -3190,10 +3210,10 @@ fn notify_held_shortcut(app: tauri::AppHandle) {
     }
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        // Setup's last screen doesn't say it, so its notice follows setup.
-        setup_window::wait();
-        // What to do needs Settings, which a window closed for good doesn't open.
-        if tray::window_is_closed(&app) {
+        let seen_last_screen = setup_window::wait();
+        // Setup's last screen has just said it. And what to do needs Settings,
+        // which a window closed for good doesn't open.
+        if seen_last_screen || tray::window_is_closed(&app) {
             return;
         }
         // Another shortcut chosen meanwhile works at once.
@@ -3207,10 +3227,7 @@ fn notify_held_shortcut(app: tauri::AppHandle) {
         let held_for_voco = command_binding::seen()
             || tray::current_hotkey(&app).is_ok_and(|hotkey| gnome_shortcut::present(&hotkey));
         if !held_for_voco && !NOTIFIED.swap(true, Ordering::SeqCst) {
-            send_notification(
-                "Your shortcut can't reach VOCO yet",
-                &held_shortcut_notice(refusal, confinement::is_snap()),
-            );
+            send_notification("Your shortcut can't reach VOCO yet", &refusal);
         }
     });
 }
@@ -3587,9 +3604,8 @@ pub fn run() -> Result<(), String> {
                     }
                 });
             }
-            // The snap ships no IBus engine.
-            if !confinement::is_snap() {
-                start_ibus_shortcut_listener(app.handle().clone());
+            if let Some(start) = shortcut_passes(confinement::is_snap(), is_wayland_session()) {
+                start(app.handle().clone());
             }
             let configured_hotkey = configured_hotkey();
             keep_login_start_in_step_at_startup();
@@ -4068,6 +4084,19 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_another_program_let_go_of_comes_back_wherever_voco_grabs_it() {
+        for (snap, wayland) in [(false, false), (false, true), (true, false), (true, true)] {
+            let passes = shortcut_passes(snap, wayland);
+            // Outside the snap the passes also follow the IBus engine.
+            assert_eq!(
+                passes.is_some(),
+                !snap || should_register_shortcut_fallback(wayland, false),
+                "snap {snap}, Wayland {wayland}"
+            );
+        }
+    }
+
+    #[test]
     fn ibus_poll_failure_is_uncertain_only_when_the_poll_may_have_armed() {
         use shortcut_arbitration::PollOutcome;
         let poll = |armed| -> Result<_, ibus_shortcut::ShortcutPollFailure> {
@@ -4309,18 +4338,6 @@ mod tests {
         // A keyboard without the key is refused as well.
         let no_key = global_hotkey::Error::FailedToRegister("no keycode for F20".into());
         assert!(!refused_shortcut("Super+F20", &no_key.into()).starts_with(SHORTCUT_HELD));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_held_shortcut_in_the_snap_also_needs_voco_opened_again() {
-        // Outside the snap VOCO asks for the keys again every second.
-        let refusal = format!("{SHORTCUT_HELD} Super+X. Choose another shortcut.");
-        assert_eq!(held_shortcut_notice(refusal.clone(), false), refusal);
-        assert_eq!(
-            held_shortcut_notice(refusal, true),
-            "Your desktop or another program already uses Super+X. Choose another shortcut. Or free this one there, then quit VOCO and open it again."
-        );
     }
 
     #[test]

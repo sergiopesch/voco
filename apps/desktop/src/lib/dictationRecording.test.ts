@@ -489,12 +489,12 @@ it.each([
   expect(h.notify).not.toHaveBeenCalled();
 });
 
-it("says some words may be missing only when words were recognized", async () => {
+it("says some words may be missing only when words were recognized, and why either way", async () => {
   const h = harness();
   await journaledRecording(h, async () => ({ undelivered: "" }));
   h.state.transcript = "Recognized fixture words";
   await h.cancelRecording("Native microphone capture interrupted");
-  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Some words may be missing. Check your text field before starting again.");
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Some words may be missing. Check your text field before starting again. Native microphone capture interrupted.");
   const quiet = harness();
   await journaledRecording(quiet, async () => ({ undelivered: "" }));
   await quiet.cancelRecording("Native microphone capture interrupted");
@@ -613,6 +613,15 @@ it("says that the microphone sent only silence, as a muted one does", async () =
   await finishedRecording(h, 2, 0);
   expect(h.notify.mock.calls).toEqual([["VOCO heard nothing", heardNothing]]);
   expect(h.setError).toHaveBeenLastCalledWith(heardNothing);
+});
+
+it("says only that when a silent microphone reaches the time limit", async () => {
+  const h = harness();
+  const capture = await nativeRecording(h);
+  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(32000));
+  capture.onLimit();
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  expect(h.notify.mock.calls).toEqual([["VOCO heard nothing", heardNothing]]);
 });
 
 it("refuses the next dictation a press asked for when this one heard only silence, and says so", async () => {
@@ -1059,7 +1068,7 @@ it("refuses the next dictation a press asked for when the Stop is interrupted, a
   // Listening again would belie a notice that VOCO stopped and to check first.
   for (const [transcript, body] of [
     ["", "Nothing was typed. Recognition stopped responding."],
-    ["the first words", "Some words may be missing. Check your text field before starting again."],
+    ["the first words", "Some words may be missing. Check your text field before starting again. Recognition stopped responding."],
   ] as const) {
     const h = harness(), held = deferred();
     h.state.transcript = transcript;
@@ -1352,7 +1361,7 @@ it("copies the words that wait for an app when the microphone fails, or keeps th
     await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
     expect(h.copy.mock.calls).toEqual(words ? [[words, "stream"]] : []);
     expect(h.notify.mock.calls).toEqual([...(saved ? [saved] : []),
-      ["Dictation interrupted", "Some words may be missing. Check your text field before starting again."]]);
+      ["Dictation interrupted", "Some words may be missing. Check your text field before starting again. The microphone was disconnected or stopped working. Check its connection, then try again."]]);
     expect(journalCalls("keep_crash_journal")).toHaveLength(copies ? 0 : 1);
     expect(journalDeletions()).toHaveLength(copies ? 1 : 0);
   }
