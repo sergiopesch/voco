@@ -281,7 +281,8 @@ With the optional [Chromium extension](install.md#chromium-extension), VOCO
 writes straight into one text field in Google Chrome or Chromium instead of
 pasting.
 
-1. Click the extension's toolbar button in the tab. Each new page needs this.
+1. Click the extension's toolbar button in the tab. Do this again whenever the
+   tab loads another page.
 2. Click in a text field and press `Alt+Shift+V`.
 3. Speak, then press `Alt+Shift+V` again to finish. Wait until your last words
    are in before you press it for the next dictation: a press before then starts
@@ -293,9 +294,11 @@ code and card fields, rich text editors, fields inside frames and incognito
 tabs.
 
 If focus leaves the field, VOCO stops writing into it but keeps listening. At
-Stop, it copies any words the field didn't take to the clipboard. Closing or
-leaving the page stops dictation. Browser undo may not remove dictated text. To
-turn the extension off for the tab, click its toolbar button again.
+Stop, it copies any words the field didn't take to the clipboard. Closing the
+tab or loading another page stops dictation. On sites that change page without
+loading a new one, the extension stays on and VOCO keeps listening until you
+stop it. Browser undo may not remove dictated text. To turn the extension off
+for the tab, click its toolbar button again.
 
 ## Review
 

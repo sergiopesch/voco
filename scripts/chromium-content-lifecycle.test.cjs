@@ -38,6 +38,7 @@ function fixture(clock = Date) {
     runtime: {
       sendMessage(message) { messages.push(message); return Promise.resolve(); },
       onMessage: { addListener(listener) { onMessage = listener; } },
+      onConnect: { addListener() {} },
     },
   };
   class MutationObserver {
@@ -49,9 +50,9 @@ function fixture(clock = Date) {
     Date: clock, HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
-  const hotkey = (key = 'V', code = 'KeyV') => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
+  const hotkey = (key = 'V', code = 'KeyV', modifiers = {}) => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
     ctrlKey: false, metaKey: false, key, code, repeat: false,
-    preventDefault() {}, stopImmediatePropagation() {} });
+    preventDefault() {}, stopImmediatePropagation() {}, ...modifiers });
   const receive = message => {
     let response;
     onMessage(message, null, value => { response = value; });
@@ -89,13 +90,10 @@ function fixture(clock = Date) {
     'manual Stop still uses the original token after focus loss');
 }
 {
-  const { messages, windowEvents, receive } = fixture();
-  const { documentId } = receive({ type: 'arm' });
-  assert.deepEqual({ ...receive({ type: 'ping' }) }, { documentId, armed: true });
+  const { messages, hotkey, windowEvents } = fixture();
   windowEvents.get('pagehide')();
-  assert.deepEqual({ ...receive({ type: 'ping' }) }, { documentId, armed: false },
-    'a page that was left says so, even if Back restores it');
-  assert.equal(messages.length, 0);
+  hotkey();
+  assert.equal(messages.length, 0, 'a page that was left takes no key, even if Back restores it');
 }
 {
   const { messages, hotkey, windowEvents, receive } = fixture();
@@ -107,6 +105,9 @@ function fixture(clock = Date) {
   assert.equal(triggers.length, 2, 'a page restored by Back and enabled again starts a new dictation');
   assert.notEqual(triggers[1].token, triggers[0].token);
   assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [triggers[0].token]);
+  hotkey();
+  assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token),
+    triggers.map(message => message.token), 'and the next press stops that one');
 }
 console.log('Chromium content lifecycle regression passed');
 
@@ -170,5 +171,10 @@ for (const [layout, key, code, starts] of [
   const { messages, hotkey } = fixture();
   hotkey(key, code);
   assert.equal(messages.some(message => message.type === 'trigger'), starts, `${layout}: ${key} on ${code}`);
+}
+for (const modifiers of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: false }, { altKey: false }]) {
+  const { messages, hotkey } = fixture();
+  hotkey('V', 'Period', modifiers);
+  assert.equal(messages.length, 0, `a V where the layout puts it is only the shortcut with Alt+Shift alone: ${JSON.stringify(modifiers)}`);
 }
 console.log('Chromium shortcut layout regression passed');
