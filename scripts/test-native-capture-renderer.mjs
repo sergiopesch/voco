@@ -929,6 +929,14 @@ try {
     await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
     await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
     expected.push('a-press-just-after-voco-ended-a-dictation-is-its-stop');record(expected.at(-1));
+    // The tray's menu says Start dictation, which can't have been meant as the Stop.
+    await activate();await page.evaluate(()=>window.unhealthy=true);
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
+    await page.evaluate(()=>{window.unhealthy=false;window.listeners['voco:toggle-dictation']({payload:{triggerId:'tray:start'}});});
+    await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
+    assert.equal(await page.evaluate(()=>window.calls.some(call=>call[0]==='showNotification'&&call[1]==='Dictation had already stopped')),false);
+    await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
+    expected.push('the-trays-start-just-after-voco-ended-a-dictation-starts');record(expected.at(-1));
     // Long enough after it, a press is a start again. The dictation the person stopped leaves no such time.
     await activate();await page.evaluate(()=>window.unhealthy=true);
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);

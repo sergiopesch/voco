@@ -1866,6 +1866,7 @@ fn ibus_poll_outcome(
 
 // --- Toggle dictation via window event ---
 
+/// Start dictation in the tray's menu.
 pub fn eval_toggle(app_handle: &tauri::AppHandle) {
     eval_toggle_with_backend(app_handle, "internal");
 }
@@ -1914,8 +1915,16 @@ pub(crate) fn follow_gnome_shortcut(app_handle: &tauri::AppHandle, hotkey: Strin
     });
 }
 
+/// What the window hears with a toggle. The tray menu's item says Start
+/// dictation, so unlike a press it is never the Stop of a dictation that VOCO
+/// has just ended by itself.
+fn toggle_payload(backend_used: &str) -> Option<serde_json::Value> {
+    (backend_used == "internal").then(|| serde_json::json!({"triggerId": "tray:start"}))
+}
+
 fn emit_toggle_event(app_handle: &tauri::AppHandle, backend_used: &str) {
-    if let Err(e) = app_handle.emit_to("main", TOGGLE_DICTATION_EVENT, ()) {
+    if let Err(e) = app_handle.emit_to("main", TOGGLE_DICTATION_EVENT, toggle_payload(backend_used))
+    {
         error!("Failed to emit toggle event: {e}");
     } else {
         trace_hotkey_event("toggle_event_emitted", Some(backend_used));
@@ -2046,7 +2055,7 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
         notify_passive_shortcut_once(app_handle);
     }
 
-    if takes_late_stop(&DICTATION_LOST_AT, pressed) {
+    if takes_late_stop(&DICTATION_LOST_AT, pressed) && toggle_payload(backend_used).is_none() {
         trace_hotkey_event("late_stop_taken", Some(backend_used));
         send_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
         return;
@@ -3417,6 +3426,18 @@ mod tests {
         // A press VOCO took before it saw the window go was that Stop too.
         *lost.lock().unwrap() = Some(after(20));
         assert!(takes_late_stop(&lost, now));
+    }
+
+    #[test]
+    fn only_the_tray_menus_start_dictation_says_that_it_is_a_start() {
+        assert_eq!(
+            toggle_payload("internal"),
+            Some(serde_json::json!({"triggerId": "tray:start"}))
+        );
+        for press in ["global_shortcut", "evdev", "ibus", "gnome_panel", "socket"] {
+            assert_eq!(toggle_payload(press), None, "{press}");
+        }
+        assert!(include_str!("../../src/App.tsx").contains("triggerId !== \"tray:start\""));
     }
 
     #[test]

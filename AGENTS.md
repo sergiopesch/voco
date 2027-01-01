@@ -903,7 +903,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   (`takes_late_stop`), where a press would otherwise wait for the next window
   and start there. That goes only for one that listened: while the last words go
   out the status doesn't tell VOCO's own end from the person's Stop, whose next
-  press starts. A start that failed never showed Listening, so the press
+  press starts. Start dictation in the tray's menu (`tray:start`) is always a
+  start. A start that failed never showed Listening, so the press
   after it is a new start. The screen lock drops a start that waits, and says
   nothing. So does a Stop that still arrives then: neither menu offers one while VOCO
   finishes, but one may have been chosen just before, and in the snap GNOME's
