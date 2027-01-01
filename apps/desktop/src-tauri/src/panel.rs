@@ -52,9 +52,9 @@ static ASKING: Mutex<Option<String>> = Mutex::new(None);
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
 static NEXT_REQUEST_ID: AtomicU32 = AtomicU32::new(1);
 static SERVE_CONTEXT: Mutex<Option<glib::MainContext>> = Mutex::new(None);
-// The companion reports a paste once its 36 ms gesture is out, which beside a
-// screen reader takes up to 300 ms, and longer with Bounce Keys. After that the
-// Shell is stuck, and its keys may or may not have gone.
+// The companion reports a paste as soon as its keys are out, which beside a
+// screen reader takes up to 200 ms, and longer with Bounce Keys. After that the
+// Shell is stuck, and they may or may not have gone.
 const PASTE_TIMEOUT: Duration = Duration::from_millis(1000);
 // A modifier check waits at most this long; the companion reads its state at once.
 const MODIFIERS_TIMEOUT: Duration = Duration::from_millis(150);
@@ -419,14 +419,19 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
     }
 }
 
-/// A refusal sent no Insert: it comes before any key, or with a modifier down
-/// or a menu opened under the gesture's Shift, which then came back up alone. A
-/// gesture cut short by disabling may have typed.
+/// A refusal comes before any key, except that a modifier can go down just as
+/// the keys do, and the app may then have got another chord. A companion before
+/// version 27, which waited between its keys, also refuses between Shift and
+/// Insert, while another paste is in flight, and when it is disabled, by when
+/// the Insert may have gone.
 fn refusal(reason: &str) -> CompanionPasteError {
     match reason {
         "Disabled" => CompanionPasteError::Uncertain(
             "The GNOME panel stopped before the paste finished.".into(),
         ),
+        "ModifierWentDown" => {
+            CompanionPasteError::Uncertain(crate::x11_keyboard::WENT_UNDER.into())
+        }
         "ModifiersHeld" => CompanionPasteError::NoMutation(
             "A keyboard modifier is held; the GNOME panel sent no Insert.".into(),
         ),
@@ -1429,17 +1434,19 @@ mod tests {
     }
 
     #[test]
-    fn refusals_typed_nothing_and_a_cut_gesture_may_have() {
+    fn refusals_typed_nothing_and_keys_met_by_a_modifier_may_have() {
         for reason in ["ModifiersHeld", "ShellHasKeyboard", "Busy", "Unfamiliar"] {
             assert!(
                 matches!(refusal(reason), CompanionPasteError::NoMutation(_)),
                 "{reason}"
             );
         }
-        assert!(matches!(
-            refusal("Disabled"),
-            CompanionPasteError::Uncertain(_)
-        ));
+        for reason in ["Disabled", "ModifierWentDown"] {
+            assert!(
+                matches!(refusal(reason), CompanionPasteError::Uncertain(_)),
+                "{reason}"
+            );
+        }
     }
 
     #[test]

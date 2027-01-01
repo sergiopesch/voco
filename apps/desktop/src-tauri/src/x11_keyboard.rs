@@ -47,7 +47,7 @@ const INSERT: u32 = 0xff63;
 const XTEST: &[u8] = b" XTEST keyboard";
 
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
-const WENT_UNDER: &str = "A modifier key went down with VOCO's paste keys, so the app may not have taken the words. Automatic typing stopped.";
+pub(crate) const WENT_UNDER: &str = "A modifier key went down with VOCO's paste keys, so the app may not have taken the words. Automatic typing stopped.";
 const NOT_SHIFT: &str = "The Shift key VOCO pressed didn't work as Shift, so the app may not have taken the words. Automatic typing stopped.";
 pub const NO_XTEST: &str =
     "This X server has no XTEST extension or no Insert key, so VOCO can't send the paste keys.";
@@ -679,11 +679,46 @@ pub fn release_left_keys() {
 /// by clearing the note there once more. Chromium can leave a key, or the text it
 /// asked for, unread on its connection until the server sends it more. The
 /// keys of a paste came apart before, and each woke it for the one before; all at
-/// once, one paste in forty stayed empty in Chrome or came seconds late.
+/// once, one paste in forty stayed empty in Chrome or came seconds late. On
+/// Wayland no paste of VOCO's goes through the X server, so VOCO connects for
+/// this alone, and only for an app that runs through XWayland.
 pub fn wake_apps() {
     if let Some(connected) = slot().as_ref() {
         connected.note_keys_down(&[]);
+        return;
     }
+    if let Some(connected) = has_apps().then(connect).flatten() {
+        connected.note_keys_down(&[]);
+        // The server has taken it before the connection ends.
+        let _ = connected.connection.sync();
+    }
+}
+
+/// Whether any app is connected to the X server, by the kernel's list of
+/// sockets: Sway and KWin start XWayland for the first who connects, VOCO
+/// included. Yes where the list can't be read.
+pub fn has_apps() -> bool {
+    let Ok(display) = std::env::var("DISPLAY") else {
+        return false;
+    };
+    std::fs::read("/proc/net/unix").map_or(true, |sockets| {
+        serves_apps(&String::from_utf8_lossy(&sockets), &display)
+    })
+}
+
+/// Whether /proc/net/unix has a connection to the server `display` names: a
+/// socket of its path in the kernel's connected state, 03.
+fn serves_apps(sockets: &str, display: &str) -> bool {
+    let display = display.rsplit(':').next().unwrap_or_default();
+    let number = display.split('.').next().unwrap_or_default();
+    let server = format!("/tmp/.X11-unix/X{number}");
+    sockets.lines().any(|socket| {
+        let mut fields = socket.split_whitespace().skip(5);
+        fields.next() == Some("03")
+            && fields
+                .nth(1)
+                .is_some_and(|path| path.trim_start_matches('@') == server)
+    })
 }
 
 /// For VOCO's exit: waits for a gesture in flight, at most EXIT_WAIT, and lets
@@ -1941,6 +1976,53 @@ mod tests {
             woken.len() == 2 && woken[1] - woken[0] >= apart,
             "{woken:?}"
         );
+    }
+
+    #[test]
+    fn only_a_server_with_an_app_connected_counts_as_serving_apps() {
+        // As Linux 6.8 lists them.
+        let listening =
+            "0000000000000000: 00000002 00000000 00010000 0001 01 20717 @/tmp/.X11-unix/X1\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 20963\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 20964 /run/user/1000/bus\n";
+        let connected = |path| {
+            format!(
+                "{listening}0000000000000000: 00000003 00000000 00000000 0001 03 21045 {path}\n"
+            )
+        };
+        assert!(!serves_apps(listening, ":1"));
+        for path in ["@/tmp/.X11-unix/X1", "/tmp/.X11-unix/X1"] {
+            for display in [":1", ":1.0", "unix:1"] {
+                assert!(serves_apps(&connected(path), display), "{path} {display}");
+            }
+            // Another server's.
+            assert!(!serves_apps(&connected(path), ":0"));
+            assert!(!serves_apps(&connected(path), ":11"));
+        }
+    }
+
+    /// On Wayland no paste connects VOCO to the X server, so it does so to wake
+    /// the apps. Run by the X11 application delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server"]
+    fn an_app_is_woken_without_a_paste_through_a_real_server() {
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, EventMask};
+        use x11rb::protocol::Event;
+        let app = private_server();
+        let watched = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        app.connection
+            .change_window_attributes(app.root, &watched)
+            .unwrap()
+            .check()
+            .unwrap();
+        assert!(slot().is_none(), "no paste has connected VOCO");
+        wake_apps();
+        app.mask().unwrap();
+        assert!(matches!(
+            app.connection.poll_for_event().unwrap(),
+            Some(Event::PropertyNotify(note)) if note.atom == app.keys_down
+        ));
+        assert!(slot().is_none());
     }
 
     /// The real server and VOCO's whole paste, with an xclip that reports

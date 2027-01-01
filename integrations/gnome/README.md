@@ -164,40 +164,45 @@ with `idle` after 20 seconds:
   one Clutter virtual keyboard per enable, so there's no device to settle, no
   portal dialog and no screen-sharing indicator.
   - While a modifier is held it sends no key and calls
-    `PasteRefused(id, "ModifiersHeld")`; while another paste is in flight,
-    `PasteRefused(id, "Busy")`.
-  - Otherwise it sends Shift, Insert and their releases, 12 ms apart, and then
-    calls `PasteDone(id, t)` with the Insert press's monotonic time in
-    microseconds. VOCO waits up to 1 second for it.
+    `PasteRefused(id, "ModifiersHeld")`. VOCO keeps a refused paste's words and
+    types them once the modifier is up.
+  - Otherwise it sends Shift, Insert and their releases, all in one turn of the
+    Shell's main loop, and then calls `PasteDone(id, t)` with the Insert press's
+    monotonic time in microseconds. VOCO waits up to 1 second for it.
   - From version 26 it presses the right Shift while GNOME's keyboard option
     `grp:lshift_toggle` is on, which makes the left one switch layouts. The left
     one would then switch the layout and give the app a plain Insert.
-  - From version 25 it reads the modifiers again just before Insert. One that
-    went down under its Shift, as the shortcut's does when it is pressed to
-    stop just as words go out, would make the paste another chord, which types
-    nothing. It then sends no Insert, releases its Shift and calls
-    `PasteRefused(id, "ModifiersHeld")`. VOCO keeps a refused paste's words and
-    types them once the modifier is up.
+  - Mutter's input thread takes keys that wait together before it reads the
+    keyboards again, so a key you press during a paste never gets its Shift.
+    Before version 27 the keys came 12 ms apart, and Super+L pressed among them
+    was Super+Shift+L, which locks nothing.
+  - It reads the modifiers as the last thing before the keys, and again after
+    them. One that went down in between may have made the paste another chord,
+    which types nothing, so it then calls `PasteRefused(id, "ModifierWentDown")`,
+    which VOCO treats as uncertain.
   - From version 27 it presses Insert twice while a screen reader has GNOME
     keep keys for it: `org.gnome.Orca.KeyboardMonitor` has an owner then, from
     GNOME 48 on Wayland. Orca keeps Insert, with its desktop keys, and the app
     gets only a second press. With its laptop keys the app would get both, so for
     the first one the companion has the Shell hold Shift+Insert as a shortcut.
-    Shift comes up before the second Insert does: Orca answers two whole presses
-    in a row with one of its own. `PasteDone` names the second press. The Shell
-    gives its input method each key first, so where the Shell took the last
-    paste's first press, the shortcut stays until it has this one's, up to 200
-    ms. With Bounce Keys on, the second press waits until its delay is over. A
-    window that inhibits the Shell's shortcuts gets both presses from Orca's laptop
-    keys, and from GNOME 51 from either.
-  - From version 26 it looks, at the same two moments, whether the Shell has the
+    The Shell must handle that one before the second goes out, so only here Shift
+    stays down between two turns of the main loop, 12 ms apart, and a key you
+    press meanwhile gets it. Shift comes up before the second Insert does: Orca
+    answers two whole presses in a row with one of its own. `PasteDone` names the
+    second press. The Shell gives its input method each key first, so where the
+    Shell took the last paste's first press, the shortcut stays until it has this
+    one's, up to 200 ms. With Bounce Keys on, the second press waits until its
+    delay is over. Another paste meanwhile is refused with
+    `PasteRefused(id, "Busy")`, and disabled in between the companion releases
+    Shift and calls `PasteRefused(id, "Disabled")`, which VOCO treats as
+    uncertain. A window that inhibits the Shell's shortcuts gets both presses from
+    Orca's laptop keys, and from GNOME 51 from either.
+  - From version 26 it looks, just before that, whether the Shell has the
     keyboard itself: an open menu, a dialog or the overview, or a window or
     text being dragged. An app would get no key, so it sends none and calls
     `PasteRefused(id, "ShellHasKeyboard")`. A text field of the Shell's, such as
     the overview's search, Alt+F2 or a password prompt, takes the paste as an
     app's does.
-  - Disabled mid-gesture, it releases the keys it holds and calls
-    `PasteRefused(id, "Disabled")`, which VOCO treats as uncertain.
   - Its metadata names no session modes, so GNOME disables it at the lock
     screen, where it can't type.
 - `modifiers`: it calls `ModifiersState(id, b)`, true when the compositor
@@ -255,23 +260,24 @@ writes a reproducible archive of these ten files, attached to each release.
   - over 200 rounds taking turns with Mutter's RemoteDesktop API, the
     companion's median from VOCO's answer to the Insert press is no more than
     1 ms above Mutter's, and its p99 no more than 2 ms above;
-  - no key arrives from a paste answered with a modifier held, while another
-    is in flight, in the `unlock-dialog` session mode or after disabling, and
+  - no key arrives from a paste answered with a modifier held,
+    in the `unlock-dialog` session mode or after disabling, and
     each refusal reports why;
+  - a letter typed at 40 moments up to 39 ms after VOCO's answer never comes out
+    as a capital;
   - with Alt pressed at a spread of moments after VOCO's answer, every paste
-    reported done has typed its text, and one refused under the companion's
-    Shift sent no Insert and left no key down;
+    reported done has typed its text, and a refused one sent no key;
   - no key arrives from a paste with VOCO's menu, the calendar, quick settings or
     the overview open, the top bar focused or the app's text being dragged, each
-    opened with the pointer where a person would, nor from one that a menu opens
-    under; each says so, and a paste lands once it is over;
+    opened with the pointer where a person would; each says so, and a paste lands
+    once it is over;
   - the overview's search and Alt+F2 take a paste, and the companion still types
     with the app's own menu open;
   - beside a stand-in for Orca that has GNOME 48 or later keep Insert, or Caps
     Lock, each of 24 pastes lands once, and none has Orca type an Insert, and so
     do five each with Bounce Keys on, with the Shell busy drawing and with an input
     method that answers after 40 ms;
-  - Super+X pressed just after a paste's Insert, 32 times over 8 ms, toggles
+  - Super+X pressed 32 times over the 8 ms after VOCO's answer toggles
     each time and costs at most two of the pastes;
   - a press of the shortcut toggles with VOCO's menu, the calendar, quick
     settings, the overview or the screenshot tool open, only stops in a dialog or

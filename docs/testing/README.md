@@ -283,7 +283,8 @@ A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
 With it, `x11` has more cases than those above: a modifier pressed just before
 VOCO's keys must hold them back, keys typed during pastes must never arrive
-under VOCO's Shift, and two more events must follow the keys, because Chromium
+under VOCO's Shift, and two more events must follow the keys, also where VOCO has
+no connection to the X server yet, as on Wayland, because Chromium
 may read its answer only with them. A paste must wait while another program has
 the keyboard, as a window manager has for a moment after Alt+Tab, and VOCO must
 copy nothing while Control is down, so that a copy made then never lands in the

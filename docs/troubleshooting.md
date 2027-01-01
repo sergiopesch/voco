@@ -260,6 +260,16 @@ without the panel, choose a shortcut with Ctrl, such as `Ctrl+Super+X`, on
 VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
 [words go missing in some apps](#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
 
+## Super+L doesn't lock the screen while VOCO types
+
+VOCO presses Shift for a moment with each phrase. On GNOME with the VOCO panel and
+in an X11 session no key of yours falls into that moment. After an update, sign
+out and back in once, since GNOME keeps the panel it loaded until then.
+
+Elsewhere on Wayland, Super+L pressed just as words arrive can turn into
+Super+Shift+L, which does nothing: the screen stays open and VOCO keeps listening.
+Press it again, and check that the screen locked before you walk away.
+
 ## Words don't appear
 
 - Click in the field before you start. VOCO pastes into the window that has

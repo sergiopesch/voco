@@ -45,6 +45,7 @@ HELD_BACK_TEST = 'a_modifier_that_goes_down_before_the_keys_gets_none_from_a_rea
 UNREAD_TEST = 'what_a_real_server_tells_unasked_does_not_pile_up'
 TYPED_TEST = 'what_the_person_types_during_a_paste_stays_as_typed_on_a_real_server'
 WAKE_TEST = 'a_paste_wakes_the_apps_after_its_keys_on_a_real_server'
+XWAYLAND_WAKE_TEST = 'an_app_is_woken_without_a_paste_through_a_real_server'
 ENDING_TEST = 'a_voco_that_ends_in_a_paste_leaves_no_key_down_on_a_real_server'
 KEY_FILTERS_TEST = 'a_whole_paste_outwaits_bounce_keys_and_names_slow_keys_on_a_real_server'
 DISPLAY_TEST = 'a_program_on_voco_s_display_is_told_by_a_real_server'
@@ -465,6 +466,7 @@ try:
         trial("A modifier pressed just before VOCO's keys", modifier_before_keys, 'VOCO_FIXTURE_PASTE_BINARY')
         trial('Keys typed during pastes', lambda: x11_test(TYPED_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('What the server sends after the keys', lambda: x11_test(WAKE_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
+        trial("What wakes XWayland's apps", lambda: x11_test(XWAYLAND_WAKE_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('VOCO ends during a paste', lambda: x11_test(ENDING_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('VOCO ends among pastes', lambda: x11_test(ENDING_AMONG_PASTES_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('A Shift that another program left down', lambda: x11_test(NO_SHIFT_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
