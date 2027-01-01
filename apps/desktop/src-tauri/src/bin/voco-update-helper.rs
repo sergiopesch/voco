@@ -20,6 +20,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use update_verify::{
@@ -29,6 +30,9 @@ use update_verify::{
 /// Root's own staging folder, on disk rather than in memory: a package is
 /// about 700 MB. Removed again, once empty, after every run.
 const STAGING: &str = "/var/cache/voco-update";
+/// Held for as long as an update uses STAGING. The empty file stays until the
+/// computer restarts: removing it would let two updates hold two locks.
+const LOCK: &str = "/run/voco-update.lock";
 const SYSTEM_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// Exit codes VOCO reads. pkexec itself exits 126 when the password prompt is
@@ -87,6 +91,8 @@ fn run(arguments: Vec<std::ffi::OsString>) -> Outcome {
         return Err(refuse("the download folder must be an absolute path"));
     }
     let kind = package_kind().ok_or_else(|| refuse("this system has neither APT nor DNF"))?;
+    // Before the version: the package manager can report two while it upgrades.
+    let _lock = lock(Path::new(LOCK)).map_err(refuse)?;
     // A release older than or equal to the installed one is never installed, so
     // an old signed release can't be put back over a newer one.
     match installed_version(kind) {
@@ -166,6 +172,16 @@ fn system_command(program: &str) -> Command {
         .env("PATH", SYSTEM_PATH)
         .env("LC_ALL", "C")
         .stdin(Stdio::null());
+    // VOCO reads the package manager's output, and can be quit or end before an
+    // install does. Rust gives a program it starts the default SIGPIPE, which
+    // ended DNF at its next line then. APT ignores the signal itself.
+    // SAFETY: signal is async-signal-safe and touches no memory.
+    unsafe {
+        command.pre_exec(|| {
+            libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+            Ok(())
+        });
+    }
     command
 }
 
@@ -259,6 +275,34 @@ fn install(kind: PackageKind, package: &Path) -> Outcome {
             format!("the package manager exited with {status}"),
         ))
     }
+}
+
+/// One update at a time: a second helper would clear the first one's package
+/// away as a leftover while the package manager still needs it. Programs the
+/// helper starts keep the lock too, as the package manager can outlive it.
+fn lock(path: &Path) -> Result<File, String> {
+    let failed = |error: io::Error| format!("can't lock {}: {error}", path.display());
+    let file = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(failed)?;
+    // SAFETY: file is open for both calls, which touch no memory.
+    let locked = unsafe {
+        libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0
+            && libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) == 0
+    };
+    if locked {
+        return Ok(file);
+    }
+    let error = io::Error::last_os_error();
+    Err(if error.kind() == io::ErrorKind::WouldBlock {
+        "another VOCO update is still running".into()
+    } else {
+        failed(error)
+    })
 }
 
 /// A fresh folder under STAGING, which only root can change. Dropping it
@@ -414,6 +458,49 @@ mod tests {
         assert!(!only_root_can_change(0, 1000, 0o40775));
         assert!(!only_root_can_change(0, 0, 0o40777));
         assert!(!only_root_can_change(1000, 0, 0o40755));
+    }
+
+    #[test]
+    fn one_update_runs_at_a_time_until_its_package_manager_ends() {
+        let folder = Dir::new(0o700);
+        let path = folder.0.join("lock");
+        let held = lock(&path).unwrap();
+        assert_eq!(
+            lock(&path).unwrap_err(),
+            "another VOCO update is still running"
+        );
+        // The helper is gone, and what it started still runs.
+        let mut package_manager = system_command("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        drop(held);
+        assert!(lock(&path).is_err());
+        drop(package_manager.stdin.take());
+        package_manager.wait().unwrap();
+        // The next update locks the same file again, once any program another
+        // test started meanwhile, which keeps the lock too, has ended.
+        assert!((0..500).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            lock(&path).is_ok()
+        }));
+    }
+
+    #[test]
+    fn a_program_it_runs_outlives_the_reader_of_its_output() {
+        let folder = Dir::new(0o700);
+        let (reader, writer) = io::pipe().unwrap();
+        drop(reader);
+        let status = system_command("/bin/sh")
+            .args(["-c", "echo one; echo two; : > finished"])
+            .current_dir(&folder.0)
+            .stdout(writer)
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{status}");
+        assert!(folder.0.join("finished").exists());
     }
 
     #[test]

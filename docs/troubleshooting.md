@@ -69,8 +69,10 @@ you set it, and only your account can read it.
 | `… is required before downloading VOCO.` | Install the named tool with `sudo apt install`, or `sudo dnf install` on Fedora, then run the installer again. |
 | `VOCO needs glibc 2.39 or later, …` | The system is older than the [supported systems](platform/README.md#supported-systems). Install VOCO on one of them. |
 | `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; …` | VOCO can't run on this processor. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then run the installer again. |
-| `sudo is required before downloading VOCO.`, or `… is not in the sudoers file` | Your account can't use `sudo` yet, as on a Debian system installed with a root password. As root (`su -`), run `apt install sudo` and `adduser <your user name> sudo`, sign out and back in, then run the installer again. |
+| `sudo is required before downloading VOCO.`, or `Your account isn't allowed to use sudo, and VOCO needs it to install. …` | Your account can't use `sudo` yet, as on a Debian system installed with a root password. As root (`su -`), run `apt install sudo` if it's missing, then the `usermod` command the installer names. Sign out and back in, then run the installer again. |
+| `VOCO is installed as a snap, and only one VOCO can run. …` | Nothing was downloaded. To move from the snap to the package, run `sudo snap remove voco`, then run the installer again; VOCO starts with setup. To keep the snap, leave it: the Snap Store updates it. |
 | `The download stopped.` | Check your connection and run the installer again. If the release file is unavailable, check that the release exists. |
+| `It couldn't be saved in /tmp, which needs about 700 MB free.` | The disk is full, or `/tmp` is kept in memory and too small. Make room there, or save the download in another folder: `TMPDIR=/var/tmp bash voco-install`. |
 | A key, signature, signer or checksum error | Nothing was installed. Run the installer again. If the check fails again, don't install the file another way, and report it as described in [SECURITY.md](../SECURITY.md). |
 | `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. After `Could not get lock`, wait for the program it names to finish first. |
 | `Packages were downgraded and -y was used without --allow-downgrades.` | The installers of 2026.0.82 and earlier can't replace a newer VOCO. Run `sudo apt remove voco`, which keeps your settings, then run the installer again. |
@@ -184,6 +186,18 @@ If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it
 sees and gives a lock script for any other.
 
+## VOCO is gone
+
+When memory runs out, Linux ends programs. VOCO's speech recognition holds about
+1 GB, so it is often the one. With the `.deb` and RPM, VOCO stays: a dictation
+that was running ends with **Dictation interrupted**, and the next one loads the
+speech model again, which takes a few seconds. If all of VOCO is gone, close
+programs you don't need, then open VOCO again.
+
+All of VOCO goes when `systemd-oomd` ends it, which many systems run to act before
+memory is quite gone, when you started VOCO from a terminal, and in the snap,
+which can't change what systemd does with it.
+
 ## The shortcut also reaches your app, or does nothing
 
 On Wayland without the GNOME panel, the `.deb` and RPM watch for `Super+X`,
@@ -191,7 +205,8 @@ On Wayland without the GNOME panel, the `.deb` and RPM watch for `Super+X`,
 act on `Super+X`. On `Alt+D`, browsers jump to the address bar, so your words
 land there, and terminals delete a word. VOCO warns once per launch with
 **Your shortcut also reached the app**. If VOCO can't read any keyboard either, the shortcut does nothing, and shortly after VOCO starts
-it says **Your shortcut can't reach VOCO yet**. The snap can't read keyboards,
+it says **Your shortcut can't reach VOCO yet**. The first time, setup's last
+screen says it instead. The snap can't read keyboards,
 so on Wayland its shortcut works only once GNOME holds it. Fix either one of
 these ways:
 
@@ -392,7 +407,8 @@ bar, and shortly after it starts VOCO says **VOCO has no icon in the top bar**,
 with what the panel still needs. After a fresh install that's signing out and
 back in, since the installer has turned the panel on. Where the shortcut waits
 for the same panel, one notice, **Your shortcut can't reach VOCO yet**, says
-both. Open VOCO from your app menu in the meantime.
+both. While setup is open neither notice comes: its last screen says it. Open
+VOCO from your app menu in the meantime.
 
 While you dictate, GNOME's microphone privacy indicator appears and moves the
 VOCO panel to the left. This is expected.
@@ -487,6 +503,7 @@ downloaded. The message says which step stopped:
 | `The password prompt was dismissed` | Choose **Try again** and enter an administrator's password. |
 | `Your system didn't allow the update, or couldn't ask for a password` | The password wasn't accepted, your account isn't an administrator, the session isn't local and active, or your desktop has no polkit authentication agent, the program that asks for passwords: Sway and Hyprland start none by themselves. Ask an administrator, or start an agent and choose **Try again**, or run the installer. |
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |
+| `The update was refused: another VOCO update is still running.` | An update started earlier, or by someone else signed in to this computer, isn't finished. It goes on even when the VOCO that started it was quit. Wait for it, then quit VOCO and open it again. |
 | `The package manager couldn't install the update: …` on Fedora, from VOCO 2026.0.82 or earlier | These versions can't install updates on Fedora: they pass DNF an argument it refuses, and an update runs the installed VOCO's helper, so trying again fails the same way. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The package manager couldn't install the update: …` anywhere else | Another program may be installing software. Wait for it to finish, then choose **Try again**. If it fails again, run the installer. |
 | `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, then open VOCO again. |

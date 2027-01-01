@@ -673,6 +673,7 @@ it("records without a crash checkpoint when the journal cannot open, notifying o
   expect(ipc).toHaveBeenCalledWith("begin_crash_journal", expect.anything());
   expect(h.current.current.phase).toBe("recording");
   expect(h.queue.current).not.toBeNull();
+  await vi.waitFor(() => expect(h.notify).toHaveBeenCalled());
   expect(h.setError).not.toHaveBeenCalled();
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.");
   await h.stopRecording();
@@ -682,6 +683,115 @@ it("records without a crash checkpoint when the journal cannot open, notifying o
   expect(h.notify).toHaveBeenCalledOnce();
   h.unmount();
   expect(journalDeletions()).toEqual([]);
+});
+
+// Holds a journal command open, as a disk with a backlog does, until told.
+function slowDisk(command: string) {
+  const held = deferred(), answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (name: string, args?: object) => {
+    if (name === command) await held.promise;
+    return answer(name, args);
+  });
+  return held;
+}
+
+it("opens the microphone while the disk still opens the crash checkpoint, and deletes one that opened late", async () => {
+  const h = harness(), disk = slowDisk("begin_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  expect(h.env.beginNativeCapture).toHaveBeenCalledOnce();
+  expect(journalCalls("begin_crash_journal")).toHaveLength(1);
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  expect(journalDeletions()).toEqual([]);
+  disk.resolve();
+  await vi.waitFor(() => expect(journalDeletions()).toEqual(journalCalls("begin_crash_journal")));
+  expect(h.notify).not.toHaveBeenCalled();
+});
+
+it.each(["still open", "over"])("says once that a checkpoint can't be opened, unless the dictation is over: %s", async (dictation) => {
+  const h = harness(), disk = slowDisk("begin_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  if (dictation === "over") await h.stopRecording();
+  failing.add("begin_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(h.notify).toHaveBeenCalledTimes(dictation === "over" ? 0 : 1));
+  await h.stopRecording();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(h.notify).toHaveBeenCalledTimes(dictation === "over" ? 0 : 1);
+  expect(h.current.current.phase).toBe("idle");
+});
+
+it("takes the next dictation while the disk still deletes the last checkpoint, which ends first", async () => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const [first] = journalCalls("begin_crash_journal");
+  expect(journalCalls("begin_crash_journal")).toEqual([first]);
+  // That dictation's checkpoint replaces a text that can't be deleted.
+  failing.add("finish_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(journalCalls("begin_crash_journal")).toHaveLength(2));
+  expect(new Set(journalDeletions())).toEqual(new Set([first]));
+  expect(h.notify).not.toHaveBeenCalled();
+});
+
+it("starts the dictation that a press during Stop asked for before a slow disk is done", async () => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const stopping = h.stopRecording();
+  h.current.current = session.requestToggle(h.current.current).state;
+  await stopping;
+  expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(true);
+  expect(h.notify).not.toHaveBeenCalled();
+  disk.resolve();
+});
+
+it("reports a checkpoint that turns out not to be deletable once VOCO is ready again", async () => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  expect(h.notify).not.toHaveBeenCalled();
+  failing.add("finish_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation interrupted", expect.stringContaining("could not be deleted")));
+});
+
+it.each(["it finds no desktop input", "it is the voice test", "its own can't be opened"])(
+  "reports a checkpoint that can't be deleted after a start that replaces none: %s", async (start) => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  await h.stopRecording();
+  if (start.includes("input")) h.pasteStatus.mockResolvedValue({ ...await h.pasteStatus(), available: false });
+  if (start.includes("own")) failing.add("begin_crash_journal");
+  await h.startRecording(start.includes("test") ? "onboarding:test" : undefined);
+  const failures = () => h.notify.mock.calls.filter(([, body]) => String(body).includes("could not be deleted"));
+  expect(failures()).toEqual([]);
+  failing.add("finish_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(failures()).toHaveLength(1));
+  await h.stopRecording();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(failures()).toHaveLength(1);
+});
+
+it("names a checkpoint that can't be deleted once, however long the second try takes", async () => {
+  const h = harness();
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  failing.add("finish_crash_journal");
+  const disk = deferred(), answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (name: string, args?: object) => {
+    if (journalDeletions().length > 1) await disk.promise;
+    return answer(name, args);
+  });
+  await h.stopRecording();
+  expect(journalDeletions()).toHaveLength(2);
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation interrupted", expect.stringContaining("could not be deleted"));
+  disk.resolve();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(h.notify).toHaveBeenCalledOnce();
 });
 
 it("a checkpoint that still cannot be deleted does not block the next Start", async () => {

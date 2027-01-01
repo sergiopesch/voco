@@ -764,6 +764,13 @@ ends all of that itself, and asks you to quit and open VOCO again. The tray and
 the GNOME panel say so too (`WindowClosed` in `tray.rs`), and VOCO repeats the
 notification when you press the shortcut or open VOCO again.
 
+Each save of the journal reaches the disk before the next, which can take
+seconds on a disk that is slow or busy, so nothing you see waits for it. The
+microphone opens while the journal is still opening, and the journal keeps the
+latest text until it can save it. After Stop, VOCO waits at most half a second
+for the entry to be deleted. The rest goes on by itself, the next dictation's
+entry comes after it, and VOCO notifies you if the entry can't be deleted.
+
 ## Configuration
 
 Settings live in `$XDG_CONFIG_HOME/voco/config.json` with ten fields:

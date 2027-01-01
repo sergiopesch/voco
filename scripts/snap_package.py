@@ -37,6 +37,8 @@ EXCLUDED = (
     # The snap has no /dev/uinput; on Wayland only the companion types for it.
     "usr/lib/udev/rules.d/70-voco-uinput.rules",
     "usr/lib/modules-load.d/voco-uinput.conf",
+    # systemd reads no drop-in from a snap, and snapd names the snap's scope.
+    "usr/lib/systemd",
     # IBus can't start an engine from inside a snap.
     "usr/share/ibus/component/voco.xml",
     "usr/libexec/voco-ibus-engine",

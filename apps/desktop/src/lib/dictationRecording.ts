@@ -55,6 +55,9 @@ const BROWSER_FIELD_REFUSED = "VOCO couldn't use the text field in your browser.
 
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
+/** The longest VOCO waits for a disk to delete a finished dictation's checkpoint. */
+const JOURNAL_FINISH_MS = 500;
+
 /**
  * Owns Start, Stop and Cancel, including delivery hand-off and fail-closed
  * recovery. Created once per mount; env is refs plus functions
@@ -198,18 +201,40 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   let processorProblem: string | null | undefined;
   let journal: CrashJournal | null = null;
   let journalCleanup: Promise<void> = Promise.resolve();
+  /** Whether the latest start opened a checkpoint, which replaces the one before. */
+  let journalOpened: Promise<boolean> = Promise.resolve(false);
+  /** The checkpoint whose failed deletion a notification has named. */
+  let journalTold: CrashJournal | null = null;
   // Start, Stop and the stream callbacks share these across recordings.
   let captureGeneration = 0;
   let recordingStartedAtMs: number | null = null;
   let stopRequestedAtMs: number | null = null;
   let initialHotkeyLatencyLogged = false;
-  async function finishJournal() {
+  /** Deletes the checkpoint. VOCO isn't ready for the next dictation until this
+   * returns, so on a slow disk the rest goes on alone and reports for itself. */
+  async function finishJournal(alone = false) {
     const owned = journal;
-    if (owned) journalCleanup = owned.finish().finally(() => {
+    if (!owned) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finished = owned.finish().finally(() => {
+      clearTimeout(timer);
       if (owned.cleanupComplete && journal === owned) journal = null;
-      journalCleanup = Promise.resolve();
     });
-    await journalCleanup;
+    const cleanup = finished.catch(() => {});
+    journalCleanup = cleanup;
+    void finished.catch(async failure => {
+      if (!(failure instanceof CrashJournalCleanupError)) return;
+      if (alone) {
+        // A later try answers for this one, and the next checkpoint, once it's
+        // open, has replaced the text.
+        if (journalCleanup !== cleanup || journalTold === owned || (journal !== owned && await journalOpened)) return;
+        void showNotification("Dictation interrupted", failure.message).catch(() => {});
+      }
+      journalTold = owned;
+    });
+    await Promise.race([finished, new Promise<void>(resolve => {
+      timer = setTimeout(() => { alone = true; resolve(); }, JOURNAL_FINISH_MS);
+    })]);
   }
   async function keepJournal() {
     const owned = journal;
@@ -419,9 +444,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     let startFailureTitle = "Dictation could not start";
     try {
       // A previous checkpoint that could not be deleted is retried here but
-      // never blocks a new dictation.
-      await finishJournal().catch(() => { journal = null; });
-      assertOutputAllowed(startingSessionId);
+      // never holds up a new dictation, whose own checkpoint replaces its text.
+      void finishJournal(true).catch(() => {});
+      journal = null;
+      journalOpened = Promise.resolve(false);
       // The speech runtime can't run on such a processor, so nothing records
       // and the reason replaces a recognizer failure. No answer, no refusal.
       if (processorProblem === undefined) processorProblem = await speechProcessorProblem().catch(() => undefined);
@@ -494,16 +520,19 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (!localTest) {
         const owned = new CrashJournal(crypto.randomUUID());
         journal = owned;
-        const opened = await owned.begin().then(() => true, () => false);
-        assertOutputAllowed(startingSessionId);
-        if (!opened) {
+        // The disk can take seconds to open it, and the first words are spoken
+        // by then, so the microphone doesn't wait for it.
+        journalOpened = owned.begin(journalCleanup).then(() => true, () => {
           // Crash protection is optional: dictate without a checkpoint.
-          journal = null;
+          if (journal === owned) journal = null;
+          const { phase } = sessionRef.current;
+          if (!isCurrentSession(startingSessionId) || cancelledRef.current || (phase !== "starting" && phase !== "recording")) return false;
           if (!crashRecoveryUnavailableNotified) {
             crashRecoveryUnavailableNotified = true;
             void showNotification("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.").catch(() => {});
           }
-        }
+          return false;
+        });
       }
       if (captureSelection.backend === "native") {
         nativeAttempt = { generation, selectionToken: captureSelection.selectionToken! };

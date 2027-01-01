@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Repair legacy VOCO directory modes and apply the packaged /dev/uinput rule."""
+"""Repair legacy VOCO directory modes, and apply the packaged /dev/uinput rule and systemd drop-ins."""
 from contextlib import contextmanager
 import os
 import stat
@@ -51,10 +51,21 @@ def apply_uinput_rule():
                     ['/usr/bin/udevadm', 'control', '--reload-rules'],
                     ['/usr/bin/udevadm', 'trigger', '--action=change',
                      '--subsystem-match=misc', '--sysname-match=uinput']):
-        try:
-            subprocess.run(command, check=False, capture_output=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+        best_effort(command)
+
+
+def apply_unit_drop_ins():
+    """Let the systemd of everyone signed in read the drop-ins now rather than at
+    the next sign-in: they then count for a VOCO that runs, and for the one an
+    update starts in its place. Fedora's systemd does this for every package."""
+    best_effort(['/usr/bin/deb-systemd-invoke', '--user', 'daemon-reload'])
+
+
+def best_effort(command):
+    try:
+        subprocess.run(command, check=False, capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'configure':
@@ -66,3 +77,4 @@ if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'configure':
     with root_directory('/') as root_fd:
         repair_directories(root_fd, DIRECTORIES, overrides)
     apply_uinput_rule()
+    apply_unit_drop_ins()

@@ -68,9 +68,14 @@ setup and pull requests.
   now and then started VOCO in the tray. A start from a terminal or a login autostart stays in
   the tray, and so does a click in a menu that gives VOCO neither sign, such as
   Xfce's: a second click opens the popover. On X11 the popover closes when it loses focus, as when the person
-  clicks elsewhere, but not within 600 ms of being shown: X11 can report focus
-  gained and lost again while a just-shown window settles, which closed a
-  launcher start's popover about 70 ms after it opened. On X11 VOCO presents
+  clicks elsewhere, unless the focus is back within 150 ms: X11 can report focus
+  gained, lost and gained again while a just-shown window settles, which closed a
+  launcher start's popover about 70 ms after it opened. Never tell the two apart by
+  the time since VOCO asked for the window: a busy computer took more than a second
+  to show it, and a click elsewhere just after it showed is the only loss X11
+  reports. A start that finds the popover open on X11 closes it and goes on: a
+  short press of the shortcut gives the focus back within those 150 ms, and
+  would otherwise only hide the popover. On X11 VOCO presents
   a window with the X server's current time (`window_focus.rs`): the click
   that asked for it, on the launcher or a menu, never reaches VOCO as an X
   event, and GTK left to itself sends the time of the last click in a VOCO
@@ -197,14 +202,18 @@ mapped again, the window asks again to be left out of the taskbar and the
 pager: Mutter clears the state of a window that is unmapped, and GNOME would
 announce "VOCO is ready" and list the hidden window in Alt+Tab and the
 overview. It asks on the GDK window, since GtkWindow asks for nothing it
-believes is set. Never refuse the keyboard instead (`accept_focus`): KWin
+believes is set. The window counts as shown from the renderer's first step
+(`setWindowClickThrough(false)`), not only once it is presented: it takes its
+place before that, and where the keyboard follows the pointer it got the
+keyboard there, was taken for the hidden window and was unmapped up to three
+times while it opened. Never refuse the keyboard instead (`accept_focus`): KWin
 counts a window it asked to take the keyboard as the last one activated and
 ignores that window's own request after it, so a popover opened next got no
 keyboard and never closed when the person turned away. The full-app
 `launcher` case covers the hand-back at Escape and at the arrivals after it,
-and what the window asks for once mapped, where no window manager runs and
-the X server passes the keyboard on, and `held-command` the one after a
-dictation.
+what the window asks for once mapped and that an opening popover stays mapped,
+where no window manager runs and the X server passes the keyboard on, and
+`held-command` the one after a dictation.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
@@ -233,6 +242,15 @@ scale of the monitor it was last on, while GTK names the monitor at the
 layout's origin for it. With a 100% monitor there and VOCO on a 200% one, the
 popover opened at half its size and Settings at its minimum; the other way
 round both could open at twice their size.
+
+Without a graphics card, as in most virtual machines, WebKit's OpenGL runs on
+the processor, and the first picture of each window came seconds late, at the
+size the window had before. VOCO turns WebKit's OpenGL off there
+(`graphics.rs`), with `WEBKIT_DISABLE_COMPOSITING_MODE` before GTK starts:
+changing WebKit's setting on the running view crashed its web process. To see
+VOCO in a virtual machine as a graphics card draws it, start it with that
+variable set to 0. The blur behind the glass needs OpenGL; nothing else on a
+page may.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain
@@ -1364,8 +1382,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   `shortcut_readiness.rs`) and `shortcutPresentation.ts` alone words it; no
   shortcut detail from Rust names the tray. Without a tray the texts give the
   `voco --toggle` binding, or first the sign-in the shortcut waits for, and
-  Hide to tray says nothing while the shortcut still waits: the notice that it
-  can't reach VOCO yet says what for.
+  Hide to tray says nothing while the shortcut still waits: setup's last screen
+  or, for someone who hasn't seen it since the start, the notice that it can't
+  reach VOCO yet says what for.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns
@@ -1389,6 +1408,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
   stays silent: two notices at the same moment asked for one sign-in.
+- Both notices of a start wait while setup is open (`setup_window.rs`): they
+  came down over its voice test and said what its last screen says in place.
+  Setup finished since the start, the shortcut's is dropped and the top bar's
+  comes only where that screen left it unsaid. Setup put away unfinished, both
+  come then.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
   AppIndicator reports no clicks); Settings and Review are explicit menu
@@ -1491,6 +1515,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   say to quit VOCO and open it again, and the shortcut and a second start repeat
   the notification. Each time it names Review if that crash left words there: the
   next VOCO doesn't announce them again.
+- The journal never holds up a dictation, or a slow disk would take its first
+  words. The microphone opens while the journal still does, and words recognized
+  before then wait in memory, where a quit or a crash loses them. Stop gives the
+  disk half a second to delete the checkpoint; then the next dictation can start,
+  also one a press during Stop asked for. The deletion goes on by itself and
+  notifies if it fails, and the next journal opens after it.
+  The journal's commands wait for the disk outside the async runtime: with one
+  processor, one thread there answers every command of the window.
 - The journal is owner-only, bounded, local and text only, never audio. Keep
   earlier entries until the user discards them: at most five, the oldest evicted
   by a sixth. Without a checkpoint dictation continues and notifies. The state
@@ -1539,10 +1571,24 @@ and the update check. [The snap](#the-snap) lists its rules.
   lines by that text, and any other line ends it.
   The person may go back to an earlier release (`--allow-downgrades`), and the
   installer says so before the download.
+  Over the same release the package is installed again, which repairs it:
+  `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
+  reinstall a release that is unpacked but not configured, as after a package's
+  script failed, and `dnf reinstall` installs nothing where that release isn't
+  installed. Decide again before APT's second run under sudo-rs.
+- What would make an installation pointless stops the installer before the
+  download: a system VOCO can't run on, an account that isn't allowed to use
+  `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
+  text console) it ends after the installation, with status 0. It never ends a
+  VOCO that still runs from the replaced program: each of its endings says to
+  quit it. Run by `sh`, it continues in bash.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
-  `/usr/bin/voco`, not an earlier PATH entry.
+  `/usr/bin/voco`, not an earlier PATH entry. It moves the VOCO it starts out of
+  the terminal's systemd unit into one of VOCO's own
+  ([When memory runs out](docs/linux-packaging.md#when-memory-runs-out)), or VOCO
+  and the terminal's shell would end together.
 - **Install update** follows the installer's verification, in VOCO's own code:
   download the release's `voco_checksums.txt`, its signature and the one
   package for this system (the `.deb` where `apt-get` and `dpkg-query` exist,
@@ -1557,8 +1603,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   folder, owned by the user who asked, and the release version, copies the
   three files the version names where VOCO's user can no longer change them,
   checks the signature and checksum again, refuses a release not newer than the
-  installed one, and runs exactly `apt-get install` or `dnf install` on that
-  copy, with no other argument from VOCO. The package
+  installed one, or while another update runs (a lock its package manager keeps
+  too), and runs exactly `apt-get install` or `dnf install` on that copy, with
+  no other argument from VOCO. An install that has begun outlives a VOCO that was
+  quit: what the helper starts ignores SIGPIPE, which ends DNF. The package
   manager must then report exactly that release. Cancel counts until the
   password prompt, the checks after the download and a wait for dictation
   included, and is refused from then on. After an install that succeeded, this
@@ -1587,13 +1635,26 @@ and the update check. [The snap](#the-snap) lists its rules.
   Every Debian dependency needs its Fedora name in `DEBIAN_TO_FEDORA`
   (`scripts/rpm_package.py`), and the spec requires exactly those. The RPM's
   only scriptlet is `packaging/rpm/post.sh`, the same best-effort rule
-  application as the Debian `postinst`. It owns only VOCO's folders and the
+  application as the Debian `postinst`, which also has the systemd of everyone
+  signed in read the drop-ins below; Fedora's systemd does that for every
+  package. It owns only VOCO's folders and the
   shared ones no dependency creates, declares no weak dependencies or
   configuration files, and keeps automatic requires and provides off for the
   private speech runtime. `check-devops.sh` checks the spec and the mapping, and
   `verify-rpm-package.sh` the built package. CI's Debian 13 and Fedora 44 jobs
   install the dependencies by those names (`scripts/distro-dependencies.py`) and
   run the speech runtime there; hosted CI never builds a package.
+- GNOME, KDE Plasma, Cinnamon from 6.8 and Fedora's Sway put VOCO in a systemd unit
+  of its own, and systemd's default for a user's units, `OOMPolicy=stop`, ends the whole
+  unit once Linux's memory killer takes one of its processes: VOCO was gone
+  without a word where it would have replaced a lost speech worker or window
+  itself. The packages carry drop-ins with `OOMPolicy=continue` for exactly those
+  units ([When memory runs out](docs/linux-packaging.md#when-memory-runs-out)).
+  systemd takes the setting only from a unit's creator or its files, never for a
+  unit that runs, and a scope VOCO made for itself would lose the name the
+  desktop and `activation.rs` know it by. Their names follow the names of
+  `VOCO.desktop`, `voco-login.desktop` and the program: rename any of them and
+  `scripts/unit_drop_ins.py` together.
 
 ### The snap
 

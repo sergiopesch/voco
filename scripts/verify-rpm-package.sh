@@ -179,6 +179,7 @@ cmp "${ROOT_DIR}/packaging/udev/70-voco-uinput.rules" "${PAYLOAD}/usr/lib/udev/r
 cmp "${ROOT_DIR}/packaging/udev/voco-uinput.conf" "${PAYLOAD}/usr/lib/modules-load.d/voco-uinput.conf"
 cmp "${ROOT_DIR}/packaging/polkit/com.sergiopesch.voco.update.policy" \
   "${PAYLOAD}/usr/share/polkit-1/actions/com.sergiopesch.voco.update.policy"
+PYTHONDONTWRITEBYTECODE=1 python3 "${ROOT_DIR}/scripts/unit_drop_ins.py" "${PAYLOAD}"
 if [[ -e "${PAYLOAD}/usr/bin/voco-update-helper" ]]; then
   echo "RPM ships the update helper in /usr/bin." >&2
   exit 1

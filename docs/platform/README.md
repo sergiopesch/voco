@@ -261,7 +261,8 @@ the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
 shortcut also reached the app" once per launch, with the fix for your desktop.
 When VOCO can read no keyboard and no companion or input source takes the
 chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
-shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that
+shortcut can't reach VOCO yet" once, with the same fix. While setup is open the
+notice waits, since setup's last screen says it. Outside GNOME that
 stops once a key you bound to `voco --toggle` has toggled VOCO. VOCO can't
 see which key you bound, so it shows no keys for the shortcut and says to
 press the key you bind to `voco --toggle`. Sway and Hyprland have no keyboard
