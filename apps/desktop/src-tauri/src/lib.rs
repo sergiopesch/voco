@@ -114,6 +114,8 @@ mod portal_keys;
 #[cfg(target_os = "linux")]
 mod shortcut_chord;
 mod tray;
+#[cfg(target_os = "linux")]
+mod tray_host;
 
 use config::{
     load_cached_update_check, save_cached_update_check, AppConfig, AppConfigPatch,
@@ -627,12 +629,21 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
-    // The parser reads a key by its capital, and that of ı names the i key.
-    if hotkey.contains('ı') {
-        return Err(
-            "VOCO can't use the ı key in a shortcut, because its capital, I, names the i key. Choose another key."
-                .to_string(),
-        );
+    // The Turkish letters: the parser would take ı, whose capital is I, for
+    // the i key, and refuse İ without a reason.
+    let key = hotkey.rsplit('+').next().unwrap_or_default().trim();
+    if matches!(key, "ı" | "İ") {
+        return Err(format!(
+            "VOCO can't tell {key} from I in a shortcut. Choose another key."
+        ));
+    }
+    // Nor can any other character no US keyboard types be a key, nor the second
+    // decimal key of a Brazilian number pad. The parser's own message sends the
+    // person to its developers.
+    if key.chars().count() == 1 && !key.is_ascii() || key == "NumpadComma" {
+        return Err(format!(
+            "VOCO can't use {key} in a shortcut. Choose another key."
+        ));
     }
     // The parser's own errors ask people to report the key to its project.
     let shortcut = hotkey
@@ -742,9 +753,9 @@ fn get_config(to_change: bool) -> Result<ConfigSnapshot, String> {
 }
 
 /// The settings that Retry read or Reset wrote, with their shortcut bound. As at
-/// a start, a shortcut that something else holds stops neither: except in the
-/// snap VOCO tries it again every second, and Settings can change it, which the
-/// recovery panel can't.
+/// a start, a shortcut that something else holds stops neither: VOCO tries it
+/// again every second, and Settings can change it, which the recovery panel
+/// can't.
 fn adopt_config(
     config: Result<AppConfig, Box<dyn std::error::Error>>,
     bind: impl FnOnce(&str) -> Result<(), String>,
@@ -1027,8 +1038,9 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 /// Help's Report a problem: VOCO's bug form in the person's browser, with the
 /// version, the package and the desktop filled in (problem_report.rs). The
-/// address is built here, never taken from the window.
-#[tauri::command]
+/// address is built here, never taken from the window. Off the GTK main thread,
+/// as naming the package can ask two package databases.
+#[tauri::command(async)]
 fn open_problem_report() -> Result<(), String> {
     let url = problem_report::url_for_this_installation(&current_desktop(), trace_session_label());
     process_runner::spawn_desktop_launcher(process_runner::command("xdg-open").arg(&url))
@@ -1363,7 +1375,7 @@ fn shortcut_runtime_status(
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
     // Before the config lock, both: a companion check that isn't cached asks
-    // GNOME, and the tray's host is asked over the session bus.
+    // GNOME, and whether tray icons show is asked over the session bus and in X.
     let desktop_binding = desktop_binding();
     let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
@@ -1983,6 +1995,37 @@ fn close_ibus_channel(app: &tauri::AppHandle) {
     }
 }
 
+/// What makes the passes that bring back a shortcut another program let go of,
+/// or that ran into a concurrent writer. None on Wayland in the snap, where
+/// VOCO grabs nothing and no engine takes the shortcut.
+fn shortcut_passes(snap: bool, wayland: bool) -> Option<fn(tauri::AppHandle)> {
+    match (snap, wayland) {
+        (false, _) => Some(start_ibus_shortcut_listener),
+        // The snap ships no IBus engine.
+        (true, false) => Some(start_shortcut_passes),
+        (true, true) => None,
+    }
+}
+
+fn start_shortcut_passes(app_handle: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut shortcut_config = None;
+        let mut arbitration_posts = shortcut_arbitration::ArbitrationPosts::default();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            // While the settings can't be read, the shortcut last read stays.
+            let _ = refresh_shortcut_config(
+                &mut shortcut_config,
+                CONFIG_REVISION.load(Ordering::SeqCst),
+                || get_config(false),
+            );
+            if let Some(snapshot) = shortcut_config.as_ref() {
+                schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
+            }
+        }
+    });
+}
+
 fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut shortcut_config = None;
@@ -2453,17 +2496,6 @@ fn refused_shortcut(chord: &str, error: &tauri_plugin_global_shortcut::Error) ->
         format!("{SHORTCUT_HELD} {chord}. Choose another shortcut.")
     } else {
         format!("Failed to register global shortcut {chord}: {error}")
-    }
-}
-
-/// What the notice says of a shortcut that something else holds. Only the snap
-/// doesn't ask for the keys again while it runs.
-#[cfg(target_os = "linux")]
-fn held_shortcut_notice(refusal: String, snap: bool) -> String {
-    if snap {
-        format!("{refusal} Or free this one there, then quit VOCO and open it again.")
-    } else {
-        refusal
     }
 }
 
@@ -3190,10 +3222,10 @@ fn notify_held_shortcut(app: tauri::AppHandle) {
     }
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        // Setup's last screen doesn't say it, so its notice follows setup.
-        setup_window::wait();
-        // What to do needs Settings, which a window closed for good doesn't open.
-        if tray::window_is_closed(&app) {
+        let seen_last_screen = setup_window::wait();
+        // Setup's last screen has just said it. And what to do needs Settings,
+        // which a window closed for good doesn't open.
+        if seen_last_screen || tray::window_is_closed(&app) {
             return;
         }
         // Another shortcut chosen meanwhile works at once.
@@ -3207,10 +3239,7 @@ fn notify_held_shortcut(app: tauri::AppHandle) {
         let held_for_voco = command_binding::seen()
             || tray::current_hotkey(&app).is_ok_and(|hotkey| gnome_shortcut::present(&hotkey));
         if !held_for_voco && !NOTIFIED.swap(true, Ordering::SeqCst) {
-            send_notification(
-                "Your shortcut can't reach VOCO yet",
-                &held_shortcut_notice(refusal, confinement::is_snap()),
-            );
+            send_notification("Your shortcut can't reach VOCO yet", &refusal);
         }
     });
 }
@@ -3218,7 +3247,7 @@ fn notify_held_shortcut(app: tauri::AppHandle) {
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
-    !panel::is_attached() && status_notifier_host_present() == Some(false)
+    !panel::is_attached() && tray_host_present() == Some(false)
 }
 
 #[cfg(target_os = "linux")]
@@ -3226,7 +3255,7 @@ fn tray_starts_dictation() -> bool {
     shortcut_readiness::tray_starts(
         panel::is_attached(),
         login_start::compositor(),
-        status_notifier_host_present,
+        tray_host_present,
     )
 }
 
@@ -3235,10 +3264,9 @@ fn tray_starts_dictation() -> bool {
     true
 }
 
-/// Without the companion or a StatusNotifier host, which stock Debian and
-/// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
-/// usual attach time, say so once and how to add one, unless setup's last
-/// screen has just said it.
+/// Without the companion or a tray, which stock Debian and Fedora GNOME both
+/// lack, VOCO has nothing in the top bar. After the panel's usual attach time,
+/// say so once and how to add one, unless setup's last screen has just said it.
 #[cfg(target_os = "linux")]
 fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -3261,7 +3289,16 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     });
 }
 
+/// Whether a tray of either kind shows VOCO's icon; None when unknown.
+#[cfg(target_os = "linux")]
+fn tray_host_present() -> Option<bool> {
+    tray_host::present(status_notifier_host_present(), !is_wayland_session())
+}
+
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
+/// A watcher can own it while nothing draws its icons, and its property
+/// `IsStatusNotifierHostRegistered` doesn't tell: KDE's watcher and Ubuntu's
+/// AppIndicator extension always answer yes.
 #[cfg(target_os = "linux")]
 fn status_notifier_host_present() -> Option<bool> {
     session_bus_name_owned("org.kde.StatusNotifierWatcher")
@@ -3587,9 +3624,8 @@ pub fn run() -> Result<(), String> {
                     }
                 });
             }
-            // The snap ships no IBus engine.
-            if !confinement::is_snap() {
-                start_ibus_shortcut_listener(app.handle().clone());
+            if let Some(start) = shortcut_passes(confinement::is_snap(), is_wayland_session()) {
+                start(app.handle().clone());
             }
             let configured_hotkey = configured_hotkey();
             keep_login_start_in_step_at_startup();
@@ -3798,6 +3834,17 @@ mod tests {
             take_pending_toggle(&pending, false).as_deref(),
             Some("socket")
         );
+    }
+
+    #[test]
+    fn a_voco_that_must_be_quit_names_a_way_without_a_menu() {
+        // GNOME on Debian 13 and Fedora 44 shows no tray icons.
+        for text in [window_closed_notice(), activation::UNANSWERED] {
+            assert!(
+                text.contains("or sign out and back in, then open it again"),
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -4068,6 +4115,19 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_another_program_let_go_of_comes_back_wherever_voco_grabs_it() {
+        for (snap, wayland) in [(false, false), (false, true), (true, false), (true, true)] {
+            let passes = shortcut_passes(snap, wayland);
+            // Outside the snap the passes also follow the IBus engine.
+            assert_eq!(
+                passes.is_some(),
+                !snap || should_register_shortcut_fallback(wayland, false),
+                "snap {snap}, Wayland {wayland}"
+            );
+        }
+    }
+
+    #[test]
     fn ibus_poll_failure_is_uncertain_only_when_the_poll_may_have_armed() {
         use shortcut_arbitration::PollOutcome;
         let poll = |armed| -> Result<_, ibus_shortcut::ShortcutPollFailure> {
@@ -4224,6 +4284,28 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_no_us_keyboard_types_is_refused_as_the_key_alone() {
+        for hotkey in ["Ctrl+Alt+ı", "ctrl + alt + ı ", "Ctrl+Shift+İ"] {
+            assert!(
+                validate_dictation_hotkey(hotkey)
+                    .unwrap_err()
+                    .contains("from I in a shortcut"),
+                "{hotkey}"
+            );
+        }
+        for hotkey in ["Ctrl+Alt+é", "Ctrl+Alt+ß", "Ctrl+Alt+Ч", "Ctrl+NumpadComma"] {
+            let key = hotkey.rsplit('+').next().unwrap();
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!("VOCO can't use {key} in a shortcut. Choose another key.")
+            );
+        }
+        // Typed on a Turkish keyboard, a modifier's name may have ı too.
+        assert!(validate_dictation_hotkey("Alt+Shıft+D").is_ok());
+        assert!(validate_dictation_hotkey("Ctrl+Alt+I").is_ok());
+    }
+
+    #[test]
     fn settings_record_keys_produces_shortcuts_this_parser_checks() {
         // ControlPanel.test.tsx asserts the renderer records exactly these strings.
         let cases: Vec<serde_json::Value> =
@@ -4309,18 +4391,6 @@ mod tests {
         // A keyboard without the key is refused as well.
         let no_key = global_hotkey::Error::FailedToRegister("no keycode for F20".into());
         assert!(!refused_shortcut("Super+F20", &no_key.into()).starts_with(SHORTCUT_HELD));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_held_shortcut_in_the_snap_also_needs_voco_opened_again() {
-        // Outside the snap VOCO asks for the keys again every second.
-        let refusal = format!("{SHORTCUT_HELD} Super+X. Choose another shortcut.");
-        assert_eq!(held_shortcut_notice(refusal.clone(), false), refusal);
-        assert_eq!(
-            held_shortcut_notice(refusal, true),
-            "Your desktop or another program already uses Super+X. Choose another shortcut. Or free this one there, then quit VOCO and open it again."
-        );
     }
 
     #[test]

@@ -124,6 +124,16 @@ export const VocoIndicator = GObject.registerClass(class VocoIndicator extends P
             return bar;
         });
         this._detail.add_child(this._wave);
+        // Silver bars vanish on a light top bar, as GNOME Classic's is. The
+        // theme's text colour here tells: it's dark there, and light again
+        // over the overview.
+        this.connect('style-changed', () => {
+            const {red, green, blue} = this.get_theme_node().get_foreground_color();
+            if (Math.max(red, green, blue) < 128)
+                this._wave.add_style_class_name('voco-panel-wave-on-light');
+            else
+                this._wave.remove_style_class_name('voco-panel-wave-on-light');
+        });
         this._label = new St.Label({style_class: 'voco-panel-status', y_align: Clutter.ActorAlign.CENTER});
         this._detail.add_child(this._label);
     }

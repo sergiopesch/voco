@@ -156,10 +156,10 @@ pub enum PasteError {
     /// No Insert was sent: a modifier went down under VOCO's Shift, which
     /// came back up alone. The text goes again once the modifier is up.
     HeldBack(String),
-    /// No key was sent: with this keyboard layout the paste keys would be
-    /// some other command.
+    /// No key was sent: the keyboard can't be used, the session isn't in
+    /// front, or with this layout the paste keys would be some other command.
     NoMutation(String),
-    /// A key may have gone out, or the keyboard can't be used.
+    /// A key may have gone out.
     Uncertain(String),
 }
 
@@ -265,11 +265,11 @@ pub fn paste(
     let mut keyboard = slot();
     if keyboard.is_none() {
         drop(keyboard);
-        ensure().map_err(PasteError::Uncertain)?;
+        ensure().map_err(PasteError::NoMutation)?;
         keyboard = slot();
     }
     let Some(Keyboard { device, created }) = keyboard.as_mut() else {
-        return Err(PasteError::Uncertain(ACCESS_HELP.into()));
+        return Err(PasteError::NoMutation(ACCESS_HELP.into()));
     };
     let young = ADD_SETTLE.saturating_sub(created.elapsed());
     if !young.is_zero() {
@@ -279,7 +279,7 @@ pub fn paste(
     let shift = shift_for(cinnamon, session_paste_shift)?;
     // Checked again after the copy and the modifier wait: the session may
     // have switched since the caller's check.
-    require_active_session().map_err(PasteError::Uncertain)?;
+    require_active_session().map_err(PasteError::NoMutation)?;
     let inserted = Cell::new(None);
     let result = gesture(
         shift,
@@ -344,6 +344,16 @@ mod tests {
                 KeyCode::KEY_RIGHTSHIFT
             ]
         );
+    }
+
+    #[test]
+    fn a_keyboard_that_cannot_be_made_typed_nothing() {
+        // Where VOCO could make one, this would press its keys.
+        if check_access().is_ok() {
+            return;
+        }
+        let pressed = paste(|| None, |_, _| panic!("no Insert went out"));
+        assert_eq!(pressed, Err(PasteError::NoMutation(ACCESS_HELP.into())));
     }
 
     /// What one gesture did: the keys that went out, how often the modifiers

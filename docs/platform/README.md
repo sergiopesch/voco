@@ -65,7 +65,7 @@ system and GNOME version it ran on.
 | --- | --- | --- |
 | Source and package checks | Unit tests; the package scripts' tests; the installer's APT and DNF steps against stand-in package managers; the package verifiers | Hosted CI on Ubuntu 24.04, for every change. For each release, both verifiers run on the signing computer, the RPM's against the Debian package. |
 | Dependencies and speech runtime | VOCO's package dependencies, installed by the system's own package names, then the speech runtime, IBus and worker protocol tests and the Nemotron accuracy baseline on that system's Python | Hosted CI, in Debian 13 and Fedora 44 containers, for every change. No package is built or installed there. |
-| Isolated desktop sessions | The app, the GNOME companion and real apps in private Xvfb, headless Weston and GNOME Shell sessions, with synthetic audio | Hosted CI, for every change: nested GNOME 46 on Ubuntu 24.04, the companion on headless GNOME 50 on Ubuntu 26.04 and GNOME 51 in a Fedora 45 container, and the snap's portal code on GNOME 50. The companion's harness also runs GNOME 48 nested on a computer that has it. |
+| Isolated desktop sessions | The app, the GNOME companion and real apps in private Xvfb, headless Weston and GNOME Shell sessions, with synthetic audio | Hosted CI, for every change: the desktop suites on nested GNOME 46 on Ubuntu 24.04, the companion on headless GNOME 46, on GNOME 50 on Ubuntu 26.04 and on GNOME 51 in a Fedora 45 container, and the snap's portal code on GNOME 50. The companion's harness also runs GNOME 48 on a computer that has it. |
 | Native installation | Installing the package with APT or DNF, then `voco --check-desktop-input`. On Fedora 44 also the speech worker and removal, with SELinux enforcing; none of these steps raises a denial. | For each release, the Debian package on the signing computer and the RPM on Fedora 44 |
 | Physical audio and real sessions | The [manual acceptance](../testing/README.md#manual-acceptance) check: a physical microphone, dictation into real apps, the tray or the panel | A Linux desktop, before each release |
 
@@ -254,6 +254,13 @@ never changed. A grab that takes only an Alt chord's letter, as the companion's
 and GNOME's keyboard shortcuts do, leaves the focused app seeing Alt pressed and
 released alone, so Firefox, Thunderbird, LibreOffice and VS Code open their menu
 bar and it takes the pastes that follow. A lone Super opens nothing in an app.
+
+GNOME 46 shows each key to the input method before its own shortcuts. Under a
+layout without Latin letters, such as Russian or Greek, that types Super+X into
+the focused field instead of running GNOME's shortcut. The companion shows the
+input method a Latin X there, which it leaves alone. Without it, as in the snap on Ubuntu
+24.04, a Super shortcut with a letter does nothing while a field has the keyboard
+in such a layout; Alt+D does. GNOME 48 and later have no such fault.
 
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |

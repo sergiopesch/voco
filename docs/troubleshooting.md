@@ -74,7 +74,7 @@ you set it, and only your account can read it.
 | `The download stopped.` | Check your connection and run the installer again. If the release file is unavailable, check that the release exists. |
 | `It couldn't be saved in /tmp, which needs about 700 MB free.` | The disk is full, or `/tmp` is kept in memory and too small. Make room there, or save the download in another folder: `TMPDIR=/var/tmp bash voco-install`. |
 | A key, signature, signer or checksum error | Nothing was installed. Run the installer again. If the check fails again, don't install the file another way, and report it as described in [SECURITY.md](../SECURITY.md). |
-| `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. After `Could not get lock`, wait for the program it names to finish first. |
+| `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. After `Could not get lock` or `Unable to acquire the dpkg frontend lock`, another program is still installing software: let the one the installer or APT named finish first. |
 | `Packages were downgraded and -y was used without --allow-downgrades.` | The installers of 2026.0.82 and earlier can't replace a newer VOCO. Run `sudo apt remove voco`, which keeps your settings, then run the installer again. |
 
 On Ubuntu 26.04, the installer of 2026.0.62 or earlier can stop at **Package
@@ -82,7 +82,8 @@ setup** and stay there. Ubuntu 26.04's `sudo`, sudo-rs, stops APT when APT reads
 the terminal behind the installer's progress display. In another terminal, run
 `sudo pkill -CONT apt-get`, and the installer carries on. Later installers keep
 APT off the terminal under sudo-rs, so it can't stop there. If APT fails, they
-run it again on the terminal, where it can ask.
+run it again on the terminal, where it can ask, unless it failed because another
+program was still installing software.
 
 Exit status 2 means VOCO is installed but can't paste yet. The installer names
 the problem. The most common ones are:
@@ -137,15 +138,16 @@ once that works. If it stays:
 
 ## The shortcut does nothing
 
-1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is.
+1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is;
+   where your desktop shows neither, open VOCO from your app menu.
    If VOCO didn't start when you signed in, check
    [Start when you sign in](everyday-use.md#start-when-you-sign-in).
 2. Open **Help**, then **My shortcut is not working**. It says how the shortcut
    reaches VOCO and whether that works. In an X11 session your desktop or
    another program may already use it, and VOCO notifies **Your shortcut can't
    reach VOCO yet**: choose **Change shortcut** on the **Shortcut** page, or turn
-   it off in the other program. After that, the snap has to be quit and opened
-   again.
+   it off in the other program. VOCO then takes the shortcut within a second or
+   two.
 3. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
    you can choose **Start dictation** there instead; the GNOME panel's menu has
    no such item. If dictation starts, the problem is the shortcut.
@@ -254,6 +256,12 @@ of that kind stop too. In the snap, choose a shortcut with Ctrl, such as
 `voco --toggle`. `Alt+D` and `Alt+Shift+D` also start VOCO there, but with them
 [words go missing in some apps](#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
 
+On Ubuntu 24.04 under Wayland, with a layout that has no Latin letters, such as
+Russian or Greek, `Super+X` can type its letter into the field you're in and
+start nothing. GNOME 46 does that to every Super shortcut with a letter. The
+[VOCO panel](install.md#gnome-panel) keeps `Super+X` working there. The snap has
+no panel: choose `Alt+D` on VOCO's **Shortcut** page instead.
+
 ## Words don't appear
 
 - Click in the field before you start. VOCO pastes into the window that has
@@ -351,8 +359,8 @@ bracketed paste on. Answer a waiting prompt yourself, then dictate.
 
 ## Dictation interrupted
 
-VOCO stops listening and shows **Dictation interrupted** when it can't trust
-the rest of the recording:
+VOCO stops listening and shows **Dictation interrupted**, with the reason, when
+it can't trust the rest of the recording:
 
 | Cause | What to do |
 | --- | --- |
@@ -360,7 +368,7 @@ the rest of the recording:
 | Your system paused the microphone, or muted it where VOCO's window records | Check your sound settings, then start again. |
 | Some of the microphone's audio was lost | Start again. If it happens again, close busy programs. |
 | VOCO can't reach your system's sound server, which stopped or restarted | Start again in a moment. If that doesn't help, sign out and back in. |
-| Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or in the snap, one can still slow it too much. |
+| Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or with the snap on Ubuntu 24.04, one can still slow it too much. |
 | Recognition revised words it had already given | Start again. |
 | The speech model was still loading after a minute | Wait a minute, then start again. A slow disk and busy programs make it load slowly. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | Speech recognition stopped unexpectedly, or couldn't start | Start again: VOCO loads its speech model again. If that keeps failing, see [The tray says Speech model needs attention](#the-tray-says-speech-model-needs-attention). |
@@ -511,7 +519,10 @@ The package registers VOCO for Google Chrome and Chromium in
 `/etc/chromium/native-messaging-hosts`. A browser that doesn't read those
 folders can't reach VOCO. If `Alt+Shift+V` does nothing in a field, check that
 the field is one VOCO accepts, as described in
-[Browser fields](everyday-use.md#browser-fields).
+[Browser fields](everyday-use.md#browser-fields). In a page where the extension
+of VOCO 2026.0.82 or earlier was on before you reloaded it at
+`chrome://extensions`, the key does nothing though the button shows **ON**: load
+the page again, then click the button.
 
 ## IBus input source problems
 
@@ -554,7 +565,7 @@ downloaded. The message says which step stopped:
 | `Your system didn't allow the update` | If a password prompt appeared, the password wasn't accepted, or it wasn't an administrator's. Choose **Try again** and enter an administrator's password. If none appeared, for example because the session isn't local and active, trying again there won't help: run the installer. The [log](#debug-log) has the system's reason. |
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The update was refused: another VOCO update is still running.` | An update started earlier, or by someone else signed in to this computer, isn't finished. It goes on even when the VOCO that started it was quit. Wait for it, then quit VOCO and open it again. |
-| `The package manager couldn't install the update: …` on Fedora, from VOCO 2026.0.82 or earlier | These versions can't install updates on Fedora: they pass DNF an argument it refuses, and an update runs the installed VOCO's helper, so trying again fails the same way. Upgrade once with the installer command from the release page; later versions update normally. |
+| `The package manager couldn't install the update: …`, or `The update was refused: VOCO isn't installed by the package manager`, on Fedora, from VOCO 2026.0.82 or earlier | These versions can't install updates on Fedora: they pass DNF an argument it refuses, or download the Debian package where APT is installed too, and an update runs the installed VOCO's helper, so trying again fails the same way. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The package manager couldn't install the update: …` anywhere else | If the message names a lock, another program is installing software. Wait for it to finish, then choose **Try again**. If you put VOCO on hold with APT, run `sudo apt-mark unhold voco` first. Otherwise fix what the message names. If it gives only an exit status, as on Fedora and from VOCO 2026.0.82 or earlier, or too little to go on, run the installer, which shows the package manager's own words. Later versions also write them to the [log](#debug-log). |
 | `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. |
 
@@ -585,8 +596,9 @@ that. Install the `.deb` instead, as in
 
 The Snap Store updates the snap. While VOCO runs, snapd holds an update back and
 notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu,
-or run `pkill -x voco`, so the update can apply, then open VOCO again. After 14
-days the update goes in even while VOCO runs, as
+or run `pkill -x voco` where your desktop shows neither, so the update can
+apply. Then open VOCO again. After 14 days the update goes in even while VOCO
+runs, as
 [Snapcraft's page on refresh awareness](https://snapcraft.io/docs/explanation/how-snaps-work/refresh-awareness/)
 describes, and the VOCO that still runs has to be reopened before it dictates
 again.

@@ -140,6 +140,9 @@ fn run(command: &Value) -> Value {
                 .store(command["ms"].as_u64().expect("ms"), Ordering::SeqCst);
             json!({ "ok": true })
         }
+        // As for a speech worker that has warmed up. The suite has none, so
+        // this process stands in for it.
+        "raise-priority" => outcome(crate::worker_priority::ask_as_the_snap()),
         "counts" => json!({}),
         other => panic!("Unknown portal fixture command: {other}"),
     }

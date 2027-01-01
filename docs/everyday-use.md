@@ -64,6 +64,12 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
 - You can use the keyboard while VOCO types, but on Wayland a letter you type
   just as a phrase arrives can come out as a capital, because VOCO holds Shift
   for that moment.
+- In an X11 session your words wait while no app has the keyboard, as before the
+  first window opens or after the last one closes. They go to the next window
+  that gets it, and Stop copies what still waits. The desktop counts as no app,
+  also a text box on it, such as a note or a file's new name: stop, then press
+  Shift+Insert or Ctrl+V there. With no window open, a launcher such as rofi or
+  dmenu gets no words either.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep
@@ -296,11 +302,16 @@ To type a shortcut instead, press Esc, type it and choose **Apply shortcut**;
 **Record keys** records again.
 Recording names the key you press rather than the symbol it types, so
 Ctrl+Shift+1 records as `Ctrl+Shift+1`, and a letter on a non-Latin layout as
-its Latin key. On a Turkish keyboard, `I` is the i key, and the ı key can't be
-part of a shortcut. Keys your desktop already uses for something else, such as
-Super+L, don't reach VOCO, so they can't be recorded. In an X11 session VOCO
-says when your desktop or another program holds the shortcut you typed, and
-keeps your earlier one.
+its Latin key. Accented letters such as Ü, and the Turkish ı and İ, can't be
+part of a shortcut, but one on a number key, such as the French é, records as
+the number. Some symbols record as the letter a US keyboard has on their key:
+French Ctrl+Shift+? becomes `Ctrl+Shift+M`, which is then your own M key, so
+choose another key instead. A number pad key records as itself, such as
+`Ctrl+Numpad7`, with Num Lock on or off; the snap on GNOME Wayland can't use one,
+and says so. Keys your desktop already uses for something else, such as Super+L,
+don't reach VOCO, so they can't be recorded. In an X11 session VOCO says when your
+desktop or another program holds the shortcut you typed, and keeps your earlier
+one.
 If your saved shortcut isn't valid, VOCO sets it back to `Super+X` and shows
 **Shortcut reset**. VOCO never changes a valid shortcut you saved.
 
@@ -324,7 +335,7 @@ their menu bar, which takes the pastes that follow. If you chose `Alt+D` or
 
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |
-| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. If none of your layouts has the letter, it is that letter's key on a US keyboard. |
+| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. If none of your layouts has the letter, it is that letter's key on a US keyboard. On a Turkish keyboard, `Ctrl+Alt+I` is the i key, and `Ctrl+Shift+I` the ı key, which types I with Shift. |
 | GNOME 46, 48, 50 or 51 on Wayland | The [VOCO panel](install.md#gnome-panel) handles a `Super+X`, `Alt+D` or `Alt+Shift+D` shortcut and keeps it from the app you are typing in. |
 | Other Wayland desktops | Bind a key to `voco --toggle`, as described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts). |
 
@@ -404,7 +415,9 @@ too when VOCO can't make its folder, as when your disk is full or
 
 With the `.deb` or RPM, VOCO's only network request asks GitHub which releases
 exist. It runs when VOCO starts, reusing an answer for up to six hours, and
-when you choose **Check for updates**. To check only when you choose, open
+when you choose **Check for updates**. Where no answer comes, as before your
+network is up, it runs again every ten minutes until one does. To check only
+when you choose, open
 **Update settings** on the **Updates** page and set **Update checks** to
 **Only when I choose**. When a newer release exists, **Install update** on the
 **Updates** page downloads it from GitHub, checks it was signed with VOCO's

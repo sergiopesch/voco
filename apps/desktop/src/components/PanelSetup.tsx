@@ -4,7 +4,7 @@ import type { PanelSetupStatus } from "@/lib/tauri";
 import { errorMessage } from "@/lib/dictationRecovery";
 
 const unavailable: PanelSetupStatus = { status: "unavailable", canEnable: false,
-  detail: "Panel status is unavailable. Check again in a moment." };
+  detail: "Panel status is unavailable. The shortcut that starts a dictation also stops it, and VOCO opens from the app menu." };
 
 /** `note` stands in for the panel's own status line. */
 export function PanelSetup({ disabled = false, note = null }: { disabled?: boolean; note?: string | null }) {

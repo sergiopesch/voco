@@ -31,16 +31,23 @@ export interface NativeMicrophoneControls {
   select: (token: string) => Promise<boolean>;
   /** Go back from a chosen microphone to the system default. */
   followDefault: () => Promise<boolean>;
-  ensureDefault: (replaceChoice?: boolean) => Promise<void>;
+  /** `givenUp` ends the wait for a default microphone with the last answer. */
+  ensureDefault: (replaceChoice?: boolean, givenUp?: () => boolean) => Promise<void>;
 }
 
-/** Why a list has no default microphone, where the snap's microphone permission
- * is the reason: without it the list is empty, however many are connected. */
-async function refusedPermission(list: NativeCaptureSourceList): Promise<string | null> {
+/** Why a list has no default microphone, or couldn't be read (null), where the
+ * snap's microphone permission is the reason: without it the list is empty,
+ * however many are connected. */
+async function refusedPermission(list: NativeCaptureSourceList | null): Promise<string | null> {
   if (defaultNativeSource(list)) return null;
   const access = await microphoneAccess().catch(() => null);
   return access?.allowed === false ? access.detail ?? null : null;
 }
+
+/** How long a start waits for a default microphone that has just gone, asking
+ * again every `DEFAULT_GAP_MS`. */
+const DEFAULT_WAIT_MS = 2_000;
+const DEFAULT_GAP_MS = 200;
 
 export function useNativeCaptureSettings(): NativeMicrophoneControls {
   const mode = useStore((state) => state.captureBackendMode);
@@ -51,6 +58,11 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const request = useRef(0);
+  // How many starts are taking the system's default microphone right now.
+  const takingDefault = useRef(0);
+  // When VOCO asked for the first list that named no default microphone, or
+  // that it couldn't read, since one last named it; null while the last one did.
+  const noDefaultSince = useRef<number | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; request.current += 1; };
@@ -71,13 +83,40 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     else if (token) useStore.getState().loseNativeCaptureSource(true);
   }, []);
 
+  const listSources = useCallback(async () => {
+    const asked = performance.now();
+    const list = listNativeCaptureSources();
+    const named = await list.then((next) => defaultNativeSource(next) !== null, () => false);
+    noDefaultSince.current = named ? null : noDefaultSince.current ?? asked;
+    return list;
+  }, []);
+
+  // The microphones for a start that takes the system's default one. A sound
+  // service that stops and starts again hangs up, then names no default, or no
+  // microphone at all, for a moment, so one that has just lost its default is
+  // asked again. Nothing shows the person that VOCO waits. So where there has
+  // been none for longer the answer comes at once, as it does once they give up.
+  const listAwaitingDefault = useCallback(async (givenUp: () => boolean) => {
+    for (;;) {
+      const list = listSources();
+      await list.catch(() => {});
+      const since = noDefaultSince.current;
+      if (since === null || performance.now() - since >= DEFAULT_WAIT_MS || await refusedPermission(null)) return list;
+      await new Promise((resolve) => setTimeout(resolve, DEFAULT_GAP_MS));
+      if (givenUp()) return list;
+    }
+  }, [listSources]);
+
   const refresh = useCallback(async () => {
     const state = useStore.getState();
     if (state.captureBackendMode !== "native" || ["recording", "processing"].includes(state.status)) return;
+    // That start lists the microphones itself. A list from here, as each time
+    // the devices change, would take over from it and refuse it.
+    if (takingDefault.current > 0) return;
     const id = ++request.current;
     setBusy(true);
     try {
-      const next = await listNativeCaptureSources();
+      const next = await listSources();
       const refused = await refusedPermission(next);
       if (!mounted.current || request.current !== id) return;
       setSources(next);
@@ -105,7 +144,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     } finally {
       if (mounted.current && request.current === id) setBusy(false);
     }
-  }, [adoptChoice]);
+  }, [adoptChoice, listSources]);
 
   const initialize = useCallback(async () => {
     const id = ++request.current;
@@ -151,7 +190,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
   // default as it is at that start. The one VOCO took for an earlier start is
   // not a choice: kept past a change of the default, a headset that became the
   // default after VOCO's first dictation was never heard until VOCO restarted.
-  const ensureDefault = useCallback(async (replaceChoice = false) => {
+  const ensureDefault = useCallback(async (replaceChoice = false, givenUp: () => boolean = () => false) => {
     const state = useStore.getState();
     if (state.captureBackendMode === "pending") throw new Error("Microphone setup is still loading. Please try again.");
     if (state.captureBackendMode !== "native" || (state.nativeCaptureSourceChosen && !replaceChoice)) return;
@@ -160,8 +199,9 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       if (!mounted.current || request.current !== id) throw new Error("Microphone selection changed. Please start again.");
     };
     setBusy(true);
+    takingDefault.current += 1;
     try {
-      const next = await listNativeCaptureSources();
+      const next = await listAwaitingDefault(givenUp);
       assertCurrent();
       setSources(next);
       const refused = await refusedPermission(next);
@@ -193,9 +233,10 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       }
       setError(null);
     } finally {
+      takingDefault.current -= 1;
       if (mounted.current && request.current === id) setBusy(false);
     }
-  }, [adoptChoice]);
+  }, [adoptChoice, listAwaitingDefault]);
 
   const followDefault = useCallback(async () => {
     const state = useStore.getState();

@@ -572,7 +572,7 @@ echo "helpers: xclip=$(pgrep -c xclip) wl-copy=$(pgrep -c wl-copy) zombies=$(ps 
 SEEN = {"cores": 0, "panics": 0}
 def crashes(label):
     """New core dumps, kernel fault lines and Rust panics since the last look."""
-    held = sh("ls /var/crash/*.crash /var/spool/abrt/*/ -d 2>/dev/null | grep -v 'lock\\|fwupd'")[1].split()
+    held = sh("ls /var/crash/*.crash /var/spool/abrt/*/ -d 2>/dev/null | grep -v 'lock\\|fwupd\\|_usr_share_cinnamon_applets_'")[1].split()
     if set(held) - SEEN.setdefault("records", set()):
         q.shot(f"crash-record-{label}"); new = sorted(set(held) - SEEN["records"]); SEEN["records"] |= set(held)
         detail = sh("for f in " + " ".join(map(shlex.quote, new)) + """; do echo "== $f"; if [ -d "$f" ]; then cat "$f/reason" "$f/cmdline" 2>/dev/null; head -40 "$f/core_backtrace" 2>/dev/null; else grep -aE '^(ExecutablePath|ProcCmdline|Signal|SignalName|InterpreterPath|Title|PythonArgs):' "$f"; grep -aA14 '^Traceback' "$f" | cut -c1-200; fi; done""", keep=6000)[1]
@@ -1084,7 +1084,100 @@ def capslock():
     me("systemctl --user stop lab-mask 2>/dev/null"); traced(False); close_terminal(); quit_voco(); start_voco()
 
 
-SCENARIOS = dict(capslock=capslock, hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access, fixes=fixes, menus=menus,
+WATCH = r"""import gi, json, subprocess, threading, time
+from gi.repository import Gio, GLib
+out = open("/tmp/lab-watch.jsonl", "a", buffering=1); mutex = threading.Lock()
+def note(what, value): 
+    with mutex: out.write(json.dumps({"t": time.time(), "what": what, "value": value}) + chr(10))
+def props(c, s, path, i, n, p):
+    for k, v in p.unpack()[1].items():
+        if k in ("LockedHint", "Active"): note(k + " " + path.rsplit("/", 1)[-1], v)
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+bus.signal_subscribe("org.freedesktop.login1", "org.freedesktop.DBus.Properties", "PropertiesChanged", None, "org.freedesktop.login1.Session", 0, props)
+bus.signal_subscribe("org.freedesktop.login1", "org.freedesktop.login1.Session", "Lock", None, None, 0, lambda c, s, path, *r: note("Lock " + path.rsplit("/", 1)[-1], True))
+def mic():
+    while True:
+        p = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True, env={"LC_ALL": "C", "PATH": "/usr/bin", "XDG_RUNTIME_DIR": GLib.get_user_runtime_dir()})
+        for l in p.stdout:
+            if "source-output" in l and "change" not in l: note("mic", "new" in l)
+        note("pactl ended", p.wait()); time.sleep(1)
+threading.Thread(target=mic, daemon=True).start(); note("watching", True); GLib.MainLoop().run()
+"""
+def watched(since): return [e for e in (json.loads(l) for l in me("cat /tmp/lab-watch.jsonl 2>/dev/null")[1].splitlines() if l.startswith("{")) if e["t"] >= since]
+def guest_time(): return float(me("date +%s.%N")[1].split()[-1])
+def desk(user="tester"): return me(f"for s in $(loginctl list-sessions --no-legend | awk '$3==\"{user}\"{{print $1}}'); do loginctl show-session $s -p Id -p Type -p Seat -p State | tr '\n' ' '; echo; done | grep -E 'Type=(x11|wayland)' | grep Seat=seat0 | grep -v closing | grep -o 'Id=[^ ]*' | cut -d= -f2 | head -1")[1].strip()
+def watch():
+    sh("cat > /home/tester/lab-watch.py; chown tester: /home/tester/lab-watch.py", stdin=WATCH); me("rm -f /tmp/lab-watch.jsonl"); app("python3 /home/tester/lab-watch.py", "lab-watch")
+    wait("the watcher", lambda: bool(watched(0)), 15)
+    me("systemctl --user set-environment VOCO_HOTKEY_TRACE=1 VOCO_PERFORMANCE_LOG=1"); quit_voco(); start_voco()
+def evidence(since):
+    log("watched:", [(round(e["t"] - since, 2), e["what"], e["value"]) for e in watched(since - 1)])
+    me(f"tail -n 30 {STATE}/hotkey-trace.jsonl | cut -c1-240; tail -n 14 {STATE}/performance.jsonl | cut -c1-500; pactl list source-outputs | grep -E 'Source Output|Driver|Corked|application' ; journalctl --user -b --no-pager --since '-40 s' | grep -i voco | tail -15 | cut -c1-260", quiet=False)
+
+
+def locks():
+    """The screen locks at any moment of a dictation: no microphone stays open behind the lock, and none opens there."""
+    if DE not in ("gnome", "kde") or not open_terminal(): return
+    watch(); open_terminal(); wav, _ = joined(LONG3, "locks"); bad, took = [], []; sid = desk()
+    # Seconds from the press to the lock: while VOCO starts, while words go out, and after the press that stops.
+    moments = [(t, None) for t in (0, .05, .1, .15, .2, .3, .45, .7, 1, 1.5, 2.2, 2.9, 3.6, 4.3, 5, 5.7)] + [(3.5, t) for t in (0, .05, .15, .3, .6, 1)] + [(.1, "loginctl"), (.4, "loginctl"), (3, "loginctl")]
+    for i, (after, stop) in enumerate(moments):
+        stop_now(); p = play(wav); time.sleep(.3); t0 = guest_time(); KEY(); time.sleep(after)
+        if isinstance(stop, (int, float)): KEY(); time.sleep(stop)
+        if stop == "loginctl": sh(f"loginctl lock-session {sid}")
+        else: q.chord("meta_l+l")
+        ok = wait("the lock", locked, 10, .2); time.sleep(3); open_ = recording(); w = watched(t0)
+        at = next((e["t"] for e in w if e["what"].startswith("LockedHint") and e["value"]), None); shut = max((e["t"] for e in w if e["what"] == "mic" and not e["value"]), default=None); opened = [round(e["t"] - at, 2) for e in w if e["what"] == "mic" and e["value"] and at and e["t"] > at]
+        late = round(shut - at, 2) if at and shut else None; took.append(late)
+        if not ok or open_ or opened or (late or 0) > 1.5: bad.append((i, after, stop, dict(locked=bool(ok), open=open_, closed=late, opened=opened))); q.shot(f"lock-{i}"); evidence(t0)
+        # A dictation that starts behind the lock would listen to whoever is there.
+        if i % 6 == 2: me("voco --toggle"); time.sleep(2); recording() and bad.append((i, "a start behind the lock"))
+        p.terminate(); p.wait(); sh(f"loginctl unlock-session {sid}"); un = wait("the unlock", lambda: not locked(), 15, .3); time.sleep(1.5)
+        if recording(): bad.append((i, after, stop, "a microphone is open after the unlock")); evidence(t0); stop_now()
+        if not un: bad.append((i, after, stop, "no unlock")); break
+    check(f"locks: {len(moments)} locks at any moment of a dictation leave no microphone open", not bad, f"{len(moments) - len(bad)} of {len(moments)}; the microphone closed this many seconds after logind said so: {took}; trouble (round, seconds before the lock, seconds after Stop or how): {bad}")
+    stop_now(); q.click(640, 420); time.sleep(.6); good("locks: a dictation works after all of them"); close_terminal()
+
+
+def people():
+    """A second person's desktop comes to the front during a dictation: the microphone closes, and stays closed."""
+    if DE != "gnome": return
+    sh("""id second >/dev/null 2>&1 || useradd -m -c 'Blake Second' -s /bin/bash second; echo second:tester | chpasswd; H=/home/second; mkdir -p $H/.config; echo yes > $H/.config/gnome-initial-setup-done; chown -R second: $H
+cd $H; for a in "org.gnome.desktop.session idle-delay 0" "org.gnome.desktop.screensaver lock-enabled false" "org.gnome.shell welcome-dialog-last-shown-version 99.0"; do sudo -u second dbus-run-session gsettings set $a 2>&1 | head -2; done""", quiet=False)
+    if not open_terminal(): return
+    watch(); open_terminal(); wav, _ = joined(LONG3, "people"); one = desk(); active = lambda sid: me(f"loginctl show-session {sid} -p Active --value")[1].strip() == "yes"
+    def leaves(label, go, arrived, lead):
+        """Starts a dictation, has `go` bring the other desktop, and says what was wrong."""
+        stop_now(); p = play(wav); time.sleep(.3); t0 = guest_time(); KEY(); time.sleep(lead); go(); ok = wait(label, arrived, 15, .2); time.sleep(3); open_ = recording(); w = watched(t0)
+        away = next((e["t"] for e in w if e["what"].startswith("Active") and not e["value"]), None); shut = max((e["t"] for e in w if e["what"] == "mic" and not e["value"]), default=None); opened = [round(e["t"] - away, 2) for e in w if e["what"] == "mic" and e["value"] and away and e["t"] > away]
+        late = round(shut - away, 2) if away and shut else None; p.terminate(); p.wait()
+        if not ok or open_ or opened or (late or 0) > 1.5: evidence(t0); q.shot("people-" + re.sub(r"[^a-z0-9]+", "-", label)[:30]); return late, dict(label=label, lead=lead, arrived=bool(ok), open=open_, closed=late, opened=opened)
+        return late, None
+    greeter = lambda: me("gdbus call --system --dest org.gnome.DisplayManager --object-path /org/gnome/DisplayManager/LocalDisplayFactory --method org.gnome.DisplayManager.LocalDisplayFactory.CreateTransientDisplay 2>&1", quiet=False)
+    late, wrong = leaves("the greeter", greeter, lambda: not active(one), 4)
+    check("people: a dictation ends as the greeter takes the screen", not wrong, f"the microphone closed {late} s after logind said so; {wrong}")
+    time.sleep(5); two = ""
+    for _ in range(3):
+        if not click_words("Blake", 10) and click_words("listed?", 6): time.sleep(2); q.type("second"); q.chord("ret")
+        time.sleep(3); q.type("tester"); q.chord("ret")
+        if two := wait("the second person's desktop", lambda: desk("second"), 50, 2): break
+        q.shot("people-greeter")
+    if not two: check("people: the second person signs in", False, sh("loginctl list-sessions")[1]); sh(f"loginctl activate {one}"); return
+    time.sleep(15); q.shot("people-second"); bad, took = [], []; toggles = []
+    for i in range(12):
+        sh(f"loginctl activate {one}"); wait("the first person", lambda: active(one), 15, .3); time.sleep(2.5)
+        if recording(): bad.append((i, "a microphone is open back at the first person's")); stop_now()
+        if locked(): sh(f"loginctl unlock-session {one}"); time.sleep(2)
+        late, wrong = leaves("the second person's desktop", lambda: sh(f"loginctl activate {two}"), lambda: active(two), (0, .1, .25, .5, 1, 1.8, 2.5, 3.2, 3.9, 4.6, 5.3, 6)[i]); took.append(late)
+        if wrong: bad.append((i, wrong))
+        if i % 4 == 1: me("voco --toggle"); time.sleep(2); recording() and bad.append((i, "a start from behind")); 
+    check("people: twelve switches to another person's desktop leave no microphone open", not bad, f"{12 - len(bad)} of 12; the microphone closed this many seconds after logind said so: {took}; trouble: {bad}")
+    sh(f"loginctl activate {one}"); wait("the first person", lambda: active(one), 15, .3); time.sleep(3)
+    if locked(): sh(f"loginctl unlock-session {one}"); time.sleep(2)
+    stop_now(); q.click(640, 420); time.sleep(.6); good("people: a dictation works once the person is back"); sh(f"loginctl terminate-session {two}"); close_terminal()
+
+
+SCENARIOS = dict(locks=locks, people=people, capslock=capslock, hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access, fixes=fixes, menus=menus,
     held=lambda: held_key(), stops=lambda: (busy_stops(), num_lock_stops(), killed_pastes()))
 
 

@@ -13,7 +13,7 @@ const { out, save } = await prepareEvidence(import.meta.url, [
 ]);
 const shell = await productionShell(out);
 const results = [], errors = [], requests = [];
-let releases = [];
+let releases = [], offline = false;
 let server, browser, page, origin;
 try {
     ({ server, browser, page, origin } = await openRenderer(errors));
@@ -25,7 +25,7 @@ try {
     // Registered last, so it answers before the fixture's own GitHub route.
     await page.route('https://api.github.com/**', route => {
         requests.push(route.request().url());
-        return route.fulfill({ json: releases });
+        return offline ? route.abort('internetdisconnected') : route.fulfill({ json: releases });
     });
     await page.addInitScript(() => {
         window.config = { ...window.config, ...JSON.parse(new URLSearchParams(location.search).get('config') || '{}') };
@@ -451,6 +451,39 @@ try {
     assert.deepEqual(await notices(), ["Click where you want the text, then press Super+X. VOCO's bars move once it is listening."]);
     results.push({ case: 'nothing-sends-the-person-to-a-missing-tray', passed: true });
 
+    // The same desktop, its panel now attached. Opening a window or saving a
+    // shortcut asks Rust again, and until it answers VOCO still knows there
+    // is no tray, and calls nothing ready that it hasn't just checked.
+    await load({ onboardingCompleted: true, automaticUpdateChecks: false, hotkey: 'Super+X' });
+    await page.evaluate(() => {
+        window.answers = true;
+        window.nativeHandlers.getRuntimeDiagnostics = async () => {
+            while (!window.answers) await new Promise(resolve => { setTimeout(resolve, 20); });
+            return {
+                sessionType: 'wayland',
+                typeSimulation: { available: true, missingCommands: [] }, clipboard: { available: true, missingCommands: [] },
+                ibusShortcut: { setupState: 'not-installed', available: false }, desktopInput: { available: true, detail: 'ready' },
+                shortcut: { hotkey: 'Super+X', detail: 'Fixture', trayStart: false, route: 'gnome-panel', state: 'available' },
+            };
+        };
+        window.store.getState().setSurface('popover');
+    });
+    await page.getByText('Click where you want the text, then use your shortcut.', { exact: true }).waitFor();
+    await page.evaluate(() => { window.answers = false; window.store.getState().setSurface('settings'); });
+    await button('Shortcut').click();
+    await shortcutHelp.filter({ hasText: 'has not been verified' }).waitFor({ state: 'attached' });
+    assert.equal(await recordingHelp.innerText(), 'Shortcut configured: Super+X. Shortcut help says how to start dictation.');
+    assert.equal(await page.locator('.voco-preferences__page').getByText(/from the tray|tray menu/).count(), 0);
+    await page.evaluate(() => window.store.getState().setSurface('popover'));
+    await button('Hide to tray').click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await page.evaluate(() => { window.answers = true; window.store.getState().setSurface('popover'); });
+    await page.getByText('Click where you want the text, then use your shortcut.', { exact: true }).waitFor();
+    await button('Hide to tray').click();
+    await page.waitForFunction(() => window.calls.some(([name]) => name === 'showNotification'));
+    assert.deepEqual(await notices(), ["Click where you want the text, then press Super+X. VOCO's bars move once it is listening."]);
+    results.push({ case: 'a-missing-tray-stays-missing-while-voco-asks-again', passed: true });
+
     // Start at login: a switch in Settings where Rust says VOCO can, saved by
     // its own patch. A refused save puts the saved setting back and says why.
     const patches = () => page.evaluate(() => window.calls.filter(([name]) => name === 'saveConfigPatch').map(([, patch]) => patch));
@@ -689,6 +722,41 @@ try {
     await page.waitForTimeout(400); // Let the step transitions settle.
     await page.screenshot({ path: out + '/install-update-window.png' });
     results.push({ case: 'install-update-follows-rusts-stages', passed: true, calls: await page.evaluate(() => window.updateCalls) });
+
+    // Started with the session, VOCO can be there before the network. An
+    // automatic check that got no answer is asked again until one comes.
+    await page.clock.install();
+    offline = true;
+    requests.length = 0;
+    await load({ onboardingCompleted: true, automaticUpdateChecks: true, updateChannel: 'stable' });
+    const checkEnds = status => page.waitForFunction(status => window.store.getState().updateState.status === status, status);
+    const announced = () => page.evaluate(() => window.calls.filter(([name, title]) => name === 'showNotification' && title === 'Update available').length);
+    await checkEnds('error');
+    assert.equal(requests.length, 1);
+    await page.clock.fastForward('09:30');
+    await settle();
+    assert.equal(requests.length, 1, 'No second question within ten minutes');
+    // Not while automatic checks are off.
+    await patch({ automaticUpdateChecks: false });
+    await page.clock.fastForward('30:00');
+    await settle();
+    assert.equal(requests.length, 1, 'No question with "Only when I choose"');
+    await patch({ automaticUpdateChecks: true });
+    await page.waitForFunction(() => window.store.getState().updateState.status === 'error');
+    await settle();
+    assert.equal(requests.length, 2, 'Turning automatic checks back on asks at once');
+    await page.clock.fastForward('10:30');
+    await settle();
+    assert.equal(requests.length, 3, 'The next question comes after ten minutes');
+    offline = false;
+    releases = [{ tag_name: 'voco.2099.0.1', name: null, draft: false, prerelease: false, published_at: null }];
+    await page.clock.fastForward('10:30');
+    await checkEnds('available');
+    assert.equal(await announced(), 1, 'The release is announced once the network is there');
+    await page.clock.fastForward('10:30');
+    await settle();
+    assert.equal(requests.length, 4, 'An answer ends it');
+    results.push({ case: 'a-check-without-an-answer-is-asked-again', passed: true, requests: requests.length });
 
     assert.deepEqual(errors, []);
     await save('RESULTS.json', { passed: true, results, errors, requests, mockedPlatform: true });

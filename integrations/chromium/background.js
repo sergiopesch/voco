@@ -117,10 +117,12 @@ function invalidateTab(tabId) {
 }
 chrome.tabs.onRemoved.addListener(invalidateTab);
 chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status !== 'loading' && typeof change.url !== 'string') return;
   // Chromium reports a new history entry, a new hash and a navigating frame just as it reports
-  // a page that was left, so this cancels only a click that is still waiting. The port tells
-  // when an enabled page is gone, and closes for nothing else, however long the page is busy.
-  if (tabs.has(tabId) || !pendingTabs.has(tabId) || (change.status !== 'loading' && typeof change.url !== 'string')) return;
+  // a page that was left. The port tells when an enabled page is gone, and closes for nothing
+  // else, however long the page is busy, so that page is only told to look at its address.
+  if (tabs.has(tabId)) { pagePorts.get(tabId)?.postMessage({type: 'address'}); return; }
+  if (!pendingTabs.has(tabId)) return;
   chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
   invalidateTab(tabId);
 });

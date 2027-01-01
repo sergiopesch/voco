@@ -140,17 +140,19 @@ US_KEYCODES = {
     for first, row in ((2, "1234567890-="), (16, "qwertyuiop[]"), (30, "asdfghjkl;'`"), (43, "\\zxcvbnm,./"))
     for code, character in enumerate(row, first)
 }
-# The same for the keypad's digits and decimal point.
-KEYPAD_KEYCODES = {
-    IBus.keyval_from_name(f"KP_{name}"): code
-    for first, names in ((71, "789"), (75, "456"), (79, ("1", "2", "3", "0", "Decimal")))
-    for code, name in enumerate(names, first)
-}
 DIGIT_KEYVALS = range(ord("0"), ord("9") + 1)
 LETTER_KEYVALS = range(ord("a"), ord("z") + 1)
 # The signs that one-handed Dvorak and Colemak Wide have in the number row, with
 # those digits on other keys. AZERTY's - and ' are on the digits' own keys.
 MOVED_SIGN_KEYVALS = frozenset(map(ord, "[]=/"))
+# The number pad's keysyms by evdev code. Settings names those keys by where
+# they are: Num Lock, Shift and the layout change what they type. Each keysym
+# is its character's code plus 0xff80.
+NUMBER_PAD_KEYVALS = {
+    code: 0xFF80 + ord(character)
+    for first, row in ((55, "*"), (71, "789-456+1230."), (96, "\r"), (98, "/"), (117, "="))
+    for code, character in enumerate(row, first)
+}
 SENSITIVE_INPUT_HINT_MASK = int(IBus.InputHints.PRIVATE) | int(
     getattr(IBus.InputHints, "HIDDEN_TEXT", 0)
 )
@@ -223,6 +225,7 @@ class VocoCoordinator:
     def consume_shortcut(
         self, engine: "VocoEngine", keyval: int, state: int, keycode: int = 0
     ) -> bool:
+        keyval = NUMBER_PAD_KEYVALS.get(keycode, keyval)
         # A key held as VOCO's Shift comes or goes types something else, so its
         # number says that it is still the same press.
         key = keycode or int(IBus.keyval_to_lower(keyval))
@@ -646,9 +649,6 @@ def _is_shortcut_key(
                 or not shifted and keyval in MOVED_SIGN_KEYVALS):
             return False
         return keycode == US_KEYCODES[expected_keyval]
-    # Shift turns the keypad's digits off, on every layout.
-    if shifted and keycode and keycode == KEYPAD_KEYCODES.get(expected_keyval):
-        return True
     return (_event_shortcut_keyval(keyval) == expected_keyval
             or _types_other_script_on(keyval, keycode, expected_keyval))
 
