@@ -1,7 +1,7 @@
 ---------------------------- MODULE CommandCalls ----------------------------
 (***************************************************************************)
 (* The `voco --toggle` calls of a desktop shortcut, outside the snap:      *)
-(* `CommandTrain` and `admit_toggle` in                                    *)
+(* `CommandTrain`, `admit_toggle` and `command_repeats_evdev` in           *)
 (* apps/desktop/src-tauri/src/shortcut_arbitration.rs.                     *)
 (*                                                                         *)
 (* The desktop runs the command for a key's press and again for each       *)
@@ -13,7 +13,9 @@
 (* The same press can reach VOCO by another route too, as when evdev reads *)
 (* the keys the desktop binds.  Every route's toggles go through one       *)
 (* debounce, `admit_toggle`, which counts a call from when it came, not    *)
-(* from when it was taken for a press.                                     *)
+(* from when it was taken for a press.  The desktop starts a program for   *)
+(* the press that evdev reads at once, so a call less than Launch after    *)
+(* evdev's toggle is the same press too (`command_repeats_evdev`).         *)
 (*                                                                         *)
 (* Time is counted in ticks.  A timer never fires early and may fire as    *)
 (* late as it likes, as a sleeping thread does.                            *)
@@ -23,11 +25,13 @@ EXTENDS Naturals, Sequences
 CONSTANTS Train,     \* COMMAND_TRAIN, in ticks
           Quiet,     \* COMMAND_QUIET, in ticks
           Debounce,  \* TOGGLE_DEBOUNCE_MS, in ticks
+          Launch,    \* COMMAND_LAUNCH_MS, in ticks
           MaxTime,   \* bounds the model
           MaxCalls,  \* bounds the model
           MaxOthers  \* bounds the model: toggles another route asks for
 
 ASSUME /\ Train \in Nat /\ Quiet \in Nat /\ Debounce \in Nat
+       /\ Launch \in Nat /\ Debounce <= Launch
        /\ 0 < Debounce /\ Debounce <= Train /\ Train < Quiet
 
 VARIABLES now,      \* the clock
@@ -36,9 +40,10 @@ VARIABLES now,      \* the clock
           calls,    \* history: each call's time and what it was taken for
           toggles,  \* history: how often each call was taken for a press
           others,   \* how often another route asked for a toggle
-          admitted  \* history: the toggles let through, each with the time it
-                    \* counts from and its call, 0 for another route's.  The
-                    \* last one's time is LAST_TOGGLE_MS
+          admitted  \* history: the toggles let through, each with its route,
+                    \* the time it counts from and its call, 0 for another
+                    \* route's.  The last one's time is LAST_TOGGLE_MS, and the
+                    \* last of evdev's is LAST_EVDEV_TOGGLE_MS
 
 vars == <<now, train, timers, calls, toggles, others, admitted>>
 
@@ -55,11 +60,20 @@ Init ==
   /\ others = 0
   /\ admitted = <<>>
 
-(* admit_toggle, for a toggle of call n that counts from `at`. *)
-Admit(before, at, n) ==
-  IF before # <<>> /\ at < before[Len(before)].at + Debounce
+(* command_repeats_evdev, for a call that came at `at`. *)
+RepeatsEvdev(before, at) ==
+  \E i \in 1..Len(before) :
+    before[i].route = "evdev" /\ at < before[i].at + Launch
+
+(* admit_press, for a toggle that counts from `at`. *)
+Admit(before, route, at, n) ==
+  IF \/ before # <<>> /\ at < before[Len(before)].at + Debounce
+     \/ route = "command" /\ RepeatsEvdev(before, at)
   THEN before
-  ELSE Append(before, [at |-> at, call |-> n])
+  ELSE Append(before, [route |-> route, at |-> at, call |-> n])
+
+(* One of call n, which came at `at`. *)
+AdmitCall(before, at, n) == Admit(before, "command", at, n)
 
 (* CommandTrain::call.  A call's serial is its place in the history. *)
 Call ==
@@ -70,7 +84,7 @@ Call ==
          open == train.state = "Unsettled"
          \* An open call before this one was a press after all.
          earlier == IF open THEN [toggles EXCEPT ![n - 1] = @ + 1] ELSE toggles
-         let_in  == IF open THEN Admit(admitted, train.last, n - 1) ELSE admitted
+         let_in  == IF open THEN AdmitCall(admitted, train.last, n - 1) ELSE admitted
      IN
      IF seen /\ gap < Train THEN
        /\ train' = Settled(now)
@@ -87,7 +101,7 @@ Call ==
        /\ train' = Settled(now)
        /\ calls' = Append(calls, [at |-> now, kind |-> "Press"])
        /\ toggles' = Append(earlier, 1)
-       /\ admitted' = Admit(let_in, now, n)
+       /\ admitted' = AdmitCall(let_in, now, n)
        /\ UNCHANGED timers
   /\ UNCHANGED <<now, others>>
 
@@ -99,15 +113,15 @@ Timer(t) ==
   /\ IF train.state = "Unsettled" /\ train.serial = t.serial
      THEN /\ train' = Settled(train.last)
           /\ toggles' = [toggles EXCEPT ![t.serial] = @ + 1]
-          /\ admitted' = Admit(admitted, train.last, t.serial)
+          /\ admitted' = AdmitCall(admitted, train.last, t.serial)
      ELSE UNCHANGED <<train, toggles, admitted>>
   /\ UNCHANGED <<now, calls, others>>
 
-(* Evdev, the tray or any route but the command: it toggles at once. *)
-Other ==
+(* Evdev, or any other route but the command: it toggles at once. *)
+Other(route) ==
   /\ others < MaxOthers
   /\ others' = others + 1
-  /\ admitted' = Admit(admitted, now, 0)
+  /\ admitted' = Admit(admitted, route, now, 0)
   /\ UNCHANGED <<now, train, timers, calls, toggles>>
 
 Tick ==
@@ -115,7 +129,9 @@ Tick ==
   /\ now' = now + 1
   /\ UNCHANGED <<train, timers, calls, toggles, others, admitted>>
 
-Next == Call \/ Other \/ Tick \/ \E t \in timers : Timer(t)
+Next == \/ Call \/ Tick
+        \/ \E route \in {"evdev", "other"} : Other(route)
+        \/ \E t \in timers : Timer(t)
 
 Spec == Init /\ [][Next]_vars
 
@@ -190,18 +206,25 @@ EveryTapToggles == OnlyTaps => Sum(toggles) = Len(calls)
 PressedAt(toggle) == IF toggle.call = 0 THEN toggle.at ELSE calls[toggle.call].at
 
 (* A press two routes report less than Debounce apart toggles once, however
-   late its call is taken for a press. *)
+   late its call is taken for a press, and so does one that evdev reads and
+   the command reports less than Launch later. *)
 OnePressTogglesOnce ==
-  \A i \in 2..Len(admitted) :
-    PressedAt(admitted[i]) >= PressedAt(admitted[i - 1]) + Debounce
+  \A i, j \in 1..Len(admitted) :
+    i < j =>
+      PressedAt(admitted[j]) >= PressedAt(admitted[i]) +
+        IF admitted[i].route = "evdev" /\ admitted[j].route = "command"
+        THEN Launch
+        ELSE Debounce
 
-(* The debounce takes nothing from the command alone: a call taken for a
-   press toggles unless another route did, less than Debounce before the
-   call or while VOCO waited. *)
+(* No press of the command alone is lost: a call taken for a press toggles
+   unless another route did, less than Debounce before the call, or Launch
+   where that was evdev, or while VOCO waited. *)
 OnlyAnotherRouteDropsAPress ==
   \A i \in Indexes :
     toggles[i] = 1 =>
       \E j \in 1..Len(admitted) :
         \/ admitted[j].call = i
-        \/ admitted[j].call = 0 /\ calls[i].at < admitted[j].at + Debounce
+        \/ /\ admitted[j].call = 0
+           /\ calls[i].at < admitted[j].at +
+                IF admitted[j].route = "evdev" THEN Launch ELSE Debounce
 =============================================================================

@@ -212,8 +212,9 @@ these ways:
 Where VOCO watches the keys itself, it goes by their places on a QWERTY
 keyboard. If your layout has the shortcut's letter elsewhere, as Dvorak has X
 and D, the shortcut does nothing, and the key in the letter's QWERTY place starts
-dictation. Use the GNOME panel, or choose a shortcut in VOCO other than those
-three and bind it to `voco --toggle`.
+dictation. If the right Alt key is AltGr in your layout, AltGr+D starts dictation
+too when the shortcut is `Alt+D`. Use the GNOME panel, or choose a shortcut in
+VOCO other than those three and bind it to `voco --toggle`.
 
 ## Words don't appear
 

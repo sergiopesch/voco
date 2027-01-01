@@ -814,7 +814,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   the context's last reference, and a source destroyed as that thread frees
   the context locks a mutex in freed memory. The check before each paste did
   that: about once in two thousand pastes VOCO froze or aborted, in the middle
-  of a long dictation.
+  of a long dictation. A bus get that runs out of time there is cancelled, and
+  its answer still taken for up to 100 ms (`system_bus`): the answer is a
+  source that holds the context, and each one left there kept the context and
+  a descriptor for good.
 - A locked origin rejects too, and so does one the person switched away
   from. Read logind's `LockedHint` and `Active` and follow their changes:
   while the hint is set or the origin isn't active, both checks reject
@@ -920,7 +923,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   compare two of them: every program of a login through Ubuntu's LightDM
   carries it, another person's locker included, and so does a locker that a
   system unit runs as the user, as a sleep hook does, behind which VOCO kept
-  typing while it compared logins alone.
+  typing while it compared logins alone. slock started in either way has
+  dropped to nobody as well, except as Debian and Ubuntu package it, so nothing
+  in `/proc` says whose it is, and VOCO kept listening behind it. Where no login
+  is recorded for a locker that runs as nobody, or none for VOCO, it therefore
+  counts when VOCO's own X server names it among the programs connected to it
+  (`on_own_display`). One the server doesn't name covers another desktop, and
+  would refuse every dictation here until that one is unlocked. The shortcut
+  that stops a dictation waits for a look, so no answer within 300 ms reads as
+  not named, and a server that still owes one isn't asked again. Never ask on
+  Wayland: slock covers no Wayland desktop, and the question may start XWayland.
   VOCO reads `comm` of each process and, of a locker's, `loginuid` and then
   those users, and never
   starts, signals or reads anything else of one. One look takes about 2 ms
@@ -1018,9 +1030,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   each counted from when its press reached VOCO. Where evdev reads keys that
   the desktop also binds to `voco --toggle`, one press comes by both, and the
   command's can wait 150 ms to be told from a repeat: counted from the end of
-  that wait, it stopped the dictation the same press had just started. A command
-  that takes 120 ms or longer to reach VOCO still toggles again: it stops what
-  the press started, or starts the next dictation behind the press that stopped
+  that wait, it stopped the dictation the same press had just started. The
+  desktop starts a program for it, which on a busy computer outlasts the
+  debounce too, so a command that comes within 400 ms of evdev's own toggle is
+  that press (`command_repeats_evdev`). No other toggle starts those 400 ms: on
+  X11, in the snap and where VOCO reads no keyboard, each press of the command
+  counts. A command that takes longer still toggles again: it stops what the
+  press started, or starts the next dictation behind the press that stopped
   this one.
 - What a press of the shortcut does to a running session
   (`dictationSession.ts`). One that comes during a start queues its Stop and
@@ -1075,7 +1091,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   have X and D too. On Dvorak and BÉPO that is another letter's key, and the
   docs send those people to the panel, or to a shortcut of their own bound to
   `voco --toggle`. The compositor's keymap wouldn't settle it: it lists every
-  layout of the keyboard, and only the focused app is told which is in use.
+  layout of the keyboard, and only the focused app is told which is in use. So
+  evdev also takes either Alt key as Alt, where the right one is AltGr too.
 - Every route that VOCO itself holds also takes the shortcut with Shift while a
   dictation is under way: the X11 grab (`sync_shifted_shortcut`), the companion's
   grab, the IBus engine and, in the snap on GNOME Wayland, a second custom

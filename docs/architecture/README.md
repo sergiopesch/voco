@@ -468,7 +468,10 @@ while they lock, so the `.deb` and RPM know them by their process:
 `locker_processes.rs` reads `/proc` for a process of this login with one of
 their names, once a second while a dictation runs or starts, for each shortcut
 and before a paste's copy and keys, where a look younger than 100 ms answers
-again. The screen counts as locked while any of these says so, and
+again. slock drops to nobody, so on X11, where no login is recorded for it or
+for VOCO, VOCO asks its own X server whether slock is connected to it, and
+waits at most 300 ms for the answer. The screen counts as locked while any of
+these says so, and
 only the change from none of them to one stops a dictation. logind's request
 to lock the session, its `Lock` signal, stops a dictation too, as an event
 that locks nothing afterwards. A locker that is none of these is one VOCO
@@ -628,9 +631,11 @@ failure, a press that comes meanwhile was meant to stop it, so it starts nothing
 Every route ends in `admit_toggle`, which ignores a second toggle within 120 ms.
 It counts each from when its press reached VOCO, so a press that both evdev and
 `voco --toggle` report toggles once, also when the command waits to be told from
-a repeat. Only a command that takes 120 ms or longer to reach VOCO still toggles
-again: after a press that starts, it stops that dictation, and after one that
-stops, it asks for the next.
+a repeat. A busy desktop can take longer than that to start the command, so one
+that comes within 400 ms of evdev's own toggle is the same press too
+(`command_repeats_evdev`). Only a command that takes 400 ms or longer to reach
+VOCO still toggles again: after a press that starts, it stops that dictation,
+and after one that stops, it asks for the next.
 One toggle that arrives before the renderer is ready is kept and applied once
 it is, unless the screen locks first. While VOCO can't read its settings none is
 kept: each press is answered with the **Dictation paused** notification, so that
@@ -641,7 +646,7 @@ tray or panel stays one.
 | Route | When | Behaviour |
 | --- | --- | --- |
 | GNOME companion | GNOME 46, 48, 50 or 51 on Wayland with the companion attached | Shell grabs Super+X, Alt+D or Alt+Shift+D at every status and calls `Action('shortcut', '')`. The focused app never sees the chord. |
-| Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. Evdev gives keys and no layout, so the letters are the keys that type them on a QWERTY keyboard. |
+| Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. Evdev gives keys and no layout, so the letters are the keys that type them on a QWERTY keyboard, and either Alt key is Alt, AltGr too. |
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
 | IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter or sign on a US keyboard. A digit is known by its key on every layout, also under Shift. |
 | GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that reaches no VOCO that knows the call; GNOME's repeat timing, and what follows a call that could be either, tell a held chord from a press. See [The snap](#the-snap). |
@@ -1109,7 +1114,7 @@ cases are easy to miss, each checked with TLC by `scripts/check-specs.sh`:
 | `NativeCapture` | `nativeCapture.ts` | Polling starts only at activation, one report of an interruption, and a stopped capture is a complete one |
 | `UpdateCheck` | `updateCheckCoordinator.ts` | "Checking" is never left on screen once every check has ended, whatever order they end in |
 | `UpdateInstall` | `Install` and `Gate` in `update_install.rs` | An accepted Cancel stops the install, no recognition starts at the prompt or after, and installed is final |
-| `CommandCalls` | `CommandTrain` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, no call toggles twice, and neither does a press that another route reports within the debounce |
+| `CommandCalls` | `CommandTrain`, `admit_toggle` and `command_repeats_evdev` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, no call toggles twice, and neither does a press that another route reports within the debounce, or that evdev reads and the command reports within 400 ms |
 | `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | Every press of the snap's GNOME shortcut toggles once, however soon after the last and however long it is held, also when GNOME delivers it twice; at most once more when its first repeat comes late or, unless the repeat delay is as short as an ordinary press, it is let go right after one |
 
 A model covers the decisions of its state machine, not the code around it:
